@@ -222,60 +222,7 @@ export function createShelfDrag({host,language,kind='games',shelves,move}){
   }else{
    try{
     if(!g.tilt)g.tilt=Ola({rx:g.rx,ry:g.ry,rz:g.rz},105);
-    if(axes.some(k=>Math.abs(g.tilt['
-  const {node,object,w,ht}=g.avatar;
-  node.style.transform='translate3d('+(g.x-w/2)+'px,'+(g.y-ht/2-9)+'px,0)';
-  object.style.transform='rotateX('+g.rx+'deg) rotateY('+g.ry+'deg) rotateZ('+g.rz+'deg)';
-  node.classList.toggle('shelf-avatar-ready',!!g.over);
-  g.frame=requestAnimationFrame(tick);
- }
- function cover(button,row,from){
-  button.draggable=false;button.classList.add('shelf-grabbable');
-  button.title=tr('Drag to another shelf, or press M to move','Arrastra a otro estante o pulsa M para mover');
-  button.setAttribute('aria-keyshortcuts','M');
-  button.querySelectorAll('img').forEach(img=>{img.draggable=false;});
-  button.addEventListener('dragstart',e=>e.preventDefault());
-  button.addEventListener('pointerdown',e=>{
-   if(e.button!==0||!e.isPrimary||e.pointerType==='touch'||busy)return;
-   finish();
-   grab={button,id:e.pointerId,startX:e.clientX,startY:e.clientY,tx:e.clientX,ty:e.clientY,active:false};
-   try{button.setPointerCapture(e.pointerId);}catch{grab=null;return;}
-   window.addEventListener('blur',cancelPointer);
-   window.addEventListener('keydown',escapePointer,true);
-   document.addEventListener('visibilitychange',visibility);
-  });
-  button.addEventListener('pointermove',e=>{
-   const g=grab;if(!g||g.id!==e.pointerId)return;
-   if(e.pointerType==='mouse'&&!(e.buttons&1)){cancelPointer();return;}
-   g.tx=e.clientX;g.ty=e.clientY;
-   if(!g.active){
-    if(Math.hypot(g.tx-g.startX,g.ty-g.startY)<7)return;
-    blockClickUntil=Date.now()+450;
-    if(!begin(button,row,from,false)){clearGrab();return;}
-    g.active=true;g.x=g.tx;g.y=g.ty;g.rx=0;g.ry=0;g.rz=0;
-    g.avatar=makeAvatar(button,kind,row.title);
-    document.documentElement.classList.add('shelf-object-grabbing');
-    tick(performance.now());
-   }
-   e.preventDefault();
-  });
-  button.addEventListener('pointerup',e=>{
-   const g=grab;if(!g||g.id!==e.pointerId)return;
-   if(!g.active){clearGrab();return;}
-   e.preventDefault();g.tx=e.clientX;g.ty=e.clientY;
-   const dest=hit(g);blockClickUntil=Date.now()+450;
-   if(dest)drop(dest.dataset.shelfDrop,dest);else finish();
-  });
-  button.addEventListener('pointercancel',e=>{if(grab?.id===e.pointerId)cancelPointer();});
-  button.addEventListener('lostpointercapture',e=>{if(grab?.id===e.pointerId)cancelPointer();});
-  button.addEventListener('click',e=>{if(e.detail&&Date.now()<blockClickUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
-  button.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='m'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();finish();begin(button,row,from,true);}});
-  return button;
- }
- dock.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();finish(true);}});
- return {dock,target,cover};
-}
-+k]-pose[k])>.35))g.tilt.set(pose);
+    if(axes.some(k=>Math.abs(g.tilt['$'+k]-pose[k])>.35))g.tilt.set(pose);
     for(const k of axes)g[k]=clamp(g.tilt[k],-48,48);
    }catch{
     // Browser wall-clock changes must not interrupt dragging.
