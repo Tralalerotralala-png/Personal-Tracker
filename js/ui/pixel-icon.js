@@ -372,7 +372,7 @@ export function glyphSvg(name) {
   }
   if (name === 'pack') {
     // Monochrome navigation art inherits the active/idle theme color.
-    const rows = ["....................",".......hhhhhh.......","......ssssssss......","......ss....ss......",".....ssssssssss.....","....sshhhhhhhhss....","...ssmmmmmmmmmmss...","...sshhhhhhhhhhss...","...sshhhhhhhhhhss...",".ssssddddddddddssss.",".smmsmmddmmddmmsmms.",".smmsmmddmmddmmsmms.",".smmsmddddddddmsmms.",".smmsmdhhhhhhdmsmms.",".smmsmdmmbbmmdmsmms.",".ssssmdmmmmmmdmssss.","...sssddddddddsss...","....sdddddddddds....",".....ssssssssss.....","...................."];
+    const rows = ["....................",".......ssssss.......","......sshhhhss......","......ss....ss......",".....ssssssssss.....","....sshhhhhhhhss....","...ssmmmmmmmmmmss...","...shmmmmmmmmmmds...","...shmmmmmmmmmmds...","...shmddddddddmds...","...shmmmmmmmmmmds...","...shmmmmmmmmmmds...","...shmddddddddmds...","...shmdhhhhhhdmds...","...shmdmmmmmbdmds...","...ssmdmmmmmmdmss...","....ssddddddddss....",".....ssssssssss.....","....................","...................."];
     const shades = {s:.4,m:.77,h:1,d:.23,b:1};
     const out=rows.flatMap((row,y)=>[...row].flatMap((c,x)=>shades[c]?[`<rect x="${x}" y="${y}" width="1" height="1" opacity="${shades[c]}"/>`]:[])).join('');
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true" focusable="false">${stackSprite(out)}</svg>`;
@@ -526,20 +526,73 @@ export function navGlyphSvg(name,appearance={}){
  const pack=packAppearance(appearance),pal=appearance?.color&&/^#[0-9a-f]{6}$/i.test(appearance.color)?appearance.color:({board:'#d6ad70',weather:'#e5b75f',calendar:'#d95f56',feed:'#b4c3a0',moon:'#b1a0db',games:'#70bab9',hub:'#cf9ecb',gear:'#a8b0c4'})[name]||pack.color;
  const dark='#202338',edge=tone(pal,-.44),mid=pal,light=tone(pal,.38),highlight=tone(pal,.68),shade=tone(pal,-.22),metal='#d9cba8';
  if(name==='pack'){
-  // straps behind fabric; distinct silhouettes and pockets for each style.
-  if(pack.shape==='satchel'||pack.shape==='messenger'){
-   shape(5,10,23,18,dark);shape(7,11,19,15,mid);rect(5,5,4,11,edge);rect(8,4,16,3,light);rect(24,5,3,12,edge);rect(7,13,19,7,light);rect(7,20,19,2,edge);rect(14,18,5,5,metal);rect(15,19,3,3,edge);rect(9,24,15,1,shade);
-   if(pack.shape==='messenger'){rect(6,5,3,8,metal);rect(8,3,16,3,edge);rect(24,5,3,11,metal);rect(8,13,18,4,shade);rect(15,16,4,4,metal);}
-  }else{
-   const wide=pack.shape==='tactical',tall=pack.shape==='rucksack'||pack.shape==='rolltop',x=wide?5:7,w=wide?23:19,y=tall?4:7,h=tall?24:21;
-   shape(x-3,y+5,5,h-7,edge);shape(x+w-1,y+5,5,h-7,edge);
-   shape(11,2,11,7,dark);rect(13,4,7,3,light);rect(14,5,5,2,null);
-   shape(x,y,w,h,dark);shape(x+2,y+2,w-4,h-4,mid);rect(x+3,y+3,w-6,2,light);rect(x+2,y+4,2,h-8,light);rect(x+w-4,y+5,2,h-9,shade);
-   if(tall){shape(x+2,y+2,w-4,7,shade);rect(x+3,y+3,w-6,2,light);rect(x+3,y+10,w-6,2,edge);if(pack.shape==='rolltop'){rect(x+3,4,w-6,3,light);rect(x+3,7,w-6,2,edge);rect(x+5,3,w-10,1,metal);}}
-   shape(x+3,y+12,w-6,7,edge);shape(x+4,y+13,w-8,5,mid);rect(x+5,y+13,w-10,1,light);
-   rect(x+5,y+15,w-10,1,shade);rect(x+5,y+16,2,2,metal);
-   if(wide){for(const off of [4,8]){rect(x+3,y+off,w-6,2,edge);rect(x+4,y+off,w-8,1,shade);}rect(x+8,y+5,5,3,metal);}
-   else{rect(x+4,y+8,2,4,edge);rect(x+w-6,y+8,2,4,edge);rect(x+4,y+10,2,2,metal);rect(x+w-6,y+10,2,2,metal);}
+  // Six genuinely different compact silhouettes. All pockets are inset;
+  // no straps, external side pouches, or detached pixels flank the body.
+  // Paint broad fabric planes first, then a restrained upper-left edge
+  // and a dark lower seam. stackSprite supplies the shallow physical depth.
+  const seam=tone(pal,-.55),rim=tone(pal,-.32),top=tone(pal,.24),shine=tone(pal,.42);
+  const handle=(x,y,w)=>{
+   rect(x+1,y,w-2,1,dark);rect(x,y+1,w,4,dark);
+   rect(x+2,y+1,w-4,1,top);rect(x+1,y+2,2,2,rim);rect(x+w-3,y+2,2,2,rim);
+   rect(x+3,y+2,w-6,3,null);
+  };
+  const shell=(x,y,w,h)=>{
+   shape(x,y,w,h,dark);shape(x+1,y+1,w-2,h-2,rim);
+   shape(x+2,y+2,w-4,h-4,mid);
+   rect(x+3,y+2,w-6,1,top);rect(x+2,y+4,1,h-8,top);
+   rect(x+w-3,y+4,1,h-8,shade);
+   rect(x+3,y+h-3,w-6,1,seam);
+  };
+  const pocket=(x,y,w,h)=>{
+   shape(x,y,w,h,seam);shape(x+1,y+1,w-2,h-2,shade);
+   rect(x+2,y+1,w-4,1,mid);rect(x+2,y+2,w-4,1,top);
+   rect(x+2,y+h-2,w-4,1,rim);
+   rect(x+w-4,y+3,1,2,metal);
+  };
+  switch(pack.shape){
+   case 'classic':
+    handle(11,2,10);shell(7,6,18,23);
+    rect(10,10,12,1,seam);rect(11,11,10,1,top);
+    pocket(10,17,12,9);
+    break;
+   case 'rucksack':
+    handle(12,1,8);shell(8,5,16,24);
+    shape(9,5,14,9,seam);shape(10,6,12,7,mid);
+    rect(12,7,8,1,top);rect(11,12,10,1,rim);
+    rect(11,13,2,4,seam);rect(19,13,2,4,seam);
+    rect(11,15,2,2,metal);rect(19,15,2,2,metal);
+    pocket(11,19,10,7);
+    break;
+   case 'satchel':
+    handle(11,5,10);shell(4,10,24,17);
+    shape(6,11,20,10,rim);shape(7,12,18,8,mid);
+    rect(8,12,16,1,top);rect(9,19,14,1,seam);
+    rect(14,18,4,4,seam);rect(15,19,2,2,metal);
+    rect(8,23,16,1,shade);
+    break;
+   case 'tactical':
+    handle(11,2,10);shell(5,6,22,23);
+    shape(8,9,16,7,seam);rect(9,10,14,4,shade);
+    rect(10,10,12,1,top);rect(13,12,6,2,metal);
+    shape(8,17,16,9,seam);rect(9,18,14,6,shade);
+    for(const yy of [19,22]){rect(10,yy,12,1,rim);for(const xx of [12,16,20])rect(xx,yy,1,1,top);}
+    break;
+   case 'rolltop':
+    shell(8,7,16,22);
+    // Folded fabric sits flush with the shell; the fastening is on the face.
+    shape(8,3,16,9,dark);shape(9,4,14,7,rim);
+    rect(10,5,12,3,mid);rect(11,5,10,1,top);
+    rect(10,8,12,1,shade);rect(10,10,12,1,seam);
+    rect(15,10,2,8,seam);rect(14,15,4,3,rim);rect(15,16,2,1,metal);
+    pocket(11,20,10,6);
+    break;
+   case 'messenger':
+    handle(10,7,12);shell(3,12,26,14);
+    shape(5,13,22,8,rim);shape(6,14,20,6,mid);
+    rect(7,14,18,1,top);rect(7,19,18,1,seam);
+    rect(21,17,3,5,seam);rect(22,19,1,2,metal);
+    rect(8,22,9,1,shade);rect(7,23,18,1,rim);
+    break;
   }
  }else if(name==='board'||name==='hub'){
   shape(3,4,26,24,dark);shape(5,6,22,20,'#1b2234');rect(6,6,20,2,light);rect(5,8,22,1,edge);
