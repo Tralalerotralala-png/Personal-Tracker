@@ -1,0 +1,1774 @@
+/* Locally bundled MIT-licensed Kubai Icons subset.
+ * Source: https://github.com/kubai087/kubai-icons/tree/2289b1f846f9973f4b3f2274e615e0f951757401
+ * Only MIT-covered icon definitions and packages/core/src/ are included.
+ *
+ * MIT License
+ * 
+ * Copyright (c) 2026 Kubai087 and the Kubai Icons contributors
+ * 
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ * 
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ * 
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+// Upstream: packages/core/src/color.js
+const k_packages_core_src_color_js = (() => {
+// Colour derivation. Every colour in an icon is written against the reference blue
+// #5393FF and moved to the chosen accent by its relative lightness.
+
+const REF = [83, 147, 255];
+const hex = (c) => '#' + c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('').toUpperCase();
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+
+/** Exact tint: moves a reference colour to the accent `sel` (an [r, g, b] array). */
+function tint(src, sel) {
+  const s = rgb(src);
+  return hex([0, 1, 2].map((i) => {
+    const amt = i === 2 ? (s[0] - REF[0]) / (255 - REF[0]) : (s[i] - REF[i]) / (255 - REF[i]);
+    return amt >= 0 ? sel[i] + (255 - sel[i]) * amt : sel[i] * (1 + amt);
+  }));
+}
+/** Lifts a colour toward white by k. */
+const soften = (h, k) => hex(rgb(h).map((v) => v + (255 - v) * k));
+/** Pulls a colour toward its own grey by `sat`, then darkens it by `dark`. */
+const mute = (h, sat, dark) => {
+  const c = rgb(h), g = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  return hex(c.map((v) => (v + (g - v) * sat) * (1 - dark)));
+};
+/** Outlines and deep marks follow the edge colour; lighter colours follow the fill. */
+const usesEdge = (src) => rgb(src)[0] <= REF[0];
+
+// ---------- CSS form ----------
+// The same rule written as color-mix() over CSS custom properties, so one markup string
+// takes any accent from `color` (currentColor) without script. The red and green amounts
+// of each reference colour differ by a few hundredths; their mean is used.
+const CSS_FILL = 'var(--ki-c,currentColor)';
+const CSS_EDGE = 'var(--ki-e,var(--ki-c,currentColor))';
+const CSS_WHITE = 'var(--ki-w,#fff)';
+const pct = (n) => `${+(n * 100).toFixed(1)}%`;
+function cssTint(src, base) {
+  const s = rgb(src);
+  const amt = ((s[0] - REF[0]) / (255 - REF[0]) + (s[1] - REF[1]) / (255 - REF[1])) / 2;
+  if (Math.abs(amt) < 0.005) return base;
+  return amt > 0 ? `color-mix(in srgb,${base} ${pct(1 - amt)},#fff)` : `color-mix(in srgb,${base} ${pct(1 + amt)},#000)`;
+}
+
+/**
+ * A drop shadow's filter primitives in the form design tools read as a shadow effect.
+ * The colour has to be a plain hex value, so it suits exported files and not live icons.
+ */
+function portableShadow(color, opacity) {
+  const [r, g, b] = rgb(color).map((v) => +(v / 255).toFixed(4));
+  return '<feFlood flood-opacity="0" result="BackgroundImageFix"/>'
+    + '<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>'
+    + '<feOffset dy="2"/><feGaussianBlur stdDeviation="2"/><feComposite in2="hardAlpha" operator="out"/>'
+    + `<feColorMatrix type="matrix" values="0 0 0 0 ${r} 0 0 0 0 ${g} 0 0 0 0 ${b} 0 0 0 ${opacity} 0"/>`
+    + '<feBlend in2="BackgroundImageFix" mode="normal" result="shadow"/>'
+    + '<feBlend in="SourceGraphic" in2="shadow" mode="normal"/>';
+}
+
+/**
+ * Variants as CSS custom properties, which inherit: set on an element, they reach every
+ * icon inside it. `soft` is the clear look: fills lifted toward white, outlines a step
+ * deeper, white marks turned deep. `color` is the default look, and undoes an inherited one.
+ */
+const VARIANTS = {
+  color: { '--ki-c': 'initial', '--ki-e': 'initial', '--ki-w': 'initial', '--ki-l': 'initial' },
+  soft: {
+    '--ki-c': 'color-mix(in srgb,currentColor 90%,#fff)',
+    '--ki-e': 'color-mix(in srgb,currentColor 84%,#000)',
+    '--ki-w': 'color-mix(in srgb,currentColor 65%,#000)',
+    '--ki-l': '72%'
+  }
+};
+
+/** Resolved colours for one accent and variant, for static export. */
+function palette(accent = '#5393FF', variant = 'color') {
+  if (variant === 'soft') return { c: soften(accent, 0.1), e: mute(accent, 0, 0.16), deep: true };
+  return { c: accent, e: accent, deep: false };
+}
+return { REF, hex, rgb, tint, soften, mute, usesEdge, CSS_FILL, CSS_EDGE, CSS_WHITE, cssTint, portableShadow, VARIANTS, palette };
+})();
+
+// Upstream: packages/core/src/motion.js
+const k_packages_core_src_motion_js = (() => {
+// Motion: 460ms on cubic-bezier(.22, 1, .36, 1), every number interpolated on its own.
+
+function bezier(x1, y1, x2, y2) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const sx = (t) => ((ax * t + bx) * t + cx) * t;
+  const sy = (t) => ((ay * t + by) * t + cy) * t;
+  const dx = (t) => (3 * ax * t + 2 * bx) * t + cx;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 8; i++) {
+      const e = sx(t) - x;
+      if (Math.abs(e) < 1e-5) break;
+      const d = dx(t);
+      if (Math.abs(d) < 1e-6) break;
+      t -= e / d;
+    }
+    return sy(t);
+  };
+}
+const EASE = bezier(0.22, 1, 0.36, 1);
+const DURATION = 460;
+
+/** Interpolates numbers, arrays and objects of numbers from a to b. */
+function interp(a, b, t) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * t : b;
+  if (Array.isArray(b)) return b.map((v, i) => interp(a ? a[i] : v, v, t));
+  if (b && typeof b === 'object') {
+    const o = {};
+    for (const k in b) o[k] = interp(a ? a[k] : undefined, b[k], t);
+    return o;
+  }
+  return b;
+}
+
+let table;
+/** Inverse of EASE: the share of the motion's time that has passed when the curve reads y. */
+function unease(y) {
+  if (y <= 0) return 0;
+  if (y >= 1) return 1;
+  table = table || Array.from({ length: 129 }, (_, i) => EASE(i / 128));
+  let lo = 0, hi = 128;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (table[m] < y) lo = m; else hi = m;
+  }
+  return (lo + (y - table[lo]) / (table[hi] - table[lo])) / 128;
+}
+
+/**
+ * Key of the phase the runtime publishes while it calls draw(): { out, e }, with `out` true
+ * on the way back to rest and `e` the eased progress of the current motion. It lives on
+ * globalThis because each icon bundle may carry its own copy of the authoring kit.
+ */
+const PHASE = Symbol.for('kubai-icons.phase');
+return { bezier, EASE, DURATION, interp, unease, PHASE };
+})();
+
+// Upstream: packages/core/src/kit.js
+const k_packages_core_src_kit_js = (() => {
+// Authoring kit for Kubai Icons: the geometry helpers, fill radii and attribute
+// shorthands every icon definition uses. Icon modules import from here; the runtime
+// needs only the parts that an icon's draw() calls.
+//
+// Canvas: viewBox 0 -2 31 29, centre (15.5, 12.5). Keylines (fills; outside outlines add
+// 1 all round): circle Ø23, square 20.6, landscape 23×18.4, portrait 18.4×23.
+const { unease, PHASE } = k_packages_core_src_motion_js;
+
+/** Fill radius of a body. With the 1-unit outside outline the visible corner is 3.2. */
+const KR = 2.2;
+/** Fill radius of white content inside a body. */
+const CR = 1.2;
+/** The clock rests at 10:08, the pose that reads as a clock at any size. */
+const CLOCK_MINUTES = 10 * 60 + 8;
+
+/** Rounds to three decimals so path data stays short and stable. */
+const f = (n) => +n.toFixed(3);
+const clamp01 = (n) => Math.max(0, Math.min(1, n));
+
+// ---------- Attribute shorthands ----------
+/** Outside outline: a 2-wide stroke masked by its own shape, so 1 unit shows outside. */
+const OL = 'class="ol" data-t="stroke:#5393FF"';
+/** Light content line, 1.6 wide. */
+const LINE = 'class="ln" data-t="stroke:#D3E2FC"';
+/** Accent content line, 1.6 wide. */
+const ACC = 'class="ln" data-t="stroke:#5393FF"';
+/** Deep mark fill. */
+const DEEP = 'data-t="fill:#2F6FE0"';
+/** Deep mark stroke. */
+const DEEPS = 'data-t="stroke:#2F6FE0"';
+/** A lighter mark, for the lower of two overlapping marks. */
+const SOFT = 'data-t="fill:#89B5FF"';
+const SOFTS = 'data-t="stroke:#89B5FF"';
+/** White mark on a mid-tone body; soft variants turn it deep. */
+const WHITE = 'fill="#fff" data-w="fill"';
+const WHITES = 'stroke="#fff" data-w="stroke"';
+
+// ---------- Geometry ----------
+/** Corner points of a rectangle, clockwise. */
+const R = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+
+/**
+ * Rounded polygon. `r` is one radius or one per corner; `full` lets a corner use a whole
+ * edge when its neighbour on that edge is small.
+ */
+function rp(pts, r, full) {
+  const n = pts.length;
+  let d = '';
+  for (let i = 0; i < n; i++) {
+    const v = pts[i], a = pts[(i + n - 1) % n], b = pts[(i + 1) % n];
+    const ri = Array.isArray(r) ? r[i] : r;
+    const la = Math.hypot(a[0] - v[0], a[1] - v[1]) || 1e-6;
+    const lb = Math.hypot(b[0] - v[0], b[1] - v[1]) || 1e-6;
+    const lim = full ? 1 : 0.5;
+    const k1 = Math.min(ri, la * lim) / la, k2 = Math.min(ri, lb * lim) / lb;
+    d += (i ? 'L' : 'M') + f(v[0] + (a[0] - v[0]) * k1) + ' ' + f(v[1] + (a[1] - v[1]) * k1)
+      + 'Q' + f(v[0]) + ' ' + f(v[1]) + ' ' + f(v[0] + (b[0] - v[0]) * k2) + ' ' + f(v[1] + (b[1] - v[1]) * k2);
+  }
+  return d + 'Z';
+}
+/** Rounded rectangle, clockwise. */
+const rr = (x, y, w, h, r) => rp(R(x, y, w, h), r);
+/** Circle, counter-clockwise: overlapping it with a clockwise shape in one path punches a hole. */
+const circ = (cx, cy, r) => `M${f(cx - r)} ${f(cy)}A${f(r)} ${f(r)} 0 1 0 ${f(cx + r)} ${f(cy)}A${f(r)} ${f(r)} 0 1 0 ${f(cx - r)} ${f(cy)}Z`;
+/** Ellipse, counter-clockwise. */
+const ellipse = (cx, cy, rx, ry) => `M${f(cx - rx)} ${f(cy)}A${f(rx)} ${f(ry)} 0 1 0 ${f(cx + rx)} ${f(cy)}A${f(rx)} ${f(ry)} 0 1 0 ${f(cx - rx)} ${f(cy)}Z`;
+/** Open polyline through the points. */
+const poly = (pts) => 'M' + pts.map((p) => f(p[0]) + ' ' + f(p[1])).join('L');
+/** Content lines 3 apart, starting at (x, y), one per width. */
+const lines = (x, y, widths) => widths.map((w, i) => `M${f(x)} ${f(y + i * 3)}H${f(x + w)}`).join('');
+
+/** Five-pointed star centred on the origin. */
+function star(r1, r2, points = 5) {
+  const pts = [];
+  for (let i = 0; i < points * 2; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / points, r = i % 2 ? r2 : r1;
+    pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+  }
+  return rp(pts, 0.2);
+}
+/** Gear centred on (cx, cy). */
+function gear(teeth, rOut, rIn, cx = 15.5, cy = 12.5) {
+  const pts = [], step = 360 / teeth, rad = (d) => d * Math.PI / 180;
+  for (let i = 0; i < teeth; i++) {
+    const a = i * step;
+    [[rIn, a - step * 0.3], [rOut, a - step * 0.17], [rOut, a + step * 0.17], [rIn, a + step * 0.3]].forEach(([r, d]) => {
+      pts.push([cx + r * Math.sin(rad(d)), cy - r * Math.cos(rad(d))]);
+    });
+  }
+  return rp(pts, 0.8);
+}
+/** Upper intersection of two circles given as [cx, cy, r]. */
+function cross(a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy);
+  const l = (a[2] * a[2] - b[2] * b[2] + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, a[2] * a[2] - l * l));
+  const mx = a[0] + dx * l / d, my = a[1] + dy * l / d;
+  const p1 = [mx + h * dy / d, my - h * dx / d], p2 = [mx - h * dy / d, my + h * dx / d];
+  return p1[1] < p2[1] ? p1 : p2;
+}
+/** Arc command along circle c ([cx, cy, r]) from one point to another, clockwise. */
+function arc(c, from, to) {
+  let dl = Math.atan2(to[1] - c[1], to[0] - c[0]) - Math.atan2(from[1] - c[1], from[0] - c[0]);
+  while (dl < 0) dl += Math.PI * 2;
+  return `A${f(c[2])} ${f(c[2])} 0 ${dl > Math.PI ? 1 : 0} 1 ${f(to[0])} ${f(to[1])}`;
+}
+/** Cloud from a left, top and right circle, each [cx, cy, r], with a flat bottom. */
+function cloud(L, T, Rc) {
+  const s = [L[0], L[1] + L[2]], i1 = cross(L, T), i2 = cross(T, Rc), e = [Rc[0], Rc[1] + Rc[2]];
+  return `M${f(s[0])} ${f(s[1])}${arc(L, s, i1)}${arc(T, i1, i2)}${arc(Rc, i2, e)}Z`;
+}
+/**
+ * The part of a round shape below y=c: left side on circle A, right side on circle B,
+ * flat bottom between their lowest points, top corners rounded by rc like a front panel.
+ */
+function frontPiece(A, B, c, rc) {
+  const xl = A[0] - Math.sqrt(A[2] ** 2 - (c - A[1]) ** 2), xr = B[0] + Math.sqrt(B[2] ** 2 - (c - B[1]) ** 2);
+  const aL = Math.atan2(c - A[1], xl - A[0]) - rc / A[2];
+  const aR = Math.atan2(c - B[1], xr - B[0]) + rc / B[2];
+  const bL = [A[0] + A[2] * Math.cos(aL), A[1] + A[2] * Math.sin(aL)];
+  const bR = [B[0] + B[2] * Math.cos(aR), B[1] + B[2] * Math.sin(aR)];
+  return `M${f(xl + rc)} ${f(c)}Q${f(xl)} ${f(c)} ${f(bL[0])} ${f(bL[1])}`
+    + `A${f(A[2])} ${f(A[2])} 0 0 0 ${f(A[0])} ${f(A[1] + A[2])}L${f(B[0])} ${f(B[1] + B[2])}`
+    + `A${f(B[2])} ${f(B[2])} 0 0 0 ${f(bR[0])} ${f(bR[1])}Q${f(xr)} ${f(c)} ${f(xr - rc)} ${f(c)}Z`;
+}
+/** Pie slice from the canvas centre: start angle and sweep in degrees, clockwise from north. */
+function sector(base, sw, r, cx = 15.5, cy = 12.5) {
+  const p = (a) => [cx + r * Math.sin(a * Math.PI / 180), cy - r * Math.cos(a * Math.PI / 180)];
+  const a = p(base), b = p(base + sw);
+  return `M${f(cx)} ${f(cy)}L${f(a[0])} ${f(a[1])}A${r} ${r} 0 ${sw > 180 ? 1 : 0} 1 ${f(b[0])} ${f(b[1])}Z`;
+}
+/** A capsule ring centred on the origin: outer w×h, wall t (use fill-rule evenodd). */
+const capsuleRing = (w, h, t) => rr(-w / 2, -h / 2, w, h, h / 2) + rr(-w / 2 + t, -h / 2 + t, w - 2 * t, h - 2 * t, (h - 2 * t) / 2);
+/**
+ * An arc of radius r round the origin from angle a0 to a1 (degrees, clockwise) and a solid
+ * arrowhead whose base covers the arc's end, so strokes never overlap at the tip.
+ */
+function arcArrow(a0, a1, r, head = 2.5, len = 3) {
+  const rad = (d) => d * Math.PI / 180;
+  const pt = (a) => [r * Math.cos(rad(a)), r * Math.sin(rad(a))];
+  const s = pt(a0), e = pt(a1);
+  const t = [-Math.sin(rad(a1)), Math.cos(rad(a1))], n = [Math.cos(rad(a1)), Math.sin(rad(a1))];
+  const tip = [e[0] + t[0] * len, e[1] + t[1] * len];
+  const hd = rp([[e[0] + n[0] * head, e[1] + n[1] * head], tip, [e[0] - n[0] * head, e[1] - n[1] * head]], 0.5);
+  return { arc: `M${f(s[0])} ${f(s[1])}A${r} ${r} 0 ${Math.abs(a1 - a0) > 180 ? 1 : 0} 1 ${f(e[0])} ${f(e[1])}`, head: hd };
+}
+/**
+ * A straight arrow from (x1, y1) to (x2, y2): a shaft ending under a solid head.
+ * Returns { shaft, head }: stroke the shaft at 2.2 with round caps, fill the head.
+ */
+function arrow(x1, y1, x2, y2, head = 3.4, half = 2.9) {
+  const d = Math.hypot(x2 - x1, y2 - y1) || 1e-6, ux = (x2 - x1) / d, uy = (y2 - y1) / d;
+  const bx = x2 - ux * head, by = y2 - uy * head;
+  const hd = rp([[bx - uy * half, by + ux * half], [x2, y2], [bx + uy * half, by - ux * half]], [0.5, 0.6, 0.5]);
+  return { shaft: `M${f(x1)} ${f(y1)}L${f(bx + ux * 0.6)} ${f(by + uy * 0.6)}`, head: hd };
+}
+/** Sets attributes on an element; ignores a missing element. */
+const at = (el, o) => { if (el) for (const k in o) el.setAttribute(k, o[k]); };
+/** A transform that scales by s about (cx, cy). */
+const scaleAt = (s, cx, cy, sy = s) => `translate(${f(cx)} ${f(cy)}) scale(${f(s)} ${f(sy)}) translate(${f(-cx)} ${f(-cy)})`;
+/**
+ * Evaluates fn(t), a movement that does not run straight from rest to hover: a swing, a
+ * pulse, a blink. `o` is the eased progress; fn gets real time from 0 to 1, so the movement
+ * fills the whole motion rather than bunching at the start of the curve. On the way back
+ * to rest it does not replay: whatever is left of it eases into its rest value.
+ */
+function wave(o, fn) {
+  const m = globalThis[PHASE];
+  if (!m) return fn(unease(o));
+  if (m.out) {
+    const left = 1 - m.e;
+    return fn(left > 1e-4 ? unease(Math.min(1, o / left)) : 1) * left + fn(0) * m.e;
+  }
+  // Hovered again part-way back: the movement starts afresh from the pose on screen.
+  return fn(unease(o > m.e + 1e-3 ? m.e : o));
+}
+const SWING = 0.75, MAX_HALF_TURNS = 3;
+/** A damped swing that is 0 at rest and at the end of the hover: amplitude a, k half-turns. */
+const rattle = (o, a, k = 3) => wave(o, (t) => a * SWING * (1 - t) * Math.sin(Math.min(k, MAX_HALF_TURNS) * Math.PI * t * t * (3 - 2 * t)));
+/**
+ * Real time reshaped so a movement comes to rest smoothly: unchanged up to halfway, then
+ * slowing to a stop at 1. A wave written as fn(settle(t)) that ends where it started (a
+ * pulse, a full swing) no longer arrives at full speed and stops dead.
+ */
+const settle = (t) => {
+  if (t <= 0.5) return t;
+  const u = Math.min(t, 1) - 0.5;
+  return 0.5 + u + 2 * u * u - 4 * u * u * u;
+};
+/** A single out-and-back pulse, 0 at rest and at the end of the hover, 1 halfway through. */
+const bump = (o) => wave(o, (t) => Math.sin(Math.PI * settle(t)));
+
+/**
+ * Declares an icon. Fields:
+ * - name: kebab-case English id, unique across the set.
+ * - zh: Simplified Chinese label.
+ * - category: one of the categories in categories.json.
+ * - tags: search terms (English, plus Chinese synonyms when helpful).
+ * - variants: badge ids this object takes (see badges/), e.g. ['plus', 'check'].
+ * - off: true if a slashed "-off" variant makes sense.
+ * - svg(u), target(hover, state), draw(p, E): the layers and the motion.
+ * - tap: true when a click toggles `state.active`.
+ * - by: contributor GitHub handle.
+ * - allow: findings of tools/audit.mjs kept on purpose, each with its reason, e.g.
+ *   { leaves: 'the lid lifts clear of the bin' }. Reported apart; they cost no points.
+ */
+function defineIcon(def) {
+  return def;
+}
+/** Declares a badge: a small supporting mark composed onto a base icon's corner. */
+function defineBadge(def) {
+  return def;
+}
+return { KR, CR, CLOCK_MINUTES, f, clamp01, OL, LINE, ACC, DEEP, DEEPS, SOFT, SOFTS, WHITE, WHITES, R, rp, rr, circ, ellipse, poly, lines, star, gear, cross, arc, cloud, frontPiece, sector, capsuleRing, arcArrow, arrow, at, scaleAt, wave, rattle, settle, bump, defineIcon, defineBadge };
+})();
+
+// Upstream: packages/core/src/render.js
+const k_packages_core_src_render_js = (() => {
+// Renders an icon definition to SVG markup without a DOM, so the same code runs in the
+// build, on a server and in the browser. An icon's draw() writes attributes through
+// setAttribute(), which the light element tree below provides.
+
+const { tint, soften, rgb, hex, usesEdge, cssTint, portableShadow, CSS_FILL, CSS_EDGE, CSS_WHITE } = k_packages_core_src_color_js;
+const { interp } = k_packages_core_src_motion_js;
+const { f } = k_packages_core_src_kit_js;
+
+const VIEWBOX = '0 -3 31 31';
+const FONT = "ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif";
+
+// ---------- A light element tree ----------
+class Node {
+  constructor(tag, attrs) { this.tag = tag; this.attrs = attrs; this.children = []; }
+  setAttribute(k, v) { this.attrs.set(k, String(v)); }
+  getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+  removeAttribute(k) { this.attrs.delete(k); }
+  get tagName() { return this.tag; }
+}
+
+const ATTR = /([:\w-]+)\s*=\s*"([^"]*)"/g;
+const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+
+/** Parses the well-formed SVG fragments icon templates produce. */
+function parse(src) {
+  const root = new Node('#root', new Map());
+  const stack = [root];
+  const re = /<(\/?)([\w:-]+)((?:\s+[:\w-]+\s*=\s*"[^"]*")*)\s*(\/?)>|([^<]+)/g;
+  let m;
+  while ((m = re.exec(src))) {
+    const top = stack[stack.length - 1];
+    if (m[5] !== undefined) {
+      const text = m[5];
+      if (text.trim()) top.children.push(unesc(text.trim()));
+      continue;
+    }
+    if (m[1]) {
+      if (stack.length < 2 || top.tag !== m[2]) throw new Error(`Unbalanced </${m[2]}> in icon markup`);
+      stack.pop();
+      continue;
+    }
+    const attrs = new Map();
+    for (const a of m[3].matchAll(ATTR)) attrs.set(a[1], unesc(a[2]));
+    const node = new Node(m[2], attrs);
+    top.children.push(node);
+    if (!m[4]) stack.push(node);
+  }
+  if (stack.length !== 1) throw new Error(`Unclosed <${stack[stack.length - 1].tag}> in icon markup`);
+  return root;
+}
+
+function serialize(node) {
+  if (typeof node === 'string') return esc(node);
+  const attrs = [...node.attrs].map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
+  if (!node.children.length) return `<${node.tag}${attrs}/>`;
+  return `<${node.tag}${attrs}>${node.children.map(serialize).join('')}</${node.tag}>`;
+}
+const walk = (node, fn) => { for (const c of node.children) if (typeof c !== 'string') { fn(c); walk(c, fn); } };
+// Like walk, and passes the tone of the badge an element sits in, if any.
+const walkTone = (node, fn, tone) => {
+  for (const c of node.children) {
+    if (typeof c === 'string') continue;
+    const t = c.getAttribute('data-badge') || tone;
+    fn(c, t);
+    walkTone(c, fn, t);
+  }
+};
+
+// ---------- Fills and filters ----------
+const BAND = 1.2;
+/** The `u` helper an icon's svg(u) receives: gradient and filter references, unique ids. */
+function makeU(k) {
+  const grads = new Map();
+  grads.set(`loS-${k}`, [[0, '#93BBFF'], [1, '#7FAEFF']]);
+  grads.set(`upS-${k}`, [[0, '#CCDFFF'], [1, '#ADCBFF']]);
+  const banded = (kind, h) => {
+    const o = f(Math.max(0.5, 1 - BAND / h));
+    const id = `${kind}-${k}-${Math.round(o * 1000)}`;
+    if (!grads.has(id)) {
+      grads.set(id, kind === 'lo'
+        ? [[0, '#93BBFF'], [o, '#81B0FF'], [f(o + 0.0001), '#4389FF'], [1, '#97BEFF']]
+        : [[0, '#CCDFFF'], [o, '#B2CEFF'], [f(o + 0.0001), '#89B5FF'], [1, '#97BEFF']]);
+    }
+    return `url(#${id})`;
+  };
+  const pure = (src) => {
+    const id = `pure-${k}-${src.slice(1)}`;
+    if (!grads.has(id)) grads.set(id, { pure: src });
+    return `url(#${id})`;
+  };
+  return {
+    grads, pure,
+    lo: (h) => banded('lo', h), up: (h) => banded('up', h),
+    loS: `url(#loS-${k})`, upS: `url(#upS-${k})`,
+    sh: `url(#sh-${k})`, hi: `url(#hi-${k})`, id: (n) => `${n}-${k}`
+  };
+}
+
+/**
+ * Colour resolvers. `css` writes color-mix() over custom properties (the accent comes
+ * from currentColor); a palette object { c, e, deep } writes exact hex values; 'template'
+ * writes tokens that fillTemplate() turns into exact values later.
+ */
+function painter(paint) {
+  if (paint === 'template') {
+    return {
+      css: false,
+      template: true,
+      tint: (src, edge, tone) => `{t${src}${tone ? `b${tone}` : edge ? 'e' : 'c'}}`,
+      white: '{w}',
+      pureTop: (base) => `{p${base}}`
+    };
+  }
+  if (!paint || paint === 'css') {
+    return {
+      css: true,
+      tint: (src, edge, tone) => cssTint(src, tone ? `var(--ki-b,${tone})` : edge ? CSS_EDGE : CSS_FILL),
+      white: CSS_WHITE,
+      pureTop: (base) => `color-mix(in srgb,${base},#fff var(--ki-l,0%))`,
+      shadow: cssTint('#8AB6FF', CSS_FILL)
+    };
+  }
+  const c = rgb(paint.c), e = rgb(paint.e || paint.c);
+  return {
+    css: false,
+    tint: (src, edge, tone) => tint(src, tone ? rgb(paint.b || tone) : edge ? e : c),
+    white: paint.deep ? tint('#2F6FE0', e) : '#FFFFFF',
+    pureTop: (base) => (paint.deep ? soften(base, 0.72) : base),
+    shadow: tint('#8AB6FF', c)
+  };
+}
+// Writes a colour as a presentation attribute (exact) or an inline style (CSS form, since
+// presentation attributes do not take var()).
+function paintAttr(el, attr, value, css) {
+  if (!css) { el.setAttribute(attr, value); return; }
+  el.removeAttribute(attr);
+  const prev = el.getAttribute('style');
+  el.setAttribute('style', (prev ? prev + ';' : '') + `${attr}:${value}`);
+}
+
+function defsMarkup(k, grads, P) {
+  const stop = (o, color) => P.css ? `<stop offset="${o}" style="stop-color:${color}"/>` : `<stop offset="${o}" stop-color="${color}"/>`;
+  const g = [...grads].map(([id, stops]) => {
+    if (stops.pure) {
+      const base = P.tint(stops.pure, usesEdge(stops.pure));
+      return `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">${stop(0, P.pureTop(base))}${stop(1, base)}</linearGradient>`;
+    }
+    return `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">${stops.map(([o, c]) => stop(o, P.tint(c, false))).join('')}</linearGradient>`;
+  }).join('');
+  const liveShadow = `<feGaussianBlur in="SourceAlpha" stdDeviation="2"/><feOffset dy="2" result="o"/>`
+    + `<feFlood style="flood-color:${P.shadow}" flood-opacity="0.21"/><feComposite in2="o" operator="in"/>`
+    + `<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>`;
+  return g
+    + `<filter id="sh-${k}" x="-40%" y="-40%" width="180%" height="190%" color-interpolation-filters="sRGB">`
+    + (P.css ? liveShadow : P.template ? '{s}' : portableShadow(P.shadow, 0.21)) + `</filter>`
+    + `<filter id="hi-${k}" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">`
+    + `<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="a"/>`
+    + `<feOffset in="a" dy="0.7"/><feGaussianBlur stdDeviation="0.35"/>`
+    + `<feComposite in2="a" operator="arithmetic" k2="-1" k3="1"/>`
+    + `<feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.5 0"/>`
+    + `<feBlend in2="SourceGraphic" mode="overlay"/></filter>`;
+}
+
+// ---------- Which shapes get an outline ----------
+const hasClass = (el, name) => (el.getAttribute('class') || '').split(/\s+/).includes(name);
+const IDENTITY = [1, 0, 0, 1, 0, 0];
+const multiply = (m, n) => [
+  m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+  m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]
+];
+/** The matrix of an SVG transform attribute. */
+function matrixOf(transform) {
+  let m = IDENTITY;
+  for (const [, name, body] of (transform || '').matchAll(/(\w+)\(([^)]*)\)/g)) {
+    const n = body.trim().split(/[\s,]+/).map(Number);
+    if (name === 'translate') m = multiply(m, [1, 0, 0, 1, n[0], n[1] || 0]);
+    else if (name === 'scale') m = multiply(m, [n[0], 0, 0, n[1] ?? n[0], 0, 0]);
+    else if (name === 'matrix') m = multiply(m, n);
+    else if (name === 'rotate') {
+      const r = n[0] * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), x = n[1] || 0, y = n[2] || 0;
+      m = multiply(m, [c, s, -s, c, x - c * x + s * y, y - s * x - c * y]);
+    }
+  }
+  return m;
+}
+/** Bounding boxes [x0, y0, x1, y1] of each subpath of a path, from its absolute commands. */
+function subpathBoxes(d) {
+  const boxes = [];
+  let b = null, x = 0, y = 0;
+  const add = (px, py) => { if (b) { b[0] = Math.min(b[0], px); b[1] = Math.min(b[1], py); b[2] = Math.max(b[2], px); b[3] = Math.max(b[3], py); } };
+  for (const [, cmd, body] of d.matchAll(/([MLHVQCA Z])([^MLHVQCAZ]*)/g)) {
+    const n = (body.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number);
+    if (cmd === 'M') { b = [n[0], n[1], n[0], n[1]]; boxes.push(b); [x, y] = n; for (let i = 2; i < n.length; i += 2) { add(n[i], n[i + 1]); x = n[i]; y = n[i + 1]; } }
+    else if (cmd === 'L') for (let i = 0; i < n.length; i += 2) { add(n[i], n[i + 1]); x = n[i]; y = n[i + 1]; }
+    else if (cmd === 'H') for (const v of n) { add(v, y); x = v; }
+    else if (cmd === 'V') for (const v of n) { add(x, v); y = v; }
+    else if (cmd === 'Q' || cmd === 'C') { const w = cmd === 'Q' ? 4 : 6; for (let i = 0; i + w <= n.length; i += w) { for (let j = 0; j < w; j += 2) add(n[i + j], n[i + j + 1]); x = n[i + w - 2]; y = n[i + w - 1]; } }
+    else if (cmd === 'A') for (let i = 0; i + 7 <= n.length; i += 7) {
+      const ex = n[i + 5], ey = n[i + 6], mx = (x + ex) / 2, my = (y + ey) / 2;
+      add(ex, ey);
+      if (n[i + 3]) { add(mx - n[i], my); add(mx + n[i], my); add(mx, my - n[i + 1]); add(mx, my + n[i + 1]); }
+      x = ex; y = ey;
+    }
+  }
+  return boxes;
+}
+/** A path's outline as polylines, one per subpath, with curves and arcs flattened. */
+function flatten(d) {
+  const rings = [];
+  let ring = null, x = 0, y = 0, sx = 0, sy = 0;
+  // Straight runs get points along them too, so a shape whose corners all hide under another
+  // shape but whose middle shows (a bar between two weights) is not taken as inside it.
+  const to = (px, py) => {
+    const steps = ring.length ? Math.ceil(Math.hypot(px - x, py - y) / 0.8) : 1;
+    for (let k = 1; k < steps; k++) ring.push([x + (px - x) * k / steps, y + (py - y) * k / steps]);
+    ring.push([px, py]); x = px; y = py;
+  };
+  for (const [, cmd, body] of d.matchAll(/([MLHVQCAZ])([^MLHVQCAZ]*)/g)) {
+    const n = (body.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number);
+    if (cmd === 'M') { ring = []; rings.push(ring); sx = n[0]; sy = n[1]; to(n[0], n[1]); for (let i = 2; i + 1 < n.length; i += 2) to(n[i], n[i + 1]); }
+    else if (!ring) continue;
+    else if (cmd === 'L') for (let i = 0; i + 1 < n.length; i += 2) to(n[i], n[i + 1]);
+    else if (cmd === 'H') for (const v of n) to(v, y);
+    else if (cmd === 'V') for (const v of n) to(x, v);
+    else if (cmd === 'Q') for (let i = 0; i + 3 < n.length; i += 4) {
+      const x0 = x, y0 = y;
+      for (let k = 1; k <= 8; k++) { const t = k / 8, u = 1 - t; to(u * u * x0 + 2 * u * t * n[i] + t * t * n[i + 2], u * u * y0 + 2 * u * t * n[i + 1] + t * t * n[i + 3]); }
+    } else if (cmd === 'C') for (let i = 0; i + 5 < n.length; i += 6) {
+      const x0 = x, y0 = y;
+      for (let k = 1; k <= 12; k++) {
+        const t = k / 12, u = 1 - t;
+        to(u * u * u * x0 + 3 * u * u * t * n[i] + 3 * u * t * t * n[i + 2] + t * t * t * n[i + 4],
+          u * u * u * y0 + 3 * u * u * t * n[i + 1] + 3 * u * t * t * n[i + 3] + t * t * t * n[i + 5]);
+      }
+    } else if (cmd === 'A') for (let i = 0; i + 6 < n.length; i += 7) {
+      arcPoints(x, y, n[i], n[i + 1], n[i + 2], n[i + 3], n[i + 4], n[i + 5], n[i + 6]).forEach(([px, py]) => to(px, py));
+    } else if (cmd === 'Z') { x = sx; y = sy; }
+  }
+  return rings.filter((r) => r.length > 1);
+}
+/** Points along an SVG arc from (x1, y1), by the endpoint-to-centre conversion in the SVG spec. */
+function arcPoints(x1, y1, rx, ry, phi, large, sweep, x2, y2) {
+  if (!rx || !ry || (x1 === x2 && y1 === y2)) return [[x2, y2]];
+  rx = Math.abs(rx); ry = Math.abs(ry);
+  const a = phi * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
+  const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2, xp = c * dx + sn * dy, yp = -sn * dx + c * dy;
+  const lam = (xp * xp) / (rx * rx) + (yp * yp) / (ry * ry);
+  if (lam > 1) { rx *= Math.sqrt(lam); ry *= Math.sqrt(lam); }
+  const num = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp, den = rx * rx * yp * yp + ry * ry * xp * xp;
+  const k = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, num / den));
+  const cxp = k * rx * yp / ry, cyp = -k * ry * xp / rx;
+  const cx = c * cxp - sn * cyp + (x1 + x2) / 2, cy = sn * cxp + c * cyp + (y1 + y2) / 2;
+  const ang = (ux, uy, vx, vy) => { const d = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy); return d; };
+  const t1 = ang(1, 0, (xp - cxp) / rx, (yp - cyp) / ry);
+  let dt = ang((xp - cxp) / rx, (yp - cyp) / ry, (-xp - cxp) / rx, (-yp - cyp) / ry);
+  if (!sweep && dt > 0) dt -= 2 * Math.PI; else if (sweep && dt < 0) dt += 2 * Math.PI;
+  const steps = Math.max(4, Math.ceil(Math.abs(dt) / (Math.PI / 16))), out = [];
+  for (let j = 1; j <= steps; j++) {
+    const t = t1 + dt * j / steps;
+    out.push([cx + rx * Math.cos(t) * c - ry * Math.sin(t) * sn, cy + rx * Math.cos(t) * sn + ry * Math.sin(t) * c]);
+  }
+  return out;
+}
+/** Whether (x, y) is inside the filled rings (nonzero or evenodd), or within tol of an edge, so a
+ * shape that shares an edge with another still counts as inside it once both are flattened. */
+function insideRings(rings, evenodd, x, y, tol = 0.3) {
+  let wind = 0, cross = 0;
+  for (const r of rings) {
+    for (let i = 0; i < r.length; i++) {
+      const [ax, ay] = r[i], [bx, by] = r[(i + 1) % r.length];
+      const vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy;
+      const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / l2)) : 0;
+      if (Math.hypot(x - (ax + t * vx), y - (ay + t * vy)) <= tol) return true;
+      if ((ay <= y) !== (by <= y)) {
+        const xi = ax + (y - ay) / (by - ay) * vx;
+        if (xi > x) { cross++; wind += by > ay ? 1 : -1; }
+      }
+    }
+  }
+  return evenodd ? cross % 2 === 1 : wind !== 0;
+}
+/** Each outlined shape in the tree, in document order: its box, and its outline in canvas space. */
+function outlineHulls(tree) {
+  const hulls = [];
+  const visit = (node, parent) => {
+    for (const el of node.children) {
+      if (typeof el === 'string') continue;
+      const m = multiply(parent, matrixOf(el.getAttribute('transform')));
+      if (hasClass(el, 'ol')) {
+        const d = el.getAttribute('d') || '';
+        const pts = subpathBoxes(d).flatMap(([x0, y0, x1, y1]) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+          .map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]);
+        const rings = flatten(d).map((r) => r.map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]));
+        hulls.push(pts.length ? {
+          box: [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))],
+          rings, evenodd: el.getAttribute('fill-rule') === 'evenodd'
+        } : null);
+      }
+      visit(el, m);
+    }
+  };
+  visit(tree, IDENTITY);
+  return hulls;
+}
+const area = (b) => (b[2] - b[0]) * (b[3] - b[1]);
+const within = (a, b) => a[0] >= b[0] - 0.01 && a[1] >= b[1] - 0.01 && a[2] <= b[2] + 0.01 && a[3] <= b[3] + 0.01;
+/**
+ * Whether shape h lies inside shape o: its box inside o's box, and every point of the shape
+ * inside o's shape too. Boxes alone would let a shape that pokes out of o on a slant, such as
+ * a fuselage across a pair of wings, count as inside.
+ */
+const inside = (h, o) => within(h.box, o.box) && h.rings.every((r) => r.every(([x, y]) => insideRings(o.rings, o.evenodd, x, y)));
+
+const innerCache = new WeakMap();
+/**
+ * Only an object's silhouette carries an outline. A shape that stays inside a larger
+ * outlined shape throughout the hover is told apart by its lighter fill, so it needs none;
+ * anything that sticks out, or moves out, keeps its own. Returns the indexes, in document
+ * order, of the outlined shapes to leave bare.
+ */
+function innerOutlines(def, state) {
+  let found = innerCache.get(def);
+  if (found) return found;
+  const tree = parse(def.svg(makeU('x')));
+  const E = {};
+  walk(tree, (el) => { const n = el.getAttribute('data-n'); if (n) E[n] = el; });
+  const rest = def.target(false, state), hover = def.target(true, state);
+  found = null;
+  for (const k of [0, 0.25, 0.5, 0.75, 1]) {
+    def.draw(interp(rest, hover, k), E, {});
+    const hulls = outlineHulls(tree);
+    const inner = new Set(hulls.flatMap((h, i) => (h && hulls.some((o, j) => j !== i && o && area(o.box) > area(h.box) && inside(h, o)) ? [i] : [])));
+    found = found ? new Set([...found].filter((i) => inner.has(i))) : inner;
+  }
+  innerCache.set(def, found);
+  return found;
+}
+
+// ---------- Closing the seam under an outline ----------
+/** Width of the stroke under a fill; half of it reaches out beneath the 1-unit outline. */
+const UNDERLAP = 1;
+const paintOf = (el) => el.getAttribute('fill') || /(?:^|;)fill:([^;]+)/.exec(el.getAttribute('style') || '')?.[1];
+const seeThrough = (el) => el.getAttribute('opacity') !== null || el.getAttribute('fill-opacity') !== null || /(?:^|;)(?:fill-)?opacity:/.test(el.getAttribute('style') || '');
+
+/**
+ * A fill and its outline shade their shared edge separately, so pixels on that edge let the
+ * page show through. Each outlined fill gets a stroke of its own paint beneath it, under its
+ * shadow and glow so neither changes, which gives the seam something solid to sit on.
+ * A fill that can be seen through has none, since its underlap would show.
+ */
+function closeSeams(tree, outlined, names) {
+  const parents = new Map(), order = [];
+  const visit = (node) => { for (const c of node.children) if (typeof c !== 'string') { parents.set(c, node); order.push(c); visit(c); } };
+  visit(tree);
+  const closed = new Set();
+  let index = 0;
+  for (const outline of outlined) {
+    const d = outline.getAttribute('d');
+    // A clipped fill is only part of the silhouette, so the search carries on to the whole one.
+    const fill = order.slice(0, order.indexOf(outline)).reverse().find((n) => n.getAttribute('d') === d && n.getAttribute('mask') === null && n.getAttribute('clip-path') === null && paintOf(n) && paintOf(n) !== 'none');
+    if (!fill || closed.has(fill) || seeThrough(fill)) continue;
+    closed.add(fill);
+    let top = fill;
+    // Climb out of the fill's shadow and glow groups, but never out of a group that moves it
+    // (one with a transform, even an empty one, or a name that draw() animates).
+    const moves = (g) => g.getAttribute('transform') !== null || g.getAttribute('data-n') !== null;
+    while (parents.get(top).tag === 'g' && parents.get(top).getAttribute('filter') && !parents.get(top).getAttribute('clip-path') && !moves(parents.get(top))) top = parents.get(top);
+    const attrs = new Map([['d', d], ['fill', 'none'], ['stroke-width', String(UNDERLAP)]]);
+    // Joined the way the outline is, the narrower stroke stays inside it even at sharp points.
+    if (outline.getAttribute('stroke-linejoin')) attrs.set('stroke-linejoin', outline.getAttribute('stroke-linejoin'));
+    if (fill.getAttribute('transform')) attrs.set('transform', fill.getAttribute('transform'));
+    if (names) {
+      attrs.set('data-under', String(index));
+      fill.setAttribute('data-over', String(index++));
+    }
+    const under = new Node('path', attrs);
+    const paint = paintOf(fill);
+    if (fill.getAttribute('fill')) under.setAttribute('stroke', paint);
+    else under.setAttribute('style', `stroke:${paint}`);
+    const siblings = parents.get(top).children;
+    siblings.splice(siblings.indexOf(top), 0, under);
+  }
+}
+
+/**
+ * Builds an icon's inner SVG markup (defs and layers; no <svg> wrapper).
+ *
+ * options:
+ * - k: id suffix, unique per icon on the page. '__K__' leaves a placeholder to replace.
+ * - hover: render the end of the hover instead of the rest pose.
+ * - progress: 0..1 between rest and hover (overrides hover), for frame sheets.
+ * - state: tap state passed to target().
+ * - paint: 'css' (default), 'template', or { c, e, deep, b } for exact colours (b: badge colour).
+ * - names: keep data-n attributes so a runtime can animate the markup (default true).
+ */
+function renderInner(def, { k = 'k', hover = false, progress, state = {}, paint = 'css', names = true } = {}) {
+  const P = painter(paint);
+  const u = makeU(k);
+  const tree = parse(def.svg(u));
+  const E = {};
+  walk(tree, (el) => { const n = el.getAttribute('data-n'); if (n) E[n] = el; });
+  const p = typeof progress === 'number'
+    ? interp(def.target(false, state), def.target(true, state), progress)
+    : def.target(Boolean(hover), state);
+  def.draw(p, E, {});
+
+  const skip = innerOutlines(def, state);
+  let outlineIndex = 0;
+  const masks = [], outlined = [];
+  walkTone(tree, (el, tone) => {
+    if (hasClass(el, 'ol') && skip.has(outlineIndex++)) {
+      el.removeAttribute('class');
+      el.removeAttribute('data-t');
+      el.setAttribute('fill', 'none');
+    }
+    const cls = el.getAttribute('class');
+    if (cls) {
+      const list = cls.split(/\s+/);
+      if (list.includes('ol')) {
+        const id = `ol-${k}-${masks.length}`;
+        masks.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="-40" y="-40" width="111" height="109"><rect x="-40" y="-40" width="111" height="109" fill="#fff"/><path d="${esc(el.getAttribute('d') || '')}" fill="#000"${el.getAttribute('fill-rule') ? ` fill-rule="${el.getAttribute('fill-rule')}"` : ''}/></mask>`);
+        el.setAttribute('mask', `url(#${id})`);
+        el.setAttribute('fill', 'none');
+        el.setAttribute('stroke-width', '2');
+        outlined.push(el);
+      } else if (list.includes('ln')) {
+        el.setAttribute('fill', 'none');
+        el.setAttribute('stroke-width', '1.6');
+        el.setAttribute('stroke-linecap', 'round');
+      }
+      el.removeAttribute('class');
+    }
+    if (el.tag === 'text' && !el.getAttribute('font-family')) el.setAttribute('font-family', FONT);
+    const t = el.getAttribute('data-t');
+    if (t) {
+      const [attr, src] = t.split(':');
+      paintAttr(el, attr, P.tint(src, usesEdge(src), tone), P.css);
+      el.removeAttribute('data-t');
+    }
+    const w = el.getAttribute('data-w');
+    if (w) { paintAttr(el, w, P.white, P.css); el.removeAttribute('data-w'); }
+    for (const a of [...el.attrs.keys()]) if (a.startsWith('data-') && !(names && a === 'data-n')) el.removeAttribute(a);
+  });
+  closeSeams(tree, outlined, names);
+  return `<defs>${defsMarkup(k, u.grads, P)}${masks.join('')}</defs>${tree.children.map(serialize).join('')}`;
+}
+
+/** A standalone SVG document: exact colours, square canvas with room for the shadow. */
+function renderSVG(def, { accent = '#5393FF', variant = 'color', badge, size = 96, pad = 2.5, hover = false, progress, state, k } = {}) {
+  const paint = variant === 'soft'
+    ? { c: soften(accent, 0.1), e: hex(rgb(accent).map((v) => v * 0.84)), deep: true }
+    : { c: accent, e: accent, deep: false };
+  if (badge) paint.b = badge;
+  const side = 31 + pad * 2, box = [15.5 - side / 2, 12.5 - side / 2, side, side].map(f);
+  const inner = renderInner(def, { k: k || `ki-${def.name}${variant === 'soft' ? '-soft' : ''}`, hover, progress, state, paint, names: false });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.join(' ')}" width="${size}" height="${size}" fill="none">${inner}</svg>`;
+}
+return { VIEWBOX, FONT, parse, serialize, makeU, renderInner, renderSVG };
+})();
+
+// Upstream: packages/core/src/duotone.js
+const k_packages_core_src_duotone_js = (() => {
+// The two-tone style (双色面性): solid icons on a 16 grid, a light body with accents in the
+// primary colour, and a hover motion that acts out what the icon means. The icons are drawn
+// with the kubai-duotone skill and imported into icons-duotone/ as plain layer data
+// (tools/duotone-import.mjs); this file turns that data into markup and plays the motion.
+//
+// Colours follow CSS: the primary is currentColor (set `color`), the light tone is the
+// primary at 40% over white unless --kd-b sets another.
+
+const DUO_VIEWBOX = '0 0 16 16';
+/** Square icons are drawn on 12 x 12 and scaled up about the centre (the skill's FIT). */
+const FIT = { square: 13 / 12 };
+const n = (v) => +v.toFixed(3);
+const LIGHT = 'var(--kd-b,color-mix(in srgb,currentColor 40%,#fff))';
+
+/**
+ * Inner markup of an icon definition { key, layers, moves }. Each layer is { d, tone?, sw?,
+ * gap?, part?, clip?, cut?, n }; ids carry the __K__ placeholder. Parts that only show on
+ * hover start in their rest pose, so markup rendered on a server never flashes them. With
+ * colors: { a, b } the paint is fixed and the parts that exist only for the motion are left out
+ * (static files); otherwise the paint follows CSS. colors.light, an opacity, is applied to the
+ * light-tone shapes, so both tones can be one colour told apart only by lightness.
+ */
+function duoMarkup(def, { colors } = {}) {
+  const k = FIT[def.key] || 1, id = '__K__';
+  const still = Boolean(colors);
+  const layers = still ? def.layers.filter((l) => !/^[ca]\d+$/.test(String(l.n))) : def.layers;
+  // A badge drawn in the main colour follows --ki-b when it is set (badgeColor), as on the layered icons.
+  const paint = (l) => (colors ? (l.tone === 'b' ? colors.b : colors.a) : l.tone === 'b' ? null : l.part === 'badge' ? 'var(--ki-b, currentColor)' : 'currentColor');
+  const defs = [];
+  const shape = (s, ink, extra = 0, dash = false) => {
+    // The light tone is set as a style, so --kd-b and color-mix() resolve per instance.
+    const fill = ink === null ? ` style="${s.sw ? 'stroke' : 'fill'}:${LIGHT}"` : '';
+    const c = ink ?? '#000';
+    if (s.sw) return `<path d="${s.d}" fill="none" stroke="${c}"${fill} stroke-width="${n((s.sw + extra) / k)}" stroke-linecap="round" stroke-linejoin="round"${dash ? ' pathLength="1"' : ''}/>`;
+    if (extra) return `<path d="${s.d}" fill="${c}" stroke="${c}" stroke-width="${n(extra / k)}" stroke-linejoin="round"/>`;
+    return `<path d="${s.d}" fill="${c}"${fill}/>`;
+  };
+  const box = 'maskUnits="userSpaceOnUse" x="-2" y="-2" width="20" height="20"><rect x="-2" y="-2" width="20" height="20" fill="#fff"/>';
+  const pieces = [];
+  const rest = (key) => {
+    const p = def.moves?.[key];
+    if (still || !p?.rest) return '';
+    const v = restOf(p);
+    let a = ` transform="${transform(p, v)}"`;
+    if (p.rest.a !== undefined) a += ` opacity="${unit(v.a)}"`;
+    if (p.rest.w !== undefined) a += ` stroke-dasharray="${unit(v.w)} 2" stroke-opacity="${v.w < 0.01 ? 0 : 1}"`;
+    return a;
+  };
+  const tag = (l, i, svg) => `<g data-l="${l.n ?? i}"${rest(l.n ?? i)}>${svg}</g>`;
+  layers.forEach((l, i) => {
+    const part = l.part ?? `#${i}`;
+    if (l.gap) {
+      defs.push(`<mask id="${id}-g${i}" ${box}${tag(l, i, shape(l, '#000', l.gap * 2, true))}</mask>`);
+      for (const p of pieces) if (p.part !== part) p.svg = `<g mask="url(#${id}-g${i})">${p.svg}</g>`;
+    }
+    if (l.clip) defs.push(`<clipPath id="${id}-c${i}" clipPathUnits="userSpaceOnUse"><path d="${l.clip}"/></clipPath>`);
+    if (l.cut?.length) defs.push(`<mask id="${id}-x${i}" ${box}${l.cut.map((c) => shape(c, '#000')).join('')}</mask>`);
+    const trim = (svg) => {
+      if (l.clip) svg = `<g clip-path="url(#${id}-c${i})">${svg}</g>`;
+      return l.cut?.length ? `<g mask="url(#${id}-x${i})">${svg}</g>` : svg;
+    };
+    let piece = shape(l, paint(l), 0, true);
+    if (colors?.light !== undefined && l.tone === 'b') {
+      // A see-through light shape would let what is under it show through, so it first cuts
+      // its own outline out of everything drawn before it.
+      piece = piece.replace('<path ', `<path opacity="${colors.light}" `);
+      if (pieces.length) defs.push(`<mask id="${id}-o${i}" ${box}${trim(shape(l, '#000'))}</mask>`);
+      for (const p of pieces) p.svg = `<g mask="url(#${id}-o${i})">${p.svg}</g>`;
+    }
+    pieces.push({ part, svg: tag(l, i, trim(piece)) });
+  });
+  let out = `<g data-l="all"${rest('all')}>${pieces.map((p) => p.svg).join('')}</g>`;
+  if (k !== 1) out = `<g transform="translate(8 8) scale(${n(k)}) translate(-8 -8)">${out}</g>`;
+  return (defs.length ? `<defs>${defs.join('')}</defs>` : '') + out;
+}
+
+/** A built two-tone icon: the same shape as a layered one, with its motion as moves. */
+const duo = (name, markup, moves, ms, tone) => ({ name, markup, viewBox: DUO_VIEWBOX, style: 'duotone', moves, ...(ms ? { ms } : {}), ...(tone ? { tone } : {}), tap: false });
+
+// ---------- Motion ----------
+// Hover: 480ms on cubic-bezier(.34, 1.56, .64, 1), a small overshoot, to a pose held while
+// hovered; leave: 360ms back without overshoot. Keyframed motions spread their keyframes
+// evenly and add 110ms for each one after the first. A pose maps x, y (move), r (turn),
+// s, sx, sy (scale), a (opacity), w (how much of a stroke is drawn) and o (the point turns and
+// scales are about) to a held value or a list of keyframes; rest is the pose at rest.
+const DUO_DURATION = 480, DUO_STEP = 110, DUO_BACK = 360;
+
+function bezier(x1, y1, x2, y2) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const sx = (t) => ((ax * t + bx) * t + cx) * t, sy = (t) => ((ay * t + by) * t + cy) * t, dx = (t) => (3 * ax * t + 2 * bx) * t + cx;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 8; i++) { const e = sx(t) - x; if (Math.abs(e) < 1e-5) break; const d = dx(t); if (Math.abs(d) < 1e-6) break; t -= e / d; }
+    return sy(t);
+  };
+}
+const EASE = bezier(0.34, 1.56, 0.64, 1), EASE_BACK = bezier(0.33, 1, 0.68, 1);
+const REST = { x: 0, y: 0, r: 0, s: 1, sx: 1, sy: 1, a: 1, w: 1 };
+const KEYS = Object.keys(REST);
+const inOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const restOf = (p) => ({ ...REST, ...(p.rest || {}) });
+function track(from, v, q, ease) {
+  const pts = [from, ...(Array.isArray(v) ? v : [v])], m = pts.length - 1;
+  if (m === 1) return from + (pts[1] - from) * ease(q);
+  // q below 0 would index before the first keyframe and give NaN.
+  const kq = Math.min(m - 1e-9, Math.max(0, q * m)), i = Math.floor(kq), t = kq - i;
+  return pts[i] + (pts[i + 1] - pts[i]) * (i === m - 1 ? ease(t) : inOut(t));
+}
+const count = (p) => Math.max(1, ...KEYS.filter((k) => Array.isArray(p[k])).map((k) => p[k].length));
+/** How long an icon's hover motion runs, in ms. */
+const duoDuration = (ic) => ic.ms ?? DUO_DURATION + DUO_STEP * (Math.max(1, ...Object.values(ic.moves || {}).map(count)) - 1);
+function values(p, q, from, on) {
+  const r = restOf(p), o = {};
+  for (const k of KEYS) if (k in p || (p.rest && k in p.rest)) o[k] = track((from || r)[k] ?? r[k], on ? (k in p ? p[k] : r[k]) : r[k], q, on ? EASE : EASE_BACK);
+  return o;
+}
+const unit = (v) => n(Math.min(1, Math.max(0, v)));
+function transform(p, v) {
+  const g = (k) => (k in v ? v[k] : REST[k]);
+  const [ox, oy] = p.o || [8, 8];
+  const s = g('s');
+  return `translate(${n(g('x') + ox)} ${n(g('y') + oy)}) rotate(${n(g('r'))}) scale(${n(s * g('sx'))} ${n(s * g('sy'))}) translate(${-ox} ${-oy})`;
+}
+
+/**
+ * The values of every moving layer t of the way into the hover motion (0 rest, 1 held), as
+ * attributes: for rendering a pose without running the motion (previews, tests).
+ */
+function duoPose(ic, t) {
+  const out = {};
+  for (const [k, p] of Object.entries(ic.moves || {})) {
+    const v = values(p, t, null, true), a = { transform: transform(p, v) };
+    if ('a' in v) a.opacity = unit(v.a);
+    if ('w' in v) { a['stroke-dasharray'] = `${unit(v.w)} 2`; a['stroke-opacity'] = v.w < 0.01 ? 0 : 1; }
+    out[k] = a;
+  }
+  return out;
+}
+
+// The query is kept and its `matches` read on each motion, so a change to the setting takes
+// effect at once, without a reload.
+let motionQuery = null;
+try { motionQuery = matchMedia('(prefers-reduced-motion: reduce)'); } catch { /* not a browser */ }
+const reduced = () => Boolean(motionQuery && motionQuery.matches);
+// Looked up on each call, so a page or test that replaces them later is followed.
+const raf = (fn) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : setTimeout(() => fn(Date.now()), 16));
+const caf = (id) => (typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame(id) : clearTimeout(id));
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/** Attaches the hover motion to a rendered two-tone <svg>; the same controller as animate(). */
+function animateDuotone(svg, ic) {
+  const els = Object.keys(ic.moves || {}).map((k) => ({ p: ic.moves[k], list: [...svg.querySelectorAll(`[data-l="${k}"]`)], cur: restOf(ic.moves[k]) }));
+  const long = duoDuration(ic);
+  let on = false, frame = 0, stopped = false;
+  const paint = (el) => {
+    const t = transform(el.p, el.cur);
+    for (const node of el.list) {
+      node.setAttribute('transform', t);
+      if ('a' in el.p || el.p.rest?.a !== undefined) node.setAttribute('opacity', unit(el.cur.a));
+      // A stroke not yet drawn hides entirely; its round caps would otherwise leave a dot.
+      if ('w' in el.p) { node.setAttribute('stroke-dasharray', `${unit(el.cur.w)} 2`); node.setAttribute('stroke-opacity', el.cur.w < 0.01 ? 0 : 1); }
+    }
+  };
+  // Parts that only show on hover start hidden.
+  for (const el of els) if (el.p.rest) paint(el);
+  const go = (instant) => {
+    caf(frame);
+    const from = els.map((el) => ({ ...el.cur }));
+    if (instant || reduced()) { els.forEach((el, i) => { el.cur = { ...el.cur, ...values(el.p, 1, from[i], on) }; paint(el); }); return; }
+    const run = on ? long : DUO_BACK, t0 = now();
+    const tick = (t) => {
+      if (stopped) return;
+      // A frame's timestamp can be a little earlier than t0, which is read when hover changes.
+      const q = Math.min(1, Math.max(0, ((typeof t === 'number' ? t : now()) - t0) / run));
+      els.forEach((el, i) => { el.cur = { ...el.cur, ...values(el.p, q, from[i], on) }; paint(el); });
+      if (q < 1) frame = raf(tick);
+    };
+    frame = raf(tick);
+  };
+  return {
+    hover(next, instant) { if (Boolean(next) !== on && els.length) { on = Boolean(next); go(instant); } },
+    state() {},
+    get hovered() { return on; },
+    get active() { return false; },
+    svg,
+    destroy() { stopped = true; caf(frame); }
+  };
+}
+return { DUO_VIEWBOX, duoMarkup, duo, DUO_DURATION, duoDuration, duoPose, animateDuotone };
+})();
+
+// Upstream: packages/core/src/line-motion.js
+const k_packages_core_src_line_motion_js = (() => {
+// The line style's motion engine (线性): damped springs after SF Symbols' presets. Each icon
+// names one effect that acts out what it means (bounce, beat, wiggle, shake, rotate, flip,
+// orbit, draw, variable, keys, from, and the depth effects turn, leaf and scan) and aims it at
+// some of its layers by their data-l name. Every effect returns to rest. The same engine as the kubai-line skill's motion.mjs; a test
+// keeps the two in step.
+
+const TAU = Math.PI * 2;
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const f = (v) => +v.toFixed(3);
+
+// Springs. impulse: a kick that peaks at 1 and dies away with one small swing back. settle: from
+// 1 to 0 with a little overshoot. hz is the spring's own frequency, z its damping ratio.
+function impulse(t, hz = 1.8, z = 0.42) {
+  if (t <= 0) return 0;
+  const w = TAU * hz, wd = w * Math.sqrt(1 - z * z), tp = Math.atan(wd / (z * w)) / wd;
+  const peak = Math.exp(-z * w * tp) * Math.sin(wd * tp);
+  return (Math.exp(-z * w * t) * Math.sin(wd * t)) / peak;
+}
+function settle(t, hz = 2.2, z = 0.55) {
+  if (t <= 0) return 1;
+  const w = TAU * hz, wd = w * Math.sqrt(1 - z * z);
+  return Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t));
+}
+const easeOut = (u) => 1 - Math.pow(1 - clamp(u), 3);
+const inOut = (u) => { u = clamp(u); return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2; };
+
+/**
+ * Path data scaled by kx across and ky down about (ox, oy): the shape narrows, mirrors when a
+ * factor is below 0, and its stroke keeps its width because only the coordinates change. Arcs
+ * keep their tilt (0 in this set).
+ */
+function scalePath(d, kx = 1, ky = 1, ox = 12, oy = 12) {
+  const tok = d.match(/[a-z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) || [];
+  const ARGS = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 };
+  const X = (v, rel) => f(rel ? v * kx : ox + (v - ox) * kx), Y = (v, rel) => f(rel ? v * ky : oy + (v - oy) * ky);
+  let out = '', cmd = '', i = 0;
+  while (i < tok.length) {
+    if (/[a-z]/i.test(tok[i])) { cmd = tok[i++]; out += cmd; if (!ARGS[cmd.toLowerCase()]) continue; }
+    const c = cmd.toLowerCase(), rel = cmd !== cmd.toUpperCase(), a = tok.slice(i, i + ARGS[c]).map(Number);
+    i += ARGS[c];
+    let v;
+    if (c === 'h') v = [X(a[0], rel)];
+    else if (c === 'v') v = [Y(a[0], rel)];
+    else if (c === 'a') v = [f(Math.abs(a[0] * kx)), f(Math.abs(a[1] * ky)), a[2], a[3], kx * ky < 0 ? 1 - a[4] : a[4], X(a[5], rel), Y(a[6], rel)];
+    else v = a.map((q, j) => (j % 2 ? Y(q, rel) : X(q, rel)));
+    out += (/[a-z]$/i.test(out) ? '' : ' ') + v.join(' ');
+  }
+  return out;
+}
+
+const REST = { x: 0, y: 0, r: 0, s: 1, sx: 1, sy: 1, gx: 1, gy: 1, a: 1, w: 1 };
+const SEG = 150; // ms per keyframe step
+const HOME = 0.42; // s for the spring home
+
+// Each effect: (spec, t in ms, i: index of the target group, n: number of groups) -> pose,
+// and len(spec, n): how long it runs (ms); loop effects give a period instead.
+const EFFECTS = {
+  bounce: {
+    len: (p, n) => 720 + (p.by ? (n - 1) * (p.stagger ?? 90) : 0),
+    pose(p, t, i) {
+      const u = (t - (p.by ? i * (p.stagger ?? 90) : 0)) / 1000, amp = p.amp ?? 1.6;
+      const lift = impulse(u - 0.07, 1.9, 0.45), pre = u > 0 && u < 0.07 ? Math.sin((Math.PI * u) / 0.07) : 0;
+      const land = impulse(u - 0.07, 3.8, 0.5);
+      return { y: p.dir === 'down' ? amp * lift : -amp * Math.max(lift, -0.35), sy: 1 - 0.07 * pre + 0.03 * Math.max(land, -0.6), sx: 1 + 0.04 * pre };
+    }
+  },
+  beat: {
+    len: () => 760,
+    pose(p, t) {
+      const b = (c) => { const u = (t - c) / 200; return u > 0 && u < 1 ? Math.sin(Math.PI * u) ** 2 : 0; };
+      const tail = impulse((t - 420) / 1000, 3, 0.5);
+      return { s: 1 + (p.amp ?? 0.12) * b(0) + (p.amp ?? 0.12) * 0.7 * b(240) + 0.015 * Math.max(0, tail) };
+    }
+  },
+  wiggle: {
+    len: (p) => 1000 + (p.delay ?? 0),
+    pose(p, t) {
+      const u = (t - (p.delay ?? 0)) / 1000;
+      if (u <= 0) return {};
+      const hz = p.hz ?? 3, env = Math.exp(-u * 3.6) * clamp(u / 0.05);
+      return { r: (p.deg ?? 10) * env * Math.sin(TAU * hz * u) };
+    }
+  },
+  shake: {
+    len: (p) => p.ms ?? 520,
+    pose(p, t) {
+      const L = p.ms ?? 520, u = t / L;
+      return { x: (p.x ?? 0.7) * Math.sin(TAU * 7 * u) * Math.sin(Math.PI * clamp(u)) };
+    }
+  },
+  rotate: {
+    len: (p) => (Math.abs(p.deg ?? 360) >= 180 ? 1050 : 820),
+    pose(p, t) {
+      const u = t / 1000, deg = p.deg ?? 360, big = Math.abs(deg) >= 180, L = big ? 1050 : 820;
+      const out = { r: deg * (1 - settle(u, big ? 1.25 : 1.9, big ? 0.62 : 0.5)) };
+      // dip: shrink a little while turning, for a part that reaches into a corner
+      if (p.dip) out.s = 1 - p.dip * clamp(t / 50) * clamp((L - t) / 260);
+      return out;
+    }
+  },
+  flip: {
+    len: (p) => 820 * (p.turns ?? 1),
+    pose(p, t) { const L = 820 * (p.turns ?? 1); return { sx: Math.cos(TAU * (p.turns ?? 1) * inOut(t / L)) }; }
+  },
+  orbit: {
+    len: (p) => 700 * (p.turns ?? 1),
+    pose(p, t) {
+      const L = 700 * (p.turns ?? 1), q = TAU * (p.turns ?? 1) * inOut(t / L), R = p.R ?? 0.9;
+      return { x: R * Math.sin(q), y: R * (Math.cos(q) - 1) * 0.9 };
+    }
+  },
+  draw: {
+    len: (p, n) => 380 + (n - 1) * (p.stagger ?? 150) + 40,
+    pose(p, t, i) {
+      const u = (t - i * (p.stagger ?? 150)) / 380;
+      return { w: easeOut(u) };
+    }
+  },
+  variable: {
+    loop: true,
+    len: (p, n) => 120 + n * (p.step ?? 160) + 460,
+    pose(p, t, i, n) {
+      const step = p.step ?? 160, P = 120 + n * step + 460, q = t % P, DIM = 0.25, fade = (v) => clamp(v / 120);
+      if (q < 120) return { a: 1 - (1 - DIM) * fade(q) };
+      const on = q - 120 - i * step;
+      if (p.mode !== 'iterative') return { a: on < 0 ? DIM : DIM + (1 - DIM) * fade(on) };
+      // iterative: each part lights and dims in turn; at the end of the cycle all come back
+      const lit = on < 0 ? 0 : on < step * 1.5 ? fade(on) : 1 - fade(on - step * 1.5), end = P - 140;
+      return { a: DIM + (1 - DIM) * Math.max(lit, q > end ? fade(q - end) : 0) };
+    }
+  },
+  from: {
+    len: (p, n) => 760 + (p.delay ?? 0) + (p.by ? (n - 1) * (p.stagger ?? 80) : 0),
+    pose(p, t, i) {
+      const u = (t - (p.delay ?? 0) - (p.by ? i * (p.stagger ?? 80) : 0)) / 1000, k = settle(Math.max(u, 0), p.hz ?? 2.2, p.z ?? 0.55), out = {};
+      for (const key of ['x', 'y', 'r', 's', 'sx', 'sy', 'gx', 'gy']) if (p[key] != null) out[key] = REST[key] + (p[key] - REST[key]) * k;
+      if (p.a != null) out.a = p.a + (1 - p.a) * easeOut(u / 0.18);
+      return out;
+    }
+  },
+  keys: {
+    len(p) {
+      if (p.ms) return p.ms + HOME * 1000;
+      const k = Math.max(1, ...['x', 'y', 'r', 's', 'sx', 'sy', 'gx', 'gy', 'a'].map((key) => (Array.isArray(p[key]) ? p[key].length : 0)));
+      return 190 + (k - 1) * SEG + HOME * 1000 + (p.by ? 70 : 0);
+    },
+    pose(p, t, i) {
+      const keys = ['x', 'y', 'r', 's', 'sx', 'sy', 'gx', 'gy', 'a'].filter((k) => p[k] != null);
+      const k = Math.max(1, ...keys.map((key) => [].concat(p[key]).length));
+      t -= p.by ? i * (p.stagger ?? 70) : 0;
+      const out = {}, go = p.ms ? p.ms : 190 + (k - 1) * SEG;
+      for (const key of keys) {
+        const v = [].concat(p[key]), rest = REST[key];
+        const home = key === 'a' && p.ghost ? 0 : rest, pts = [home, ...v], last = v[v.length - 1];
+        if (t <= 0) { out[key] = home; continue; }
+        if (t < go) {
+          // out to the first key, then key to key
+          const seg = go / v.length, j = Math.min(v.length - 1, Math.floor(t / seg)), u = (t - j * seg) / seg;
+          out[key] = pts[j] + (pts[j + 1] - pts[j]) * (j === 0 ? easeOut(u) : inOut(u));
+        } else out[key] = key === 'a' ? last + (home - last) * easeOut((t - go) / (HOME * 600)) : rest + (last - rest) * settle((t - go) / 1000);
+      }
+      return out;
+    }
+  },
+  // Meridians round a sphere seen from the front. Each group is one meridian drawn as a half
+  // ellipse at its longitude `at` (degrees, 0 facing the viewer); a cycle turns the sphere by
+  // `step`, so with meridians `step` apart the last frame looks like the first. A meridian's
+  // width follows sin(longitude); it fades out between edge[0] and edge[1] as it goes round the rim.
+  turn: {
+    loop: true,
+    len: (p) => p.ms ?? 1100,
+    pose(p, t, i) {
+      const L = p.ms ?? 1100, rad = Math.PI / 180, at = p.at[i], q = at + p.step * ((t % L) / L);
+      const [e0, e1] = p.edge ?? [70, 90], off = Math.abs(((q + 540) % 360) - 180);
+      return { gx: Math.sin(q * rad) / Math.sin(at * rad), a: 1 - clamp((off - e0) / (e1 - e0)) };
+    }
+  },
+  // Pages turning over the spine at o: each group is a page drawn lying on the right, hidden at
+  // rest. Its width is the cosine of the angle it has turned, so it narrows to a line as it
+  // stands up and opens out on the left; groups follow one another by stagger.
+  leaf: {
+    len: (p, n) => (p.ms ?? 560) + (n - 1) * (p.stagger ?? 200),
+    pose(p, t, i) {
+      const u = (t - i * (p.stagger ?? 200)) / (p.ms ?? 560);
+      if (u <= 0 || u >= 1) return { a: 0 };
+      return { [p.axis === 'y' ? 'gy' : 'gx']: Math.cos(Math.PI * inOut(u)), a: 1 };
+    }
+  },
+  // A bar sweeps in front of a picture: the first group is the bar, drawn upright at x = 12 and
+  // hidden at rest; the others are the picture. The bar comes in at x1 and runs to x0, wiping the
+  // picture away behind it, and fades; the empty frame waits; the bar comes back at x0 and runs
+  // to x1 drawing the picture again. The picture shows only left of the bar. With axis 'y' the
+  // bar lies across at y = 12 and runs from y1 up to y0 and back down; the picture shows above it.
+  scan: {
+    len: (p) => 2 * (p.ms ?? 460) + (p.hold ?? 200) + 120,
+    pose(p, t, i) {
+      const S = p.ms ?? 460, H = p.hold ?? 200, F = 90, Y = p.axis === 'y';
+      const p0 = (Y ? p.y0 : p.x0) ?? 3, p1 = (Y ? p.y1 : p.x1) ?? 21;
+      const back = t >= S + H, u = back ? (t - S - H) / S : t / S;
+      const pos = t < S ? p1 + (p0 - p1) * inOut(u) : back ? p0 + (p1 - p0) * inOut(u) : p0;
+      if (i > 0) return Y ? { clipY: pos } : { clip: pos };
+      const a = back ? clamp((t - S - H) / F) * (1 - clamp((t - 2 * S - H) / 120)) : clamp(t / 60) * (1 - clamp((t - S + F) / F));
+      return { [Y ? 'y' : 'x']: pos - 12, a };
+    }
+  }
+};
+
+const mergePose = (a, b) => ({
+  x: (a.x ?? 0) + (b.x ?? 0), y: (a.y ?? 0) + (b.y ?? 0), r: (a.r ?? 0) + (b.r ?? 0),
+  s: (a.s ?? 1) * (b.s ?? 1), sx: (a.sx ?? 1) * (b.sx ?? 1), sy: (a.sy ?? 1) * (b.sy ?? 1),
+  a: a.a == null ? b.a : b.a == null ? a.a : a.a * b.a, w: a.w == null ? b.w : b.w == null ? a.w : Math.min(a.w, b.w),
+  gx: a.gx == null ? b.gx : b.gx == null ? a.gx : a.gx * b.gx, gy: a.gy == null ? b.gy : b.gy == null ? a.gy : a.gy * b.gy,
+  clip: a.clip == null ? b.clip : b.clip == null ? a.clip : Math.min(a.clip, b.clip),
+  clipY: a.clipY == null ? b.clipY : b.clipY == null ? a.clipY : Math.min(a.clipY, b.clipY),
+  o: b.o ?? a.o
+});
+
+/** Transform for a pose about the point o. */
+function transform(p) {
+  const [ox, oy] = p.o || [12, 12];
+  const s = p.s ?? 1, sx = s * (p.sx ?? 1), sy = s * (p.sy ?? 1);
+  return `translate(${f((p.x ?? 0) + ox)} ${f((p.y ?? 0) + oy)}) rotate(${f(p.r ?? 0)}) scale(${f(sx)} ${f(sy)}) translate(${-ox} ${-oy})`;
+}
+
+/** Targets of one effect as groups of layer names; 'all' is the whole drawing. */
+function groups(spec) {
+  if (spec.on === 'all' || !spec.on) return [['all']];
+  const list = spec.on.map((g) => [].concat(g));
+  return spec.by || ['draw', 'variable', 'turn', 'leaf', 'scan'].includes(spec.t) ? list : [list.flat()];
+}
+
+/** Hover motion for one <svg> rendered with motion: true. */
+function attach(svg, fx) {
+  const list = [].concat(fx || []);
+  const raf = globalThis.requestAnimationFrame || ((fn) => setTimeout(() => fn(performance.now()), 16));
+  const caf = globalThis.cancelAnimationFrame || clearTimeout;
+  const fill = svg.getAttribute('data-variant') === 'fill';
+  let reduced = false;
+  try { reduced = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* not a browser */ }
+  const find = (name) => [...svg.querySelectorAll(`[data-l="${name}"]`)];
+  const pathsOf = (el) => (el.tagName === 'path' ? [el] : [...el.querySelectorAll('path')]);
+  const pathCenter = (el) => {
+    const ARGS = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 };
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const add = (px, py) => {
+      if (px < x0) x0 = px; if (px > x1) x1 = px;
+      if (py < y0) y0 = py; if (py > y1) y1 = py;
+    };
+    for (const p of pathsOf(el)) {
+      const tok = (p.getAttribute('d') || '').match(/[a-z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) || [];
+      let cmd = '', i = 0, x = 0, y = 0, sx = 0, sy = 0;
+      while (i < tok.length) {
+        if (/[a-z]/i.test(tok[i])) { cmd = tok[i++]; if (cmd.toLowerCase() === 'z') { x = sx; y = sy; continue; } }
+        const c = cmd.toLowerCase(), rel = cmd !== cmd.toUpperCase(), n = ARGS[c];
+        if (!n) break;
+        const a = tok.slice(i, i + n).map(Number);
+        i += n;
+        if (c === 'h') { x = rel ? x + a[0] : a[0]; add(x, y); }
+        else if (c === 'v') { y = rel ? y + a[0] : a[0]; add(x, y); }
+        else if (c === 'a') { x = rel ? x + a[5] : a[5]; y = rel ? y + a[6] : a[6]; add(x, y); }
+        else {
+          for (let j = 0; j < n; j += 2) {
+            const px = rel ? x + a[j] : a[j], py = rel ? y + a[j + 1] : a[j + 1];
+            add(px, py);
+            if (j === n - 2) { x = px; y = py; }
+          }
+          if (c === 'm') { sx = x; sy = y; cmd = rel ? 'l' : 'L'; }
+        }
+      }
+    }
+    return x0 <= x1 ? [f((x0 + x1) / 2), f((y0 + y1) / 2)] : [12, 12];
+  };
+  // The centre of a part, for effects that turn it about itself (a badge or masked mark).
+  const centre = (name) => {
+    const all = find(name), el = all.find((e) => !e.closest('mask'));
+    if (el && el.getBBox) {
+      try {
+        const b = el.getBBox();
+        if (b.width || b.height) return [b.x + b.width / 2, b.y + b.height / 2];
+      } catch { /* detached or hidden svg */ }
+    }
+    const maskEl = all.find((e) => e.closest('mask'));
+    const target = el || maskEl;
+    return target ? pathCenter(target) : [12, 12];
+  };
+  const parts = list.map((given) => {
+    // spec.fill: settings that differ in the fill variant (a knock-out must keep its rim)
+    const spec = fill && given.fill ? { ...given, ...given.fill } : given;
+    const gs = groups(spec), E = EFFECTS[spec.t];
+    if (!E) throw new Error(`Unknown effect ${spec.t}`);
+    return { spec, gs, E, len: E.len(spec, gs.length), o: spec.oBadge ? centre(gs[0][0]) : spec.o };
+  });
+  const names = [...new Set(parts.flatMap((p) => p.gs.flat()))];
+  const nodes = Object.fromEntries(names.map((n) => [n, find(n)]));
+  const ghost = Object.fromEntries(names.map((n) => [n, nodes[n].some((e) => e.getAttribute('opacity') === '0')]));
+  const loops = parts.some((p) => p.E.loop);
+  const span = Math.max(...parts.map((p) => p.len));
+  // Reshaped paths keep their rest data here; one clip, made on first use, serves every part.
+  const rest = new Map();
+  let clipRect = null;
+  const clipTo = (x, y) => {
+    if (!clipRect) {
+      const NS = 'http://www.w3.org/2000/svg', doc = svg.ownerDocument, cp = doc.createElementNS(NS, 'clipPath');
+      cp.setAttribute('id', `kl-clip-${Math.random().toString(36).slice(2, 10)}`);
+      cp.setAttribute('clipPathUnits', 'userSpaceOnUse');
+      clipRect = doc.createElementNS(NS, 'rect');
+      for (const [k, v] of [['x', -6], ['y', -6]]) clipRect.setAttribute(k, v);
+      cp.appendChild(clipRect);
+      let defs = svg.querySelector('defs');
+      if (!defs) { defs = doc.createElementNS(NS, 'defs'); svg.insertBefore(defs, svg.firstChild); }
+      defs.appendChild(cp);
+    }
+    clipRect.setAttribute('width', x == null ? 36 : f(Math.max(0, x + 6)));
+    clipRect.setAttribute('height', y == null ? 36 : f(Math.max(0, y + 6)));
+    return clipRect.parentNode.getAttribute('id');
+  };
+
+  function paint(t, done) {
+    const pose = {};
+    for (const p of parts) {
+      p.gs.forEach((grp, i) => {
+        let q = done ? {} : p.E.pose(p.spec, t, i, p.gs.length) || {};
+        if (q.w != null && fill) q = { a: q.w, s: 0.7 + 0.3 * q.w };
+        for (const n of grp) pose[n] = mergePose(pose[n] || {}, { ...q, o: p.o });
+      });
+    }
+    for (const n of names) {
+      const q = pose[n] || {};
+      for (const el of nodes[n]) {
+        el.setAttribute('transform', transform(q));
+        if (q.a != null || ghost[n]) el.setAttribute('opacity', f(clamp(q.a ?? 0)));
+        else el.removeAttribute('opacity');
+        if (q.w != null && !fill) {
+          el.setAttribute('stroke-dasharray', `${f(clamp(q.w))} 2`);
+          el.setAttribute('stroke-opacity', q.w < 0.01 ? 0 : 1);
+        } else { el.removeAttribute('stroke-dasharray'); el.removeAttribute('stroke-opacity'); }
+        const gx = q.gx ?? 1, gy = q.gy ?? 1, bent = Math.abs(gx - 1) > 1e-6 || Math.abs(gy - 1) > 1e-6;
+        if (bent || rest.size) {
+          for (const p of pathsOf(el)) {
+            if (!bent && !rest.has(p)) continue;
+            if (!rest.has(p)) rest.set(p, p.getAttribute('d'));
+            const [ox, oy] = q.o || [12, 12];
+            const d = bent ? scalePath(rest.get(p), gx, gy, ox, oy) : rest.get(p);
+            if (p.getAttribute('d') !== d) p.setAttribute('d', d);
+          }
+        }
+        if (q.clip != null || q.clipY != null) el.setAttribute('clip-path', `url(#${clipTo(q.clip, q.clipY)})`);
+        else el.removeAttribute('clip-path');
+      }
+    }
+  }
+
+  let frame = 0, t0 = 0, running = false, hovered = false;
+  const stop = () => { caf(frame); running = false; paint(0, true); };
+  const tick = (now) => {
+    const t = now - t0;
+    if (loops) {
+      const P = span;
+      if (!hovered && t >= Math.ceil(Math.max(t, 1) / P) * P - 16) { stop(); return; }
+      paint(t, false);
+    } else {
+      if (t >= span) { stop(); return; }
+      paint(t, false);
+    }
+    frame = raf(tick);
+  };
+  return {
+    play() {
+      if (reduced || !parts.length) return;
+      if (running && loops) return;
+      caf(frame); running = true; t0 = performance.now(); frame = raf(tick);
+    },
+    hover(on) {
+      hovered = Boolean(on);
+      if (hovered) this.play();
+    },
+    /** Paint the pose at t ms (for checks and video frames). */
+    at(t) { if (t >= span && !loops) paint(0, true); else paint(t, false); },
+    get length() { return span; },
+    get loops() { return loops; }
+  };
+}
+return { impulse, settle, scalePath, EFFECTS, transform, attach };
+})();
+
+// Upstream: packages/core/src/line.js
+const k_packages_core_src_line_js = (() => {
+// The line style (线性): line icons on a 24 grid after SF Symbols, drawn with the kubai-line
+// skill and imported into icons-line/ as layer data (tools/line-import.mjs). A line icon's
+// geometry depends on its stroke, so each icon keeps its layers at strokes 1.5, 2 and 2.5; this
+// file draws any stroke above 0 with the nearest of them, in one of four variants:
+//   outline     线性      lines in one colour
+//   line-duo    线性双色  inner and key parts in a light tone, under the dark lines
+//   fill        面性      closed shapes filled, details knocked out
+//   solid-tint  面性填充  dark lines over areas filled in a light tone
+// Colours follow CSS: the lines are currentColor (set `color`); the light tone and the fill are
+// currentColor mixed toward --kl-bg (white unless set) at 42% and 20%, or --kl-light and
+// --kl-fill when those are set. The motion is line-motion.js.
+
+const { attach } = k_packages_core_src_line_motion_js;
+
+const LINE_VIEWBOX = '0 0 24 24';
+const LINE_VARIANTS = ['outline', 'line-duo', 'fill', 'solid-tint'];
+/** The stroke widths the line style is drawn for (and the site offers), and the regular one. Any
+ * width above 0 is drawn: lineStroke does not hold it to this range. */
+const LINE_STROKE = { min: 0.25, max: 3, step: 0.25, regular: 2 };
+
+const n = (v) => +(+v).toFixed(3);
+const gapOf = (s) => n(0.5 * s + 0.75);
+const BG = 'var(--kl-bg, #FFFFFF)';
+const LIGHT = `var(--kl-light, color-mix(in srgb, currentColor 42%, ${BG}))`;
+const FILL = `var(--kl-fill, color-mix(in srgb, currentColor 20%, ${BG}))`;
+
+/** The stroke width to draw: any width above 0 as given; anything else draws the regular one. */
+function lineStroke(s) {
+  const v = Number(s);
+  return Number.isFinite(v) && v > 0 ? n(v) : LINE_STROKE.regular;
+}
+/** The variant to draw: one of LINE_VARIANTS, else outline. */
+const lineVariant = (v) => (LINE_VARIANTS.includes(v) ? v : 'outline');
+
+/**
+ * Inner markup of a line icon definition ({ w: { '1.5': snapshot, '2': ..., '2.5': ... } }) at
+ * stroke s in a variant, with ids as the __K__ placeholder and every part tagged data-l for the
+ * motion. With colors { dark, light, fill } the paint is fixed (static files); otherwise it
+ * follows CSS as described above.
+ */
+function lineMarkup(def, { s = LINE_STROKE.regular, variant = 'outline', colors } = {}) {
+  s = lineStroke(s);
+  variant = lineVariant(variant);
+  const geos = Object.keys(def.w).map(Number);
+  const geo = geos.reduce((a, b) => (Math.abs(b - s) < Math.abs(a - s) ? b : a));
+  const snap = def.w[String(geo)];
+  const fill = variant === 'fill', duo = variant === 'solid-tint', two = variant === 'line-duo';
+  const L = fill ? snap.f : snap.o;
+  const dark = colors?.dark ?? 'currentColor', light = colors?.light ?? LIGHT, area = colors?.fill ?? FILL;
+  // A badge follows --ki-b when it is set (badgeColor), as on the layered icons; fixed colours don't.
+  const ink = (l) => {
+    const c = two && l.lit ? light : dark;
+    if (l.key !== 'badge') return c;
+    return colors ? colors.badge ?? c : `var(--ki-b, ${c})`;
+  };
+  const byName = {};
+  for (const l of L) if (!/^\d+$/.test(l.key)) byName[l.key] = l;
+  const depth = (j, i) => {
+    if (!fill) return null;
+    let d = 0, cur = j;
+    while (cur && cur.on && d < 8) { d++; cur = byName[cur.on]; if (cur === i) return d; }
+    return null;
+  };
+  const solidForm = (l) => l.k === 'solid' || (l.k === 'shell' && fill);
+  const shape = (l, c, extra = 0, filled = solidForm(l)) => {
+    const t = l.tf ? ` transform="${l.tf}"` : '';
+    const sw = n((s + extra) / (l.sc ?? 1)), cap = l.cap === 'butt' && !extra ? 'butt' : 'round';
+    if (!filled) return `<path d="${l.d}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linecap="${cap}" stroke-linejoin="round" pathLength="1"${t}/>`;
+    if (l.k === 'solid' && !extra) return `<path d="${l.d}" fill="${c}"${t}/>`;
+    const w = l.k === 'solid' ? n(extra / (l.sc ?? 1)) : sw;
+    return `<path d="${l.d}" fill="${c}" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" pathLength="1"${t}/>`;
+  };
+  const tagged = (l, svg) => `<g data-l="${l.key}"${l.ghost ? ' opacity="0"' : ''}>${svg}</g>`;
+  const box = 'maskUnits="userSpaceOnUse" x="-6" y="-6" width="36" height="36"><rect x="-6" y="-6" width="36" height="36" fill="#fff"/>';
+  const byKey = {};
+  for (const l of L) byKey[l.key] = l;
+  // The clear bands parts in front cut round them out of layer i (gap, occ, cutD, cut), in ink.
+  const bands = (i, ink) => {
+    const l = L[i], B = [];
+    L.forEach((m, j) => {
+      if (j <= i || m.part === l.part || depth(m, l)) return;
+      if (m.cutD) B.push(tagged(m, `<path d="${m.cutD}" fill="${ink}"${m.tf ? ` transform="${m.tf}"` : ''}/>`));
+      else if (m.cut) B.push(tagged(m, `<path d="${m.cut.d}" fill="none" stroke="${ink}" stroke-width="${n(m.cut.w)}" stroke-linecap="round" pathLength="1"/>`));
+      else if (m.gap || m.occ) B.push(tagged(m, shape(m, ink, 2 * gapOf(s), m.occ ? true : solidForm(m))));
+    });
+    return B;
+  };
+  // line-duo: a light part loses the far half of each dark stroke it reaches under (l.clip, worked
+  // out by the skill), so it does not show through that stroke's outer edge: a band round the dark
+  // layer, less the side the light part keeps (or the strips given); where the dark layer is itself
+  // cut away (its bands, in white) the light part stays.
+  const clipMask = ([key, k, d]) => {
+    const m = byKey[key], t = m.tf ? ` transform="${m.tf}"` : '';
+    if (k === 'strip') return tagged(m, `<path d="${d}" fill="#000"${t}/>`) + bands(L.indexOf(m), '#fff').join('');
+    const keep = k === 'in' ? m.d : k === 'out' ? `M-12 -12H36V36H-12Z${m.d}` : d;
+    return tagged(m, `<path d="${m.d}" fill="none" stroke="#000" stroke-width="${n((2 * s + 0.5) / (m.sc ?? 1))}" stroke-linecap="round" stroke-linejoin="round"${t}/>`)
+      + tagged(m, `<path d="${keep}" fill="#fff" fill-rule="evenodd"${t}/>`) + bands(L.indexOf(m), '#fff').join('');
+  };
+  const defs = [], out = [], under = [], back = [];
+  L.forEach((l, i) => {
+    const c = ink(l);
+    // Hosted in the fill variant with the same paint: the hole alone draws it.
+    const host = fill && l.on ? byName[l.on] : null;
+    const skip = host && ink(host) === c;
+    const cuts = [];
+    L.forEach((m, j) => {
+      if (j <= i) return;
+      const d = depth(m, l);
+      if (d) cuts.push(tagged(m, shape(m, d % 2 ? '#000' : '#fff')));
+    });
+    cuts.push(...bands(i, '#000'));
+    if (skip) return;
+    if (duo && l.tint) {
+      const holes = L.filter((m, j) => j > i && m.on === l.key && m.k !== 'line').map((m) => tagged(m, shape(m, '#000', 0, true)));
+      let tint = `<g data-l="${l.key}"${l.ghost ? ' opacity="0"' : ''}><path d="${l.d}" fill="${area}"${l.tf ? ` transform="${l.tf}"` : ''}/></g>`;
+      if (cuts.length || holes.length) {
+        defs.push(`<mask id="__K__-t${i}" ${box}${cuts.join('')}${holes.join('')}</mask>`);
+        tint = `<g mask="url(#__K__-t${i})">${tint}</g>`;
+      }
+      under.push(tint);
+    }
+    let piece = `<g data-l="${l.key}"${l.ghost ? ' opacity="0"' : ''}${l.vc != null ? ` data-vc="${l.vc}"` : ''}>${shape(l, c)}</g>`;
+    if (cuts.length) {
+      defs.push(`<mask id="__K__-m${i}" ${box}${cuts.join('')}</mask>`);
+      piece = `<g mask="url(#__K__-m${i})">${piece}</g>`;
+    }
+    if (two && l.lit && l.clip) l.clip.forEach((c, j) => {
+      defs.push(`<mask id="__K__-c${i}-${j}" ${box}${clipMask(c)}</mask>`);
+      piece = `<g mask="url(#__K__-c${i}-${j})">${piece}</g>`;
+    });
+    (two && l.lit ? back : out).push(piece);
+  });
+  if (duo) for (const l of [...(snap.x || []), ...(snap.a || [])]) under.push(`<g data-l="${l.key}"><path d="${l.d}" fill="${area}"${l.tf ? ` transform="${l.tf}"` : ''}/></g>`);
+  return (defs.length ? `<defs>${defs.join('')}</defs>` : '') + `<g data-l="all">${under.join('')}${back.join('')}${out.join('')}</g>`;
+}
+
+// Mixes a #rgb / #rrggbb colour toward white, the light tones of a standalone file.
+const hex = (c) => {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(c).trim());
+  if (!m) return null;
+  const h = m[1].length === 3 ? [...m[1]].map((x) => x + x).join('') : m[1];
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+};
+const mix = (c, share) => {
+  const rgb = hex(c);
+  return rgb ? '#' + rgb.map((v) => Math.round(v * share + 255 * (1 - share)).toString(16).padStart(2, '0')).join('').toUpperCase() : null;
+};
+
+/**
+ * A standalone line SVG: no motion tags, no parts that only show on hover. With a hex color the
+ * light tone and fill are that colour over white; otherwise every part is in that colour (or
+ * currentColor), as in the outline files of kubai-icons-static.
+ */
+function lineStill(def, { s = LINE_STROKE.regular, variant = 'outline', color = 'currentColor', size = 24, id = def.name, badge } = {}) {
+  const colors = { dark: color, light: mix(color, 0.42) ?? color, fill: mix(color, 0.2) ?? 'none', ...(badge ? { badge } : {}) };
+  const m = lineMarkup(def, { s, variant, colors }).replace(/ pathLength="1"/g, '').replace(/__K__/g, id);
+  const stack = [];
+  let hide = 0;
+  const body = m.replace(/<g( [^>]*)?>|<\/g>|<[^>]+>/g, (t, attrs) => {
+    if (t === '</g>') { const top = stack.pop(); if (top === 'hide') hide--; return top === 'keep' && !hide ? t : ''; }
+    if (t.startsWith('<g') && (t[2] === ' ' || t[2] === '>')) {
+      if (/opacity="0"/.test(attrs || '')) { stack.push('hide'); hide++; return ''; }
+      const keep = /mask=/.test(attrs || '');
+      stack.push(keep ? 'keep' : 'drop');
+      return keep && !hide ? t : '';
+    }
+    return hide ? '' : t;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${LINE_VIEWBOX}" width="${size}" height="${size}" fill="none">${body}</svg>`;
+}
+
+/** A built line icon: the shape every icon module exports, with its layers kept for redrawing. */
+const line = (name, def) => ({ name, viewBox: LINE_VIEWBOX, style: 'line', line: def, markup: lineMarkup(def), tap: false, ...(def.tone ? { tone: def.tone } : {}) });
+
+/** The markup of a line icon for the given options (stroke width and variant). */
+const lineIconMarkup = (ic, { strokeWidth, variant } = {}) =>
+  strokeWidth == null && (variant == null || lineVariant(variant) === 'outline') ? ic.markup : lineMarkup(ic.line, { s: strokeWidth ?? LINE_STROKE.regular, variant });
+
+/** Attaches the hover motion to a rendered line <svg>; the same controller as animate(). */
+function animateLine(svg, ic, { variant } = {}) {
+  // The draw effect fades parts instead of drawing them in the fill variant.
+  svg.setAttribute('data-variant', lineVariant(variant));
+  const m = attach(svg, ic.line.fx);
+  let on = false;
+  return {
+    hover(next) { const v = Boolean(next); if (v === on) return; on = v; m.hover(v); },
+    state() {},
+    get hovered() { return on; },
+    get active() { return false; },
+    svg,
+    destroy() { m.hover(false); m.at(1e9); }
+  };
+}
+return { LINE_VIEWBOX, LINE_VARIANTS, LINE_STROKE, lineStroke, lineVariant, lineMarkup, lineStill, line, lineIconMarkup, animateLine };
+})();
+
+// Upstream: packages/core/src/runtime.js
+const k_packages_core_src_runtime_js = (() => {
+// Browser runtime: animates an icon whose markup is already on the page. The markup
+// carries the rest pose; only target() and draw() run here, on hover or state changes.
+
+const { EASE, DURATION, PHASE, interp } = k_packages_core_src_motion_js;
+const { VARIANTS } = k_packages_core_src_color_js;
+const { animateDuotone } = k_packages_core_src_duotone_js;
+const { animateLine } = k_packages_core_src_line_js;
+
+// The query is kept and its `matches` read on each motion, so a change to the setting takes
+// effect at once, without a reload.
+let motionQuery = null;
+try { motionQuery = matchMedia('(prefers-reduced-motion: reduce)'); } catch { /* not a browser */ }
+const reduced = () => Boolean(motionQuery && motionQuery.matches);
+
+const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(() => fn(Date.now()), 16);
+const caf = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : clearTimeout;
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/**
+ * Attaches motion to a rendered <svg>.
+ * `icon` needs target(hover, state) and draw(p, E).
+ * Returns { hover(on), state(next), hovered, active, svg, destroy() }.
+ */
+function animate(svg, icon, { state = {}, variant } = {}) {
+  // Two-tone icons carry their motion as poses, played by their own runtime.
+  if (icon.style === 'duotone') return animateDuotone(svg, icon);
+  // Line icons play their spring motion; the variant decides how the draw effect shows.
+  if (icon.style === 'line') return animateLine(svg, icon, { variant });
+  const E = {};
+  for (const el of svg.querySelectorAll('[data-n]')) E[el.getAttribute('data-n')] = el;
+  // An outlined path is masked by a copy of its own shape; keep the copy in step. A mask
+  // with a shape of its own is left to the icon's draw().
+  const clips = [];
+  for (const el of svg.querySelectorAll('[mask]')) {
+    const id = (el.getAttribute('mask').match(/url\(#([^)]+)\)/) || [])[1];
+    const shape = id && svg.querySelector(`mask[id="${id}"] path`);
+    if (shape && shape.getAttribute('d') === el.getAttribute('d')) clips.push([el, shape]);
+  }
+  // Under each outlined fill sits a stroke of the same shape; it moves with the fill.
+  const unders = [];
+  for (const under of svg.querySelectorAll('[data-under]')) {
+    const fill = svg.querySelector(`[data-over="${under.getAttribute('data-under')}"]`);
+    if (fill) unders.push([fill, under]);
+  }
+  let on = false, s = { ...state }, frame = 0, stopped = false;
+  let cur = icon.target(false, s);
+  // While it moves, the icon gets its own compositing layer, so each frame repaints only
+  // this icon and not every icon painted next to it. The layer is dropped once it settles.
+  const style = svg.style;
+  const will = style ? style.willChange : '';
+  const lift = (up) => { if (style) style.willChange = up ? 'transform' : will; };
+
+  const paint = (phase) => {
+    globalThis[PHASE] = phase;
+    icon.draw(cur, E, {});
+    globalThis[PHASE] = undefined;
+    for (const [el, shape] of clips) {
+      const d = el.getAttribute('d');
+      if (d && shape.getAttribute('d') !== d) shape.setAttribute('d', d);
+    }
+    for (const [fill, under] of unders) {
+      for (const attr of ['d', 'transform']) {
+        const v = fill.getAttribute(attr);
+        if (v === under.getAttribute(attr)) continue;
+        if (v === null) under.removeAttribute(attr); else under.setAttribute(attr, v);
+      }
+    }
+  };
+  const go = (instant) => {
+    const to = icon.target(on, s);
+    caf(frame);
+    if (instant || reduced()) { cur = to; paint(); lift(false); return; }
+    const from = cur, t0 = now();
+    lift(true);
+    const tick = (t) => {
+      if (stopped) return;
+      // A frame's timestamp can be a little earlier than t0, which is read when hover changes.
+      const k = Math.min(1, Math.max(0, ((typeof t === 'number' ? t : now()) - t0) / DURATION));
+      const e = EASE(k);
+      cur = interp(from, to, e);
+      paint({ out: !on, e });
+      if (k < 1) frame = raf(tick); else lift(false);
+    };
+    frame = raf(tick);
+  };
+  // A non-default starting state is applied at once.
+  if (Object.keys(s).length) go(true);
+
+  return {
+    hover(next, instant) { if (Boolean(next) !== on) { on = Boolean(next); go(instant); } },
+    state(next, instant) { s = { ...s, ...next }; go(instant); },
+    get hovered() { return on; },
+    get active() { return Boolean(s.active); },
+    svg,
+    destroy() { stopped = true; caf(frame); lift(false); }
+  };
+}
+
+/**
+ * Wires hover, focus and touch on `target` (the icon itself, or a parent such as a button)
+ * to a controller. Tap icons toggle `active` on click. Returns a cleanup function.
+ */
+function bindTrigger(target, ctl, icon, onToggle) {
+  let count = 0;
+  const enter = (e) => { if (!e.pointerType || e.pointerType === 'mouse') { count++; ctl.hover(true); } };
+  const leave = (e) => { if (!e.pointerType || e.pointerType === 'mouse') { count = Math.max(0, count - 1); if (!count) ctl.hover(false); } };
+  // Keyboard focus plays the motion like hover; focus left behind by a mouse click does not.
+  let focused = false;
+  const focus = (e) => {
+    let visible = true;
+    try { visible = e.target.matches(':focus-visible'); } catch { /* older browsers */ }
+    if (!visible || focused) return;
+    focused = true; count++; ctl.hover(true);
+  };
+  const blur = () => { if (!focused) return; focused = false; count = Math.max(0, count - 1); if (!count) ctl.hover(false); };
+  const click = (e) => {
+    if (icon.tap) {
+      const active = !ctl.active;
+      if (onToggle) onToggle(active); else ctl.state({ active });
+      return;
+    }
+    // Touch has no hover: a tap plays the motion forward and back.
+    if (e.pointerType && e.pointerType !== 'mouse') { ctl.hover(true); setTimeout(() => ctl.hover(false), DURATION + 240); }
+  };
+  const handlers = { pointerenter: enter, pointerleave: leave, focusin: focus, focusout: blur, click };
+  const off = () => { for (const type in handlers) target.removeEventListener(type, run); };
+  // An icon taken off the page stops listening to the parent it was bound to.
+  const run = (e) => { if (ctl.svg && !ctl.svg.isConnected) off(); else handlers[e.type](e); };
+  for (const type in handlers) target.addEventListener(type, run);
+  return off;
+}
+
+
+
+
+/** Sets the variant for every icon inside `root` that does not choose its own. */
+function setVariant(root, variant) {
+  for (const [k, v] of Object.entries(VARIANTS[variant] || {})) root.style.setProperty(k, v);
+}
+return { animate, bindTrigger, setVariant };
+})();
