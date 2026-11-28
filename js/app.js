@@ -1,7 +1,7 @@
 import { openMedications } from './ui/medications.js';
 // App shell: header, navigation, sign-in gate, sync indicator, service worker.
-import { initData, readRuntimeConfig, saveRuntimeConfig } from './data/app-data.js';
-import { startTranslations, t, locale } from './ui/language.js';
+import { initData, readRuntimeConfig, saveRuntimeConfig, clearRuntimeConfig } from './data/app-data.js';
+import { startTranslations, t, locale, language } from './ui/language.js';
 document.documentElement.lang = locale();
 import { createPhotos } from './photos.js';
 import { h, toast, openSheet, replace } from './ui/dom.js';
@@ -34,10 +34,11 @@ import { startParts } from './calendar/recurrence.js';
 // Shared recovery form for both startup failures and the signed-out screen.
 function cloudRecoveryForm(existing={}){
   const url=h('input',{type:'url',value:existing?.SUPABASE_URL||'',placeholder:'https://YOUR-PROJECT.supabase.co',autocomplete:'off',required:true});
-  const key=h('input',{type:'password',value:existing?.SUPABASE_ANON_KEY||'',placeholder:'Publishable or anon key',autocomplete:'off',required:true});
+  const key=h('input',{type:'password',value:existing?.SUPABASE_ANON_KEY||'',placeholder:language()==='es'?'Clave pública o anon':'Publishable or anon key',autocomplete:'off',required:true});
   const ai=h('input',{type:'checkbox',checked:existing?.ENABLE_AI_ICONS===true});
   const feedProxy=h('input',{type:'checkbox',checked:existing?.ENABLE_FEED_PROXY===true});
-  const esRecovery=document.documentElement.lang==='es';
+  const esRecovery=language()==='es';
+  const tr=(en,es)=>esRecovery?es:en;
   const status=h('p',{class:'hint',role:'alert'});
   return h('form',{class:'form',onsubmit:event=>{
     event.preventDefault();
@@ -46,11 +47,11 @@ function cloudRecoveryForm(existing={}){
       ENABLE_AI_ICONS:ai.checked,ENABLE_FEED_PROXY:feedProxy.checked});
     location.reload();
     }catch(error){status.textContent=error.message;}
-  }},h('p',{},'Reconnect to your existing Supabase project. This does not erase your account cache or pending uploads.'),
-    h('label',{},'Supabase project URL',url),h('label',{},'Publishable / anon key',key),
+  }},h('p',{},tr('Reconnect to your existing Supabase project. This does not erase your account cache or pending uploads.','Vuelve a conectar tu proyecto de Supabase. No se borrarán los datos locales de tu cuenta ni las cargas pendientes.')),
+    h('label',{},tr('Supabase project URL','URL del proyecto Supabase'),url),h('label',{},tr('Publishable / anon key','Clave pública / anon'),key),
     h('label',{class:'check-row'},ai,esRecovery?'Iconos IA (opcional)':'AI icons (optional)'),
     h('label',{class:'check-row'},feedProxy,esRecovery?'Proxy de noticias (opcional)':'Feed proxy (optional)'),
-    h('button',{class:'btn primary',type:'submit'},esRecovery?'Reconectar sincronización':'Reconnect cloud sync'),status);
+    h('button',{class:'btn primary',type:'submit'},esRecovery?'Reconectar sincronización':'Reconnect cloud sync'),readRuntimeConfig()?h('button',{class:'btn',type:'button',onclick:()=>{if(!window.confirm(tr('Clear the saved connection and use local mode? Your account cache and pending uploads will not be deleted.','¿Borrar la conexión guardada y usar el modo local? No se eliminarán los datos de tu cuenta ni las cargas pendientes.')))return;clearRuntimeConfig();location.reload();}},tr('Clear saved connection / Use local mode','Borrar conexión / Usar modo local')):null,status);
 }
 const root = document.getElementById('app');
 let ctx;
@@ -61,7 +62,7 @@ try {
   // data when its deployment config disappears. Recover on this screen instead.
   const fatal=h('div',{class:'fatal'},
     h('h1',{},'The app could not start'),h('p',{},err.message));
-  if(err.code==='TRACKER_CLOUD_CONFIG_MISSING'){
+  if(err.code==='TRACKER_CLOUD_CONFIG_MISSING'||readRuntimeConfig()){
     fatal.append(cloudRecoveryForm(readRuntimeConfig()));
   }else fatal.append(h('p',{class:'hint'},'Reload the page. If it keeps happening, your browser may be blocking local storage.'));
   root.replaceChildren(fatal);
@@ -73,7 +74,7 @@ if(mode==='cloud'&&!store){
   const login=createLogin({auth});root.replaceChildren(login.el);
   if(ctx.accessError)login.el.append(h('p',{class:'hint'},ctx.accessError));
   const connection=h('details',{class:'cloud-setup-details'},
-    h('summary',{},document.documentElement.lang==='es'?'Cambiar conexión a la nube':'Change cloud connection'),
+    h('summary',{},language()==='es'?'Cambiar conexión a la nube':'Change cloud connection'),
     cloudRecoveryForm(ctx.config));
   // Keep this outside the existing sign-in form (nested forms are invalid).
   login.el.querySelector('.login-card')?.after(connection);

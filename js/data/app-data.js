@@ -44,7 +44,8 @@ export function saveRuntimeConfig(cfg = {}) {
   let isPublic=/^sb_publishable_[A-Za-z0-9_-]+$/.test(key);
   if(!isPublic&&key.split('.').length===3){
     try{
-      const payload=JSON.parse(atob(key.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+      const seg=key.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+      const payload=JSON.parse(atob(seg.padEnd(Math.ceil(seg.length/4)*4,'=')));
       isPublic=payload.role==='anon';
     }catch{}
   }
@@ -71,7 +72,7 @@ export function clearRuntimeConfig() {
 async function loadConfig() {
   const runtime = readRuntimeConfig();
   if (runtime) return runtime;
-  try {
+  if(['localhost','127.0.0.1'].includes(globalThis.location?.hostname)) try {
     const localMod = await import(new URL('../../config.local.js', import.meta.url).href);
     if (isRealConfig(localMod.CONFIG)) return localMod.CONFIG;
   } catch {}

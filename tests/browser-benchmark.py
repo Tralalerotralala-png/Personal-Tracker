@@ -73,6 +73,7 @@ def main():
     parser.add_argument("--baseline",type=pathlib.Path)
     parser.add_argument("--output",type=pathlib.Path,default=pathlib.Path("benchmark.json"))
     parser.add_argument("--repetitions",type=int,default=3)
+    parser.add_argument("--allow-overflow",action="store_true",help="Report overflow without failing (legacy diagnostics only).")
     args=parser.parse_args()
     sizes=[(360,800),(390,844),(768,1024),(1280,900),(1920,1080)]
     with sync_playwright() as p:
@@ -87,6 +88,8 @@ def main():
         if report["baseline"]:
             print("BASELINE",row["viewport"],json.dumps(report["baseline"][index]["median"],sort_keys=True))
     print("Raw report:",args.output)
+    if not args.allow_overflow and any(row["median"]["document_horizontal_overflow"] or row["median"]["widget_horizontal_overflow"] for row in report["current"]):
+        raise SystemExit("Responsive overflow detected")
 
 if __name__=="__main__":
     main()

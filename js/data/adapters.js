@@ -147,7 +147,7 @@ export async function openIdbAdapter(dbName) {
         else meta.put({key:change.key,value:change.value});
       }
     }),
-    putBatchWithOutbox:changes=>changes.length?atomic([...changes.map(c=>c.table),'outbox'],tx=>{
+    putBatchWithOutbox:changes=>changes.length?atomic([...changes.map(c=>c.table),...(changes.some(c=>c.entry)?['outbox']:[])],tx=>{
       for(const {table,row,entry} of changes){
         tx.objectStore(table).put(row);if(entry)tx.objectStore('outbox').put(entry);
       }

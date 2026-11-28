@@ -248,6 +248,9 @@ export function createStore({
         if(op.kind==='remove'){
           if(!existing||existing.deleted_at)continue;
           row={...existing,updated_at:now,deleted_at:now};
+        }else if(op.kind==='import'){
+          row=normalizeRow(op.table,{...op.row,[op.pk]:op.id,updated_at:now,created_at:op.row.created_at??existing?.created_at??now,deleted_at:op.row.deleted_at??null});
+          delete row.synced_at;
         }else if(op.kind==='upsert'){
           row=normalizeRow(op.table,{...existing,...op.row,[op.pk]:op.id,created_at:existing?.created_at??now,updated_at:now,deleted_at:null});
           delete row.synced_at;
@@ -265,30 +268,8 @@ export function createStore({
   }
 
   async function applyRestorePlan(operations){
-    assertWritable();
-    if(!adapter.putBatchWithOutbox)throw new Error('Atomic restores are unavailable with this storage adapter.');
-    const changes=[],tables=new Set(),seen=new Set();
-    for(const op of operations){
-      const def=tableDef(op.table),id=op.id??op.row?.[def.pk],key=op.table+':'+id;
-      if(id===undefined||seen.has(key))throw new Error('Invalid or duplicate restore operation: '+key);
-      seen.add(key);
-      const existing=await adapter.get(op.table,id),now=nextTimestamp(clock,existing?.updated_at);
-      let row;
-      if(op.kind==='remove'){
-        if(!existing||existing.deleted_at)continue;
-        row={...existing,updated_at:now,deleted_at:now};
-      }else if(op.kind==='import'){
-        row=normalizeRow(op.table,{...op.row,[def.pk]:id,updated_at:now,
-          created_at:op.row.created_at??existing?.created_at??now,deleted_at:op.row.deleted_at??null});
-        delete row.synced_at;
-      }else throw new Error('Invalid restore operation');
-      changes.push({table:op.table,row,entry:sync?{key,table:op.table,id,queuedAt:clock()}:null});
-      tables.add(op.table);
-    }
-    await adapter.putBatchWithOutbox(changes);
-    if(sync&&changes.length)sync.noteLocalWrite();
-    if(tables.size)emit({type:'change',tables:[...tables],source:'restore'});
-    return changes.length;
+    if(operations.some(op=>!['import','remove'].includes(op.kind)))throw Error('Invalid restore operation');
+    return (await commitBatch(operations,{source:'restore'})).length;
   }
 
   // A deliberate device-privacy wipe is different from a resync reset. It
