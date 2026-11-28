@@ -39,6 +39,10 @@ npm run verify               # Run test suite and verify wallpaper build
 
 Entry point: `index.html`, modules in `js/`, styles in `css/app.css`, generated desktop bundle in `wallpaper/`.
 
+## Animation development
+
+See [Animation toolkit](docs/animation-toolkit.md) and [agent instructions](AGENTS.md) for the curated 18-repository reference, runtime choices, offline requirements and pixel-stack motion guidance. Ola is bundled locally for physical media dragging; other tools are opt-in references, not browser dependencies.
+
 ## Privacy & Security
 
 - General IndexedDB storage and JSON/TAR exports are not encrypted at rest.
