@@ -13,10 +13,18 @@ export function wikiSourceUrl(value){
  try{const u=new URL(clean(value,2048));return u.protocol==='https:'&&!u.username&&!u.password?u.href:'';}catch{return '';}
 }
 const lines=(x,max)=>Array.isArray(x)?x:typeof x==='string'?x.split(/\r?\n/):[];
-export function normalizeLibraryWiki(kind,raw){
+// Legacy top-level text is English. Spanish has its own editable text;
+// references and original track names are shared across both languages.
+function normalizeWikiText(kind,raw){
  const result={};
  for(const [key] of wikiFields(kind)){const value=clean(raw?.[key],500);if(value)result[key]=value;}
  const overview=clean(raw?.overview,6000);if(overview)result.overview=overview;
+ return result;
+}
+export function normalizeLibraryWiki(kind,raw){
+ const result=normalizeWikiText(kind,raw);
+ const spanish=normalizeWikiText(kind,raw?.translations?.es);
+ if(Object.keys(spanish).length)result.translations={es:spanish};
  const sources=[...new Set(lines(raw?.sources).map(wikiSourceUrl).filter(Boolean))].slice(0,12);
  if(sources.length)result.sources=sources;
  if(kind==='albums'){
@@ -24,6 +32,19 @@ export function normalizeLibraryWiki(kind,raw){
   if(tracklist.length)result.tracklist=tracklist;
  }
  return result;
+}
+export function localizedWiki(kind,raw,locale){
+ const data=normalizeLibraryWiki(kind,raw);
+ const text=locale==='es'?data.translations?.es||{}:normalizeWikiText(kind,data);
+ return {...text,...(data.sources?{sources:data.sources}:{}),...(data.tracklist?{tracklist:data.tracklist}:{})};
+}
+export function updateLocalizedWiki(kind,previous,edited,locale){
+ const data=normalizeLibraryWiki(kind,previous);
+ const text=normalizeWikiText(kind,edited);
+ const shared=normalizeLibraryWiki(kind,edited);
+ const english=locale==='es'?normalizeWikiText(kind,data):text;
+ const spanish=locale==='es'?text:data.translations?.es||{};
+ return normalizeLibraryWiki(kind,{...english,translations:{es:spanish},sources:shared.sources,tracklist:shared.tracklist});
 }
 export function createLibraryWiki({store,kind,row,language}){
  const es=()=>language()==='es',tr=(en,sp)=>es()?sp:en;
@@ -34,14 +55,15 @@ export function createLibraryWiki({store,kind,row,language}){
  const edit=h('button',{class:'btn small',type:'button',disabled:true,onclick:editor},tr('Edit wiki','Editar ficha'));
  section.append(h('div',{class:'library-wiki-head'},h('div',{},h('small',{class:'library-wiki-kicker'},tr('Library encyclopedia','Enciclopedia de la biblioteca')),h('h3',{},tr('Reference sheet','Ficha informativa'))),edit),content);
  function draw(){
-  const facts=wikiFields(kind).map(([k,en,sp])=>data[k]?h('div',{class:'library-wiki-fact'},h('dt',{},tr(en,sp)),h('dd',{},data[k])):null).filter(Boolean);
+  const view=localizedWiki(kind,data,language());
+  const facts=wikiFields(kind).map(([k,en,sp])=>view[k]?h('div',{class:'library-wiki-fact'},h('dt',{},tr(en,sp)),h('dd',{},view[k])):null).filter(Boolean);
   const tracks=kind==='albums'&&data.tracklist?.length?h('section',{class:'library-wiki-tracks'},h('h4',{},tr('Track listing','Lista de canciones')),h('ol',{},data.tracklist.map(x=>h('li',{},x)))):null;
   const sources=data.sources?.length?h('section',{class:'library-wiki-sources'},h('h4',{},tr('References','Referencias')),h('ul',{},data.sources.map(url=>h('li',{},h('a',{href:url,target:'_blank',rel:'noopener noreferrer',referrerpolicy:'no-referrer'},new URL(url).hostname+' · '+new URL(url).pathname.replace(/_/g,' ')))))):null;
   replace(content,
    facts.length?h('dl',{class:'library-wiki-facts'},facts):null,
-   data.overview?h('section',{},h('h4',{},tr('Overview','Resumen')),h('p',{class:'library-wiki-overview'},data.overview)):null,
+   view.overview?h('section',{},h('h4',{},tr('Overview','Resumen')),h('p',{class:'library-wiki-overview'},view.overview)):null,
    tracks,sources,
-   !Object.keys(data).length?h('p',{class:'hint'},tr('No reference information saved yet. Use Edit wiki to add it.','Aún no hay información de referencia. Usa Editar ficha para añadirla.')):null);
+   !facts.length&&!view.overview?h('p',{class:'hint'},tr('No English reference text saved yet. Use Edit wiki to add it.','Aún no hay texto de referencia en español. Usa Editar ficha para añadirlo.')):null);
  }
  async function load(){
   const n=++revision;
@@ -56,14 +78,15 @@ export function createLibraryWiki({store,kind,row,language}){
  }
  function editor(){
   if(!loaded)return;
-  const inputs=new Map();
+  const inputs=new Map(),locale=es()?'es':'en',view=localizedWiki(kind,data,locale);
   const field=(name,label,value,multi=false)=>{
    const input=multi?h('textarea',{rows:name==='overview'?6:4,maxlength:name==='overview'?6000:30000},value):h('input',{type:'text',maxlength:500,value});
    inputs.set(name,input);return h('label',{class:'media-field'},h('span',{},label),input);
   };
   const body=h('div',{class:'form library-wiki-editor'},h('p',{class:'hint'},tr('Reference facts are stored separately from your personal ratings, notes and progress.','Los datos de referencia se guardan separados de tus notas, calificaciones y progreso.')),
-   ...wikiFields(kind).map(([k,en,sp])=>field(k,tr(en,sp),data[k]||'')),
-   field('overview',tr('Overview','Resumen'),data.overview||'',true),
+   h('p',{class:'hint'},tr('Editing English text. Spanish text is preserved. Links and track names are shared.','Editando el texto en español. El texto en inglés se conserva. Los enlaces y nombres de canciones son compartidos.')),
+   ...wikiFields(kind).map(([k,en,sp])=>field(k,tr(en,sp),view[k]||'')),
+   field('overview',tr('Overview','Resumen'),view.overview||'',true),
    kind==='albums'?field('tracklist',tr('Tracks (one title per line)','Canciones (una por línea)'),(data.tracklist||[]).join('\n'),true):null,
    field('sources',tr('HTTPS reference links (one per line)','Enlaces HTTPS (uno por línea)'),(data.sources||[]).join('\n'),true));
   const feedback=h('p',{class:'hint',role:'status'});body.append(feedback);
@@ -73,8 +96,8 @@ export function createLibraryWiki({store,kind,row,language}){
    if(lines(raw.sources).some(x=>x.trim()&&!wikiSourceUrl(x))){feedback.textContent=tr('Use valid HTTPS reference links.','Usa enlaces HTTPS válidos.');return;}
    save.disabled=true;feedback.textContent='';
    try{
-    const next=normalizeLibraryWiki(kind,raw);
-    await store.setSetting(key,next);++revision;data=next;draw();sheet.close();toast(tr('Reference sheet saved','Ficha guardada'));
+    const next=await store.updateSetting(key,previous=>updateLocalizedWiki(kind,previous??data,raw,locale),data);
+    ++revision;data=next;draw();sheet.close();toast(tr('Reference sheet saved','Ficha guardada'));
    }catch(err){console.warn('Wiki save failed',err);feedback.textContent=tr('Could not save. Try again.','No se pudo guardar. Inténtalo de nuevo.');save.disabled=false;}
   }},tr('Save wiki','Guardar ficha'));
   sheet=openSheet({title:tr('Edit reference sheet','Editar ficha informativa')+' · '+row.title,body,footer:[h('button',{class:'btn ghost',type:'button',onclick:()=>sheet.close()},tr('Cancel','Cancelar')),save]});
