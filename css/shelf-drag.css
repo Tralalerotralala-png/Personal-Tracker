@@ -74,3 +74,19 @@
  .media-library-view .media-search-compact input[type=search]{grid-column:1/-1}
  .media-library-view .media-search-compact select{min-width:0}
 }
+
+/* Account-scoped media encyclopedia: readable facts, separate from tracking. */
+.library-wiki{margin:14px 0;padding:16px;border:1px solid var(--edge);border-left:3px solid var(--accent);background:var(--panel);border-radius:4px;min-width:0}
+.library-wiki-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.library-wiki-head h3{margin:3px 0 0;font-size:1.05rem}
+.library-wiki-kicker{color:var(--ink-dim);font-size:.72rem;text-transform:uppercase;letter-spacing:.08em}
+.library-wiki-facts{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:1px;background:var(--edge);border:1px solid var(--edge)}
+.library-wiki-fact{min-width:0;background:var(--panel);padding:10px 12px}
+.library-wiki-fact dt{color:var(--ink-dim);font-size:.75rem;margin-bottom:4px}
+.library-wiki-fact dd{margin:0;overflow-wrap:anywhere;line-height:1.4}
+.library-wiki-content h4{font-size:.9rem;margin:14px 0 7px;color:var(--accent)}
+.library-wiki-overview{line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.library-wiki-tracks ol,.library-wiki-sources ul{margin:0;padding-inline-start:22px;line-height:1.65}
+.library-wiki-sources a{color:var(--accent);overflow-wrap:anywhere}
+.library-wiki-editor label{display:grid;gap:5px}
+.library-wiki-editor textarea{resize:vertical}

@@ -1,3 +1,4 @@
+import { createLibraryWiki } from './library-wiki.js';
 import { createShelfDrag, moveShelfItem, libraryShelfNames, removeLibraryShelf, shelfManagementButton } from './shelf-drag.js';
 // One library with four shelves. Game records stay under game_library_v1,
 // preserving existing entries and widgets; other media share a compact generic editor.
@@ -203,7 +204,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   const info=h('div',{class:'media-detail-info'},h('h2',{},row.title),h('p',{},row.creator||'—'),
    h('p',{},`${L().status}: ${row.status||'—'}`),
    h('div',{class:'media-rating-detail'},h('span',{},L().rating),mediaStarRating(row.rating,{label:L().rating}).el),
-   h('p',{class:'media-notes'},row.notes||''),journalPanel);
+   createLibraryWiki({store,kind,row,language}),h('p',{class:'media-notes'},row.notes||''),journalPanel);
   if(kind==='books'){
    const casing=stage.querySelector('.media-case-books');
    const left=casing.querySelector('.media-mini-left'),right=casing.querySelector('.media-mini-right');
