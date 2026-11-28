@@ -52,3 +52,16 @@ See [Animation toolkit](docs/animation-toolkit.md) and [agent instructions](AGEN
 ## License
 
 MIT. See [LICENSE](LICENSE). The locally bundled [Kubai Icons](https://github.com/kubai087/kubai-icons) subset retains its separate MIT copyright and permission notice in [`js/ui/kubai-icons.js`](js/ui/kubai-icons.js). Previously distributed versions remain subject to their original license.
+
+## Repository map
+
+- `js/app.js`: shell, routing, global search and on-demand views.
+- `js/data/`: local store, synchronized account records and portable archives.
+- `js/ui/`: Backpack, Calendar, Library and other interactive views.
+- `js/calendar/`: recurring event expansion.
+- `js/weather/`: forecasts, wetness and celestial calculations.
+- `js/widgets/`: shared dashboard widgets.
+- `css/`: theme and view styles; `sw.js`: offline shell.
+- `supabase/`: database policies and optional server functions.
+- `wallpaper/`: generated desktop companion; `scripts/`: build tools.
+- `tests/`: unit, browser and security regression checks.

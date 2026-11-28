@@ -18,7 +18,8 @@ export async function loadHealthSnapshot(store){
  const medicationEvents=events.filter(e=>e.external_uid?.startsWith('medication:'));
  const logs=rows.filter(r=>r.key.startsWith('med_log:')&&['taken','skipped'].includes(r.value?.status)).map(r=>({...r.value,key:r.key}));
  for(const r of rows.filter(r=>r.key.startsWith('med-dose:'))){
-  const id=r.key.slice(9,45),iso=r.key.slice(46),status=String(r.value?.status||'').toLowerCase();
+  const split=r.key.indexOf(':',9);if(split<0)continue;
+  const id=r.key.slice(9,split),iso=r.key.slice(split+1),status=String(r.value?.status||'').toLowerCase();
   if(!['taken','skipped'].includes(status)||!Number.isFinite(Date.parse(iso))||logs.some(l=>l.eventId===id&&l.scheduledAt===iso))continue;
   logs.push({key:r.key,v:1,kind:'scheduled',status,date:civil(iso),at:r.value.at||iso,scheduledAt:iso,eventId:id,itemId:null,itemName:medicationEvents.find(e=>e.id===id)?.title||'Medication',stockDeducted:0});
  }
@@ -68,6 +69,7 @@ export function usePackItem(store,{itemId,amount=null,at=new Date(),scheduledOcc
   const meta=trackMeta(await store.getSetting(TRACKING_KEY(itemId),{})),units=whole(amount??meta.units_per_use);
   const stock=deductStock?await stockOps(store,itemId,units):{ops:[],item,consumed:0,shortage:0,breakdown:null};
   if(!stock.item)throw Error('Item no longer exists.');
+  if(deductStock&&stock.consumed===0)throw Error('No stock available to record this use.');
   const key='med_log:use:'+uuid(),log={v:1,kind:'prn',status:'taken',date:civil(at),at:new Date(at).toISOString(),scheduledAt:null,eventId:null,itemId,itemName:item.name,doseLabel:meta.dose_label,units,stockDeducted:stock.consumed,stockBreakdown:stock.breakdown,notes};
   await store.commitBatch([...stock.ops,up('settings',{key,value:log},null)]);
   return {logKey:key,log,item:stock.item,consumed:stock.consumed,shortage:stock.shortage,lowStockTriggered:stock.item.quantity<=meta.low_stock_threshold,outOfStock:stock.item.quantity===0};
@@ -94,6 +96,7 @@ export function createLinkedMedicationSchedule(store,{itemId=null,name,dose,date
 export function estimateDaysRemaining({item,events,schedules,now=new Date()}){
  const day=civil(now);let dailyRate=0,scheduleCount=0;
  for(const event of events){const link=schedules[event.id],rule=parseRRule(event.rrule);if(link?.itemId!==item.id||link.autoDeduct===false||!rule||rule.until&&rule.until<day)continue;
+  if(!groupByDay([event],day,addDaysKey(day,365)).size)continue;
   const rate=rule.freq==='DAILY'?1/rule.interval:rule.freq==='WEEKLY'?(rule.byday?.length||1)/(7*rule.interval):0;
   if(rate){dailyRate+=rate*(link.unitsPerDose||1);scheduleCount++;}
  }
@@ -101,3 +104,7 @@ export function estimateDaysRemaining({item,events,schedules,now=new Date()}){
 }
 export function logsByDay(logs,from,to){const map=new Map();for(const l of logs)if(l.date>=from&&l.date<=to){if(!map.has(l.date))map.set(l.date,[]);map.get(l.date).push(l);}return map;}
 export const healthByDay=logsByDay;
+export function dailyMedicationProgress({events,schedules,logs},day,itemId=null){
+ const occurrences=(groupByDay(events,day,day).get(day)||[]).filter(o=>!itemId||schedules[o.event.id]?.itemId===itemId);
+ return {total:occurrences.length,taken:occurrences.filter(o=>occurrenceLog(logs,o.event.id,o.start)?.status==='taken').length};
+}

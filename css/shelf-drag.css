@@ -116,3 +116,5 @@
 
 /* Shared stock / calendar integration. */
 .pack-use-wrap{display:flex;flex-direction:column;min-width:0;gap:4px}.pack-use-wrap>.tile,.pack-use-wrap>.row-item{width:100%;flex:1}.pack-use-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}.pack-use-actions small{color:var(--ink-dim);font-size:.72rem}.cal-health-count{color:var(--accent);font-size:.72rem}.health-panel .form{display:grid;gap:9px}.health-panel label{min-width:0}.health-panel .inline-actions{flex-wrap:wrap}.health-panel select{min-width:0;max-width:100%}
+
+.calendar .cal-ev.med-skipped .cal-ev-text{text-decoration:line-through;opacity:.65}.health-history{display:grid;gap:6px;min-width:0}.health-history .health-dose{overflow-wrap:anywhere}

@@ -1,5 +1,5 @@
 import {loadHub} from '../data/hub-data.js';
-import { loadHealthSnapshot, occurrenceLog } from '../data/med-health.js';
+import { loadHealthSnapshot, occurrenceLog, estimateDaysRemaining } from '../data/med-health.js';
 // Personal hub. Each entry is a separate settings row: this avoids an SQL
 // migration and prevents a simultaneous edit of one note overwriting others.
 import { h, replace, openSheet, confirmDialog, toast } from './dom.js';
@@ -68,9 +68,11 @@ export async function collectAlerts(store, hub) {
     store.list('items'), store.list('categories'), store.list('events'), store.getSetting('category_tracking_defaults')
   ]);
   const catMap = new Map(categories.map(c=>[c.id,c]));
+  const health=await loadHealthSnapshot(store);
   const alerts = [];
   for (const item of items) {
     const meta = hub.tracking[item.id] || {}, fields = categoryFields(defaults,item.category_id);
+    const supply=estimateDaysRemaining({item,...health});if(supply&&supply.daysLeft<=7)alerts.push({type:'item',label:item.name,reason:locale().startsWith('es')?'Pocas existencias según el horario':'Low estimated supply',id:item.id});
     for (const reason of attentionFor(item,meta,fields)) alerts.push({ type:'item',label:item.name, reason, id:item.id });
     if (meta.warranty_date && meta.warranty_date >= dateNow() && meta.warranty_date <= nextDate(dateNow(),'monthly')) alerts.push({type:'item', label:item.name, reason:'Warranty ending soon'});
   }

@@ -240,7 +240,7 @@ function lazyView(key,factory,eventName=null){
  let el=h('div',{class:'view route-loading',role:'status',hidden:true},h('p',{class:'hint'},language()==='es'?'Cargando…':'Loading…'));
  let actual=null,pending=null,mounted=null,queuedEvent=null;
  const initialEl=el;
- const remember=e=>{if(!actual)queuedEvent=e.detail;};
+ const remember=e=>{if(!actual&&(eventName!=='tracker-search-open'||e.detail?.target===key))queuedEvent=e.detail;};
  if(eventName)window.addEventListener(eventName,remember);
  async function mount(){
   if(mounted)return mounted;
@@ -269,9 +269,9 @@ const mud=lazyView('mud',async()=> (await import('./ui/mud.js')).createMudView({
 const calendar=lazyView('calendar',async()=> (await import('./ui/calendar.js')).createCalendarView({store,weather}),'tracker-calendar-open');
 const feedView=lazyView('feed',async()=> (await import('./ui/feed.js')).createFeedView({store,feed,proxySuggestion}));
 const diary=lazyView('diary',async()=> (await import('./ui/dream-diary.js')).createDreamDiaryView({store}),'tracker-private-capture');
-const games=lazyView('games',async()=> (await import('./ui/media-library.js')).createMediaLibraryView({store,backups:gameBackups,music:cloudMusic,audioPlayer}));
-const hubView=lazyView('hub',async()=> (await import('./ui/personal-hub.js')).createPersonalHubView({store}));
-const expensesView=lazyView('expenses',async()=> (await import('./ui/expenses.js')).createExpensesView({store}));
+const games=lazyView('games',async()=> (await import('./ui/media-library.js')).createMediaLibraryView({store,backups:gameBackups,music:cloudMusic,audioPlayer}),'tracker-search-open');
+const hubView=lazyView('hub',async()=> (await import('./ui/personal-hub.js')).createPersonalHubView({store}),'tracker-search-open');
+const expensesView=lazyView('expenses',async()=> (await import('./ui/expenses.js')).createExpensesView({store}),'tracker-search-open');
 const VIEWS = {
   inventory,
   mud,

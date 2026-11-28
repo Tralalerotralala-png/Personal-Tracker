@@ -95,11 +95,12 @@ export function createCalendarView({ store, weather }) {
       const tmax = dayMud?.raw?.tmax;
       const names = occs.map(o=>o.event.title).join(', ');
       const wd=weekdayOfKey(key),isToday=key===today;
+      const healthCount=(state.health?.logs||[]).filter(l=>l.date===key&&l.kind==='prn').length+(state.health?.readings||[]).filter(l=>l.date===key).length;
       cells.push(h('button',{
         class:`cal-day${m!==state.m?' other':''}${isToday?' today':''}${wd===0||wd===6?' weekend':''}${slots.length?' has-wx-clock':''}`,
         type:'button',onclick:()=>openDaySheet(key),'data-date':key,
         'aria-current':isToday?'date':null,
-        'aria-label':`${dayLong(key)} ${dayMonth(key)}${occs.length?', '+occs.length+(es?(occs.length===1?' evento: ':' eventos: '):(occs.length===1?' event: ':' events: '))+names:es?', sin eventos':', no events'}${dayMud?', '+(es?'lodo ':'mud ')+t(dayMud.label):''}${Number.isFinite(uvMax)?', '+(es?'UV máximo ':'peak UV ')+Math.round(uvMax):''}`,
+        'aria-label':`${dayLong(key)} ${dayMonth(key)}${occs.length?', '+occs.length+(es?(occs.length===1?' evento: ':' eventos: '):(occs.length===1?' event: ':' events: '))+names:es?', sin eventos':', no events'}${dayMud?', '+(es?'lodo ':'mud ')+t(dayMud.label):''}${Number.isFinite(uvMax)?', '+(es?'UV máximo ':'peak UV ')+Math.round(uvMax):''}${healthCount?', '+healthCount+(es?' registros de salud':' health records'):''}`,
       },
       h('span',{class:'cal-day-top'},
         h('span',{class:'cal-num'},d),
@@ -107,7 +108,7 @@ export function createCalendarView({ store, weather }) {
           Number.isFinite(tmax)?h('span',{class:'cal-temp'},Math.round(tmax)+'°'):null,
           uvBand>=0?h('i',{class:'cal-uv-pip',style:`background:${UV_BAND_COLORS[uvBand]}`,title:(es?'UV máximo ':'Peak UV ')+Math.round(uvMax)}):null,
           dayMud?h('span',{class:`cal-mud ${mudClass(dayMud.label)}`,title:(es?'Lodo: ':'Mud: ')+t(dayMud.label)+' ('+dayMud.index+')'}):null)),
-      h('span',{class:'cal-evs'},occs.slice(0,3).map(o=>h('span',{class:'cal-ev'+(o.allDay?' all-day':' timed'),style:`--c:${o.event.color||EVENT_COLORS[0]}`},
+      h('span',{class:'cal-evs'},occs.slice(0,3).map(o=>h('span',{class:'cal-ev'+(o.allDay?' all-day':' timed')+(occurrenceLog(state.health?.logs||[],o.event.id,o.start)?.status==='skipped'?' med-skipped':''),style:`--c:${o.event.color||EVENT_COLORS[0]}`},
         o.allDay?null:h('span',{class:'cal-ev-time'},occTime(o)),
         h('span',{class:'cal-ev-text','data-user-content':true},(occurrenceLog(state.health?.logs||[],o.event.id,o.start)?.status==='taken'?'✓ ':occurrenceLog(state.health?.logs||[],o.event.id,o.start)?.status==='skipped'?'– ':'')+o.event.title))),
         occs.length>3?h('span',{class:'cal-more'},'+'+(occs.length-3)+(es?' más':' more')):null),

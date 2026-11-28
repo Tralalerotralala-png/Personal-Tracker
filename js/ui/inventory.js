@@ -1,4 +1,4 @@
-import { loadHealthSnapshot, findMatchingPendingDose, usePackItem, undoUsageLog, estimateDaysRemaining } from '../data/med-health.js';
+import { loadHealthSnapshot, findMatchingPendingDose, usePackItem, undoUsageLog, estimateDaysRemaining, dailyMedicationProgress } from '../data/med-health.js';
 import { openMedications } from './medications.js';
 import { createShelfDrag } from './shelf-drag.js';
 // The Inventory tab: "Where is it?" search, lost-item quests, the slot grid,
@@ -145,7 +145,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
   }
 
   const tr=(en,es)=>language()==='es'?es:en;
-  const consumable=item=>isPharmacyCategory(catById().get(item.category_id))||metaOf(item).track_consumption===true||Object.values(health.schedules).some(s=>s.itemId===item.id);
+  const consumable=item=>isPharmacyCategory(catById().get(item.category_id))||metaOf(item).track_consumption===true||Object.values(health.schedules).some(s=>s.itemId===item.id)||health.logs.some(l=>l.itemId===item.id);
   const using=new Set();
   async function useItem(item,scheduledOccurrence=null,forcePrn=false){
    if(using.has(item.id))return;
@@ -156,17 +156,18 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     if(pending){
      let sheet;
      const choose=(occ,prn)=>{sheet.close();using.delete(item.id);void useItem(item,occ,prn);};
-     sheet=openSheet({title:item.name,body:[h('p',{},tr('A scheduled dose is pending today.','Hay una dosis programada pendiente hoy.')),h('button',{class:'btn primary',onclick:()=>choose(pending,false)},tr('Mark scheduled dose taken','Marcar dosis como tomada')),h('button',{class:'btn',onclick:()=>choose(null,true)},tr('Log extra / as-needed use','Registrar uso adicional / según necesidad'))]});
+     sheet=openSheet({title:item.name,body:[h('p',{},tr('A scheduled dose is pending today.','Hay una dosis programada pendiente hoy.')),h('button',{class:'btn primary',onclick:()=>choose(pending,false)},tr('Mark scheduled dose taken','Marcar dosis como tomada')+' · '+pending.start.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' (−'+(fresh.schedules[pending.event.id]?.autoDeduct===false?0:fresh.schedules[pending.event.id]?.unitsPerDose||1)+')'),h('button',{class:'btn',onclick:()=>choose(null,true)},tr('Log extra / as-needed use','Registrar uso adicional / según necesidad'))]});
      return;
     }
     const result=await usePackItem(store,{itemId:item.id,scheduledOccurrence});
-    toast(tr('Use logged · ','Uso registrado · ')+(result.item?.quantity??item.quantity)+tr(' left',' restantes'),{action:{label:tr('Undo','Deshacer'),onClick:()=>undoUsageLog(store,result.logKey).catch(e=>toast(e.message))}});
+    toast(tr('Used ','Usado: ')+item.name+' (−'+result.consumed+', '+(result.item?.quantity??item.quantity)+tr(' left',' restantes')+') · '+tr('Logged on Calendar','Registrado en calendario')+(result.lowStockTriggered?tr(' · Low stock',' · Pocas existencias'):''),{action:{label:tr('Undo','Deshacer'),onClick:()=>undoUsageLog(store,result.logKey).catch(e=>toast(e.message))}});
    }catch(e){toast(e.message);}finally{using.delete(item.id);}
   }
   function withUsage(item,renderer){
    const base=renderer(item);if(!consumable(item))return base;
    const supply=estimateDaysRemaining({item,...health});
-   return h('div',{class:'pack-use-wrap'},base,h('div',{class:'pack-use-actions'},supply?h('small',{},'~'+Math.floor(supply.daysLeft)+tr('d left',' d restantes')):null,h('button',{class:'btn small',type:'button',disabled:!item.quantity,onclick:()=>void useItem(item)},item.quantity?tr('Use','Usar'):tr('Out','Agotado')),h('button',{class:'btn small',type:'button',onclick:()=>openMedications(store,{initialItemId:item.id})},tr('Health','Salud'))));
+   const progress=dailyMedicationProgress(health,new Date().toLocaleDateString('sv-SE'),item.id);
+   return h('div',{class:'pack-use-wrap'},base,h('div',{class:'pack-use-actions'},progress.total?h('small',{},'✓ '+progress.taken+'/'+progress.total):null,supply?h('small',{},'~'+Math.floor(supply.daysLeft)+tr('d left',' d restantes')):null,h('button',{class:'btn small',type:'button',disabled:!item.quantity,onclick:()=>void useItem(item)},item.quantity?tr('Use','Usar'):tr('Out','Agotado')),h('button',{class:'btn small',type:'button',onclick:()=>openMedications(store,{initialItemId:item.id})},tr('Health','Salud'))));
   }
 
   // ---- results ---------------------------------------------------------------
@@ -265,7 +266,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
       try { localStorage.setItem('tracker-pack-show-max', String(state.showMax)); } catch {}
       renderFilters(); renderResults();
     });
-    replace(filtersEl, catRow, rarityRow, h('div', { class: 'filter-foot' }, maxToggle, placeChip),isPharmacyCategory(catById().get(state.category))?h('div',{class:'inline-actions'},h('button',{class:'btn small',type:'button',onclick:()=>openMedications(store)},tr('Medications & health','Medicamentos y salud'))):null);
+    replace(filtersEl, catRow, rarityRow, h('div', { class: 'filter-foot' }, maxToggle, placeChip),isPharmacyCategory(catById().get(state.category))?h('div',{class:'inline-actions'},(()=>{const p=dailyMedicationProgress(health,new Date().toLocaleDateString('sv-SE'));return h('small',{},tr("Today's doses: ",'Dosis de hoy: ')+p.taken+'/'+p.total);})(),h('button',{class:'btn small',type:'button',onclick:()=>openMedications(store)},tr('Medications & health','Medicamentos y salud'))):null);
   }
 
   function sorted(items) {
@@ -339,13 +340,15 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     const useUnits=h('input',{type:'number',min:1,step:1,value:initialMeta.units_per_use});
     const unitLabel=h('input',{type:'text',value:initialMeta.unit_label,maxlength:40});
     const autoDeduct=h('input',{type:'checkbox',checked:initialMeta.auto_deduct_stock});
+    const recent=existing?[...health.logs.filter(l=>l.itemId===id).map(l=>({...l,usage:true})),...health.readings.filter(l=>l.itemId===id)].sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,10):[];
     const usageFields=h('details',{class:'item-section'},h('summary',{},tr('Medications & usage','Medicamentos y uso')),
       h('label',{},trackUse,tr('Track usage & doses','Registrar usos y dosis')),
       h('label',{},tr('Dose label','Etiqueta de dosis'),doseLabel),
       h('label',{},tr('Units per use','Unidades por uso'),useUnits),
       h('label',{},tr('Unit name','Nombre de unidad'),unitLabel),
       h('label',{},autoDeduct,tr('Deduct stock when taken','Descontar existencias al tomar')),
-      existing?h('button',{class:'btn small',type:'button',onclick:()=>{sheet.close();openMedications(store,{initialItemId:existing.id});}},tr('Schedules and usage history','Horarios e historial de uso')):null);
+      existing?h('button',{class:'btn small',type:'button',onclick:()=>{sheet.close();openMedications(store,{initialItemId:existing.id});}},tr('Schedules and usage history','Horarios e historial de uso')):null,
+      recent.length?h('div',{class:'health-history'},h('h4',{},tr('Recent usage & health','Uso y salud recientes')),...recent.map(l=>h('div',{class:'health-dose'},h('small',{},new Date(l.at).toLocaleString()),h('p',{},l.usage?(l.status==='taken'?tr('Taken','Tomado'):tr('Skipped','Omitido'))+' · −'+l.stockDeducted:l.kind+' · '+l.value),l.usage&&l.key.startsWith('med_log:')?h('button',{class:'btn small',type:'button',onclick:async()=>{try{await undoUsageLog(store,l.key);sheet.close();toast(tr('Usage undone','Uso deshecho'));}catch(e){toast(e.message);}}},tr('Undo','Deshacer')):null))):null);
     draft.iconPreset = inventoryPreset(initialMeta.icon_preset);
     draft.iconColor = initialMeta.icon_color || defaultMedicineColor(name.value);
     draft.iconBodyColor = initialMeta.icon_body_color;
@@ -713,6 +716,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
       size:'item-editor',
       onClose:()=>{if(draft.previewUrl)URL.revokeObjectURL(draft.previewUrl);},
       body: h('form', { class:'form item-editor-form', onsubmit:(e)=>{e.preventDefault();save();} },
+        isEdit&&consumable(existing)?h('div',{class:'inline-actions'},h('button',{class:'btn small',type:'button',disabled:!existing.quantity,onclick:()=>{sheet.close();void useItem(existing);}},tr('Use now','Usar ahora')+' (−'+initialMeta.units_per_use+')'),h('button',{class:'btn small',type:'button',onclick:()=>{sheet.close();openMedications(store,{initialItemId:id,focusReading:true});}},tr('Log reading','Registrar lectura')),h('button',{class:'btn small',type:'button',onclick:()=>{sheet.close();window.dispatchEvent(new CustomEvent('tracker-calendar-open',{detail:{dateKey:new Date().toLocaleDateString('sv-SE')}}));location.hash='#calendar';}},tr('View in Calendar','Ver en calendario'))):null,
         field('Name',name),
         h('div',{class:'item-field-grid'},field('Category',category),locationField),
         h('section',{class:'item-section item-tracking'},h('h3',{},t('Inventory tracking')),trackingInputs,trackingOptions),usageFields,

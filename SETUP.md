@@ -119,3 +119,7 @@ Weather, ground mud modeling, UV index, and Calendar scheduling share one color-
 - **Offline-First Storage:** Browser IndexedDB holds structured records, outbox markers, and local media caches; a service worker (`sw.js`) precaches the application shell for offline boot.
 - **Optional Cloud Sync:** Supabase provides email-OTP authentication, single-owner restrictive Row Level Security (`tracker_account_allowed()`), private Storage buckets, and revocable read-only wallpaper snapshots (`wallpaper_snapshot`).
 - **Encryption Boundaries:** General IndexedDB data and JSON/TAR exports are not encrypted at rest. The private Logs journal encrypts individual entries client-side using AES-GCM with PBKDF2-derived keys (no passphrase recovery).
+
+### Cloud maintenance
+
+Free-tier Supabase projects may pause after inactivity; monitor project availability and the existing keep-alive workflow. Email OTP sending is rate-limited by the provider and mail configuration, so avoid repeated resend attempts and check the Auth dashboard if delivery fails. Periodically export a Portable Archive and store it securely; restore-test backups on an isolated device. General exports may contain sensitive information and are not automatically encrypted.
