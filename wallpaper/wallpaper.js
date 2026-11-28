@@ -203,7 +203,7 @@ const DEFAULT_SETTINGS = {
   mud_params: DEFAULT_MUD_PARAMS,
   refresh_minutes: { weather: 60, feed: 15, wallpaper: 10 },
   feed_keywords: [],
-  ui: { theme: 'dark', scanlines: true },
+  ui: { theme: 'dark', scanlines: true, icon_style: 'classic' },
 };
 const DEFAULT_LAYOUTS = {
   desktop: [
