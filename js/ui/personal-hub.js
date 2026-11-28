@@ -1,3 +1,5 @@
+import {loadHub} from '../data/hub-data.js';
+import { loadHealthSnapshot, occurrenceLog, estimateDaysRemaining } from '../data/med-health.js';
 // Personal hub. Each entry is a separate settings row: this avoids an SQL
 // migration and prevents a simultaneous edit of one note overwriting others.
 import { h, replace, openSheet, confirmDialog, toast } from './dom.js';
@@ -12,12 +14,13 @@ const fmtDate = date => date ? new Date(`${date}T12:00:00`).toLocaleDateString(l
 
 const REMINDER_KEY='notification_preferences';
 const notificationDay=(d)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
-export function dueBrowserReminders({tasks=[],events=[],now=new Date(),leadMinutes=10}={}){
+export function dueBrowserReminders({tasks=[],events=[],medLogs=[],now=new Date(),leadMinutes=10}={}){
   const result=[],ms=now.getTime(),lead=Math.max(0,Math.min(120,Number(leadMinutes)||0))*60000;
   const day=notificationDay(now);
   const expanded=groupByDay(events,addDaysKey(day,-1),addDaysKey(day,1));
   const occurrences=[...expanded.values()].flat();
   for(const occurrence of occurrences){
+    if(occurrence.event.external_uid?.startsWith('medication:')&&occurrenceLog(medLogs,occurrence.event.id,occurrence.start))continue;
     const event={...occurrence.event,starts_at:occurrence.start.toISOString()};
     const start=Date.parse(event.starts_at||'');
     if(!event.all_day&&!event.deleted_at&&Number.isFinite(start)&&ms>=start-lead&&ms<start+300000)result.push({key:'event:'+event.id+':'+event.starts_at,kind:'event'});
@@ -35,8 +38,8 @@ export function startBrowserReminders(store){
     try{
       const prefs=await store.getSetting(REMINDER_KEY,{enabled:false,leadMinutes:10});
       if(!prefs?.enabled)return;
-      const [hub,events]=await Promise.all([loadHub(store),store.list('events')]);
-      for(const item of dueBrowserReminders({tasks:hub.task,events,leadMinutes:prefs.leadMinutes})){
+      const [hub,events,health]=await Promise.all([loadHub(store),store.list('events'),loadHealthSnapshot(store)]);
+      for(const item of dueBrowserReminders({tasks:hub.task,events,medLogs:health.logs,leadMinutes:prefs.leadMinutes})){
         const k='tracker-notified:'+item.key;
         try{if(localStorage.getItem(k))continue}catch{if(seen.has(k))continue}
         const body=item.kind==='event'?'An event is coming up. Open Personal Tracker to view it.':'A task is due today. Open Personal Tracker to view it.';
@@ -59,20 +62,17 @@ export const nextDate = (date, repeat) => {
   if(repeat==='monthly'){const originalDay=day.getDate();day.setDate(1);day.setMonth(day.getMonth()+1);const last=new Date(day.getFullYear(),day.getMonth()+1,0).getDate();day.setDate(Math.min(originalDay,last));}
   return `${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,'0')}-${String(day.getDate()).padStart(2,'0')}`;
 };
-export async function loadHub(store) {
-  const rows = await store.list('settings', { where: r => /^hub_(task|note|expense):/.test(r.key) || r.key.startsWith('item_tracking:') });
-  const types = Object.fromEntries(TYPES.map(type => [type, rows.filter(r => r.key.startsWith(`hub_${type}:`)).map(r => ({...r.value, id:r.key.split(':')[1], lastChangedAt:r.updated_at||r.created_at||r.value?.lastChangedAt||null}))]));
-  types.tracking = Object.fromEntries(rows.filter(r=>r.key.startsWith('item_tracking:')).map(r=>[r.key.slice(14),r.value]));
-  return types;
-}
+export {loadHub} from '../data/hub-data.js';
 export async function collectAlerts(store, hub) {
   const [items, categories, events, defaults] = await Promise.all([
     store.list('items'), store.list('categories'), store.list('events'), store.getSetting('category_tracking_defaults')
   ]);
   const catMap = new Map(categories.map(c=>[c.id,c]));
+  const health=await loadHealthSnapshot(store);
   const alerts = [];
   for (const item of items) {
     const meta = hub.tracking[item.id] || {}, fields = categoryFields(defaults,item.category_id);
+    const supply=estimateDaysRemaining({item,...health});if(supply&&supply.daysLeft<=7)alerts.push({type:'item',label:item.name,reason:locale().startsWith('es')?'Pocas existencias según el horario':'Low estimated supply',id:item.id});
     for (const reason of attentionFor(item,meta,fields)) alerts.push({ type:'item',label:item.name, reason, id:item.id });
     if (meta.warranty_date && meta.warranty_date >= dateNow() && meta.warranty_date <= nextDate(dateNow(),'monthly')) alerts.push({type:'item', label:item.name, reason:'Warranty ending soon'});
   }

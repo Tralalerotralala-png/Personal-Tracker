@@ -7,8 +7,8 @@ import { loadLayout } from '../widgets/store.js';
 import { readingOrder } from '../widgets/layout.js';
 import { openLayoutEditor } from './layout-editor.js';
 import { keyOf, groupByDay } from '../calendar/recurrence.js';
-import { loadHub } from './personal-hub.js';
-import { openQuickCapture } from './quick-capture.js';
+import { loadHub } from '../data/hub-data.js';
+const openQuickCapture=async args=>(await import('./quick-capture.js')).openQuickCapture(args);
 import { locale, language } from './language.js';
 
 function greetingFor(now) {

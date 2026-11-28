@@ -1,31 +1,26 @@
+const openMedications=async (...args)=>(await import('./ui/medications.js')).openMedications(...args);
 // App shell: header, navigation, sign-in gate, sync indicator, service worker.
-import { initData, readRuntimeConfig, saveRuntimeConfig } from './data/app-data.js';
-import { startTranslations, t, locale } from './ui/language.js';
+import { initData, readRuntimeConfig, saveRuntimeConfig, clearRuntimeConfig } from './data/app-data.js';
+import { startTranslations, t, locale, language } from './ui/language.js';
 document.documentElement.lang = locale();
 import { createPhotos } from './photos.js';
 import { h, toast, openSheet, replace } from './ui/dom.js';
 import { glyphSvg, weatherGlyph, weatherIconSvg, navGlyphSvg, packAppearance, PACK_SHAPES, PACK_COLORS } from './ui/pixel-icon.js';
 import { normalizeIconStyle, currentIconStyle, kubaiIconSvg, installKubaiMotion } from './ui/kubai-icons.js';
-import { createInventoryView } from './ui/inventory.js';
-import { createMudView } from './ui/mud.js';
-import { createCalendarView } from './ui/calendar.js';
 import { createWeatherService } from './weather/service.js';
 import { createFeedService } from './feed/service.js';
-import { createFeedView } from './ui/feed.js';
 import { createOverviewView } from './ui/overview.js';
 import { createAudioPlayer } from './ui/audio-player.js';
 import { createCloudMusicService } from './audio-cloud.js';
-import { createDreamDiaryView } from './ui/dream-diary.js';
-import { createMediaLibraryView } from './ui/media-library.js';
 import { moonPhaseSvg } from './weather/moon-phase.js';
 import { skyLighting } from './weather/environment.js';
 import { skyEventIconSvg } from './weather/sky-events.js';
 import { createGameBackupService } from './game-backups.js';
-import { loadHub, openPersonalHub, createPersonalHubView, startBrowserReminders } from './ui/personal-hub.js';
-import { createExpensesView } from './ui/expenses.js';
+import {loadHub} from './data/hub-data.js';
+const openPersonalHub=async args=>(await import('./ui/personal-hub.js')).openPersonalHub(args);
 import { createLogin } from './ui/login.js';
-import { openSettings, createAnalogClockSettings } from './ui/settings.js';
-import { openQuickCapture } from './ui/quick-capture.js';
+const openSettings=async args=>(await import('./ui/settings.js')).openSettings(args);
+const openQuickCapture=async args=>(await import('./ui/quick-capture.js')).openQuickCapture(args);
 import { exportAll, downloadBackup } from './data/backup.js';
 import { getSyncConflicts, exportSyncConflicts } from './data/conflicts.js';
 import { startParts } from './calendar/recurrence.js';
@@ -33,10 +28,11 @@ import { startParts } from './calendar/recurrence.js';
 // Shared recovery form for both startup failures and the signed-out screen.
 function cloudRecoveryForm(existing={}){
   const url=h('input',{type:'url',value:existing?.SUPABASE_URL||'',placeholder:'https://YOUR-PROJECT.supabase.co',autocomplete:'off',required:true});
-  const key=h('input',{type:'password',value:existing?.SUPABASE_ANON_KEY||'',placeholder:'Publishable or anon key',autocomplete:'off',required:true});
+  const key=h('input',{type:'password',value:existing?.SUPABASE_ANON_KEY||'',placeholder:language()==='es'?'Clave pública o anon':'Publishable or anon key',autocomplete:'off',required:true});
   const ai=h('input',{type:'checkbox',checked:existing?.ENABLE_AI_ICONS===true});
   const feedProxy=h('input',{type:'checkbox',checked:existing?.ENABLE_FEED_PROXY===true});
-  const esRecovery=document.documentElement.lang==='es';
+  const esRecovery=language()==='es';
+  const tr=(en,es)=>esRecovery?es:en;
   const status=h('p',{class:'hint',role:'alert'});
   return h('form',{class:'form',onsubmit:event=>{
     event.preventDefault();
@@ -45,11 +41,11 @@ function cloudRecoveryForm(existing={}){
       ENABLE_AI_ICONS:ai.checked,ENABLE_FEED_PROXY:feedProxy.checked});
     location.reload();
     }catch(error){status.textContent=error.message;}
-  }},h('p',{},'Reconnect to your existing Supabase project. This does not erase your account cache or pending uploads.'),
-    h('label',{},'Supabase project URL',url),h('label',{},'Publishable / anon key',key),
+  }},h('p',{},tr('Reconnect to your existing Supabase project. This does not erase your account cache or pending uploads.','Vuelve a conectar tu proyecto de Supabase. No se borrarán los datos locales de tu cuenta ni las cargas pendientes.')),
+    h('label',{},tr('Supabase project URL','URL del proyecto Supabase'),url),h('label',{},tr('Publishable / anon key','Clave pública / anon'),key),
     h('label',{class:'check-row'},ai,esRecovery?'Iconos IA (opcional)':'AI icons (optional)'),
     h('label',{class:'check-row'},feedProxy,esRecovery?'Proxy de noticias (opcional)':'Feed proxy (optional)'),
-    h('button',{class:'btn primary',type:'submit'},esRecovery?'Reconectar sincronización':'Reconnect cloud sync'),status);
+    h('button',{class:'btn primary',type:'submit'},esRecovery?'Reconectar sincronización':'Reconnect cloud sync'),readRuntimeConfig()?h('button',{class:'btn',type:'button',onclick:()=>{if(!window.confirm(tr('Clear the saved connection and use local mode? Your account cache and pending uploads will not be deleted.','¿Borrar la conexión guardada y usar el modo local? No se eliminarán los datos de tu cuenta ni las cargas pendientes.')))return;clearRuntimeConfig();location.reload();}},tr('Clear saved connection / Use local mode','Borrar conexión / Usar modo local')):null,status);
 }
 const root = document.getElementById('app');
 let ctx;
@@ -60,7 +56,7 @@ try {
   // data when its deployment config disappears. Recover on this screen instead.
   const fatal=h('div',{class:'fatal'},
     h('h1',{},'The app could not start'),h('p',{},err.message));
-  if(err.code==='TRACKER_CLOUD_CONFIG_MISSING'){
+  if(err.code==='TRACKER_CLOUD_CONFIG_MISSING'||readRuntimeConfig()){
     fatal.append(cloudRecoveryForm(readRuntimeConfig()));
   }else fatal.append(h('p',{class:'hint'},'Reload the page. If it keeps happening, your browser may be blocking local storage.'));
   root.replaceChildren(fatal);
@@ -72,7 +68,7 @@ if(mode==='cloud'&&!store){
   const login=createLogin({auth});root.replaceChildren(login.el);
   if(ctx.accessError)login.el.append(h('p',{class:'hint'},ctx.accessError));
   const connection=h('details',{class:'cloud-setup-details'},
-    h('summary',{},document.documentElement.lang==='es'?'Cambiar conexión a la nube':'Change cloud connection'),
+    h('summary',{},language()==='es'?'Cambiar conexión a la nube':'Change cloud connection'),
     cloudRecoveryForm(ctx.config));
   // Keep this outside the existing sign-in form (nested forms are invalid).
   login.el.querySelector('.login-card')?.after(connection);
@@ -130,7 +126,7 @@ async function applyDisplay() {
 }
 applyDisplay();
 window.addEventListener('tracker-theme-refresh', applyDisplay);
-window.addEventListener('tracker-clock-settings',async()=>{if(document.querySelector('.clock-customizer-sheet[open]'))return;const ui=await store.getSetting('ui');const sheet=openSheet({title:t('Analog clock'),body:createAnalogClockSettings(store,ui)});sheet.el.classList.add('clock-customizer-sheet');});
+window.addEventListener('tracker-clock-settings',async()=>{if(document.querySelector('.clock-customizer-sheet[open]'))return;const [ui,{createAnalogClockSettings}]=await Promise.all([store.getSetting('ui'),import('./ui/settings.js')]);const sheet=openSheet({title:t('Analog clock'),body:createAnalogClockSettings(store,ui)});sheet.el.classList.add('clock-customizer-sheet');});
 
 // ---- sync indicator ----------------------------------------------------------------
 let photoStatus={pending:0,error:null},conflictCount=0,warningLoad=0;
@@ -237,18 +233,45 @@ store.subscribe((e) => {
 });
 window.addEventListener('online', () => { void photos.flushQueue().catch(console.warn); });
 
-// ---- views -----------------------------------------------------------------------------
-const inventory = createInventoryView({ store, photos, auth, config: ctx.config });
-const mud = createMudView({ store, weather });
-const calendar = createCalendarView({ store, weather });
-const feedView = createFeedView({ store, feed, proxySuggestion });
+// ---- views: instantiate secondary routes only when first opened ------------
 const audioPlayer = createAudioPlayer({ store, cloudMusic });
 const overview = createOverviewView({ store, ctx: { store, weather, feed, audioPlayer } });
-const diary = createDreamDiaryView({ store });
-const games = createMediaLibraryView({ store, backups:gameBackups, music:cloudMusic, audioPlayer });
-const hubView = createPersonalHubView({ store });
-const expensesView = createExpensesView({ store });
-
+function lazyView(key,factory,eventName=null){
+ let el=h('div',{class:'view route-loading',role:'status',hidden:true},h('p',{class:'hint'},language()==='es'?'Cargando…':'Loading…'));
+ let actual=null,pending=null,mounted=null,queuedEvent=null;
+ const initialEl=el;
+ const remember=e=>{if(!actual&&(eventName!=='tracker-search-open'||e.detail?.target===key))queuedEvent=e.detail;};
+ if(eventName)window.addEventListener(eventName,remember);
+ async function mount(){
+  if(mounted)return mounted;
+  if(pending)return pending;
+  pending=(async()=>{
+   if(!actual){
+    const next=await factory();
+    const hidden=el.hidden;
+    // Keep controls installed by the shell (e.g. backpack customizer).
+    next.el.prepend(...initialEl.querySelectorAll('.pack-customize-button'));
+    next.el.hidden=true;
+    next.el.dataset.view=key;
+    el.replaceWith(next.el);el=next.el;actual=next;
+    if(eventName){window.removeEventListener(eventName,remember);if(queuedEvent){window.dispatchEvent(new CustomEvent(eventName,{detail:queuedEvent}));queuedEvent=null;}}
+    el.hidden=hidden;
+   }
+   await actual.mount();
+   if(el.hidden)actual.hide?.();
+  })();
+  try{await pending;mounted=Promise.resolve();}finally{pending=null;}
+ }
+ return {get el(){return el;},get showAfterMount(){return actual?.showAfterMount;},lazy:true,mount,async show(){await mount();if(!el.hidden)await actual.show?.();},hide(){actual?.hide?.();}};
+}
+const inventory=lazyView('inventory',async()=> (await import('./ui/inventory.js')).createInventoryView({store,photos,auth,config:ctx.config}));
+const mud=lazyView('mud',async()=> (await import('./ui/mud.js')).createMudView({store,weather}),'tracker-weather-open-day');
+const calendar=lazyView('calendar',async()=> (await import('./ui/calendar.js')).createCalendarView({store,weather}),'tracker-calendar-open');
+const feedView=lazyView('feed',async()=> (await import('./ui/feed.js')).createFeedView({store,feed,proxySuggestion}));
+const diary=lazyView('diary',async()=> (await import('./ui/dream-diary.js')).createDreamDiaryView({store}),'tracker-private-capture');
+const games=lazyView('games',async()=> (await import('./ui/media-library.js')).createMediaLibraryView({store,backups:gameBackups,music:cloudMusic,audioPlayer}),'tracker-search-open');
+const hubView=lazyView('hub',async()=> (await import('./ui/personal-hub.js')).createPersonalHubView({store}),'tracker-search-open');
+const expensesView=lazyView('expenses',async()=> (await import('./ui/expenses.js')).createExpensesView({store}),'tracker-search-open');
 const VIEWS = {
   inventory,
   mud,
@@ -265,7 +288,7 @@ const NAV = [
 ];
 
 const main = h('main', { id: 'main', tabindex: '-1' });
-for (const [key, view] of Object.entries(VIEWS)) { view.el.hidden = true; view.el.dataset.view = key; main.append(view.el); }
+for (const [key, view] of Object.entries(VIEWS)) { view.el.hidden = true; if(!view.lazy)view.el.dataset.view = key; main.append(view.el); }
 
 // Navigation preferences are device-local so they work even before sign-in.
 const NAV_KEY = 'tracker-nav-order-v1';
@@ -528,6 +551,7 @@ function quickCommands() {
   const es = locale().startsWith('es');
   const tr = (en, sp) => es ? sp : en;
   return [
+    { type: tr('Action','Acción'),title:tr('Medications & health','Medicamentos y salud'),detail:'medication pharmacy farmacia health stock',run:()=>openMedications(store) },
     { type: tr('Action', 'Acción'), title: tr('Quick Capture (+)', 'Captura rápida (+)'), detail: 'add new task expense item book film album', run: () => openQuickCapture({ store }) },
     { type: tr('Action', 'Acción'), title: tr('Open Settings', 'Abrir Configuración'), detail: 'theme palette backup sync preferences', run: () => openSettings({ ctx: { ...ctx, photos, gameBackups, cloudMusic }, syncStatus, weather, feed, proxySuggestion }) },
     { type: tr('Action', 'Acción'), title: tr('Toggle Scanlines', 'Alternar líneas retro'), detail: 'crt display visual', run: async () => { const cur = await store.getSetting('ui') || {}; await store.setSetting('ui', { ...cur, scanlines: !cur.scanlines }); window.dispatchEvent(new Event('tracker-theme-refresh')); } },
@@ -675,7 +699,7 @@ let navigationVersion = 0;
 async function route() {
   const version = ++navigationVersion;
   const wanted = location.hash.replace(/^#\/?/, '');
-  const key = VIEWS[wanted] ? wanted : 'overview';
+  const key = Object.hasOwn(VIEWS,wanted) ? wanted : 'overview';
   for (const [k, view] of Object.entries(VIEWS)) {
     view.el.hidden = k !== key;
     // Lock sensitive views immediately when leaving, not after another tab's
@@ -705,7 +729,8 @@ async function route() {
 }
 window.addEventListener('hashchange', route);
 await route();
-startBrowserReminders(store);
+// Reminders are independent of first paint; load only after the initial route.
+void import('./ui/personal-hub.js').then(m=>m.startBrowserReminders(store)).catch(console.warn);
 
 // ---- keep the forecast fresh (cheap: it only fetches when the saved copy is old) ------------
 weather.refresh();

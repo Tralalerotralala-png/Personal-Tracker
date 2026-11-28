@@ -1,3 +1,4 @@
+import {usePackItem} from '../data/med-health.js';
 // Fast entry forms reuse the actual app records, not a separate capture inbox.
 import {h,replace,openSheet,toast} from './dom.js';
 import {uuid} from '../data/util.js';
@@ -13,8 +14,10 @@ const mediaStatus={game:['Backlog','Playing','Completed','On hold','Dropped'],bo
 const mediaKeys={book:'books',film:'films',album:'albums'};
 const repeats={task:['none','daily','weekly','biweekly','monthly'],expense:['none','weekly','monthly','yearly'],income:['none','weekly','monthly','yearly']};
 const whole=(v,max=1000000)=>{const n=Number(v);if(v===''||v==null||!Number.isInteger(n)||n<0||n>max)throw Error(tr('Enter a valid whole quantity.','Ingresa una cantidad entera válida.'));return n;};
-export async function saveQuickCapture(store,{kind,title,body='',date= today(),amount=null,currency='MXN',category='',account='',repeat='none',time='',endTime='',quantity=1,categoryId='',locationId='',rarity='common',creator='',platform='',status='',url=''}){
+export async function saveQuickCapture(store,{kind,title,body='',date= today(),amount=null,currency='MXN',category='',account='',repeat='none',time='',endTime='',quantity=1,categoryId='',locationId='',rarity='common',creator='',platform='',status='',url='',itemId='',readingKind='Observed peak / symptoms'}){
  const name=text(title),notes=text(body,5000);
+ if(kind==='med_use'){if(!itemId)throw Error(tr('Choose an item.','Elige un objeto.'));return usePackItem(store,{itemId,amount:whole(quantity),notes});}
+ if(kind==='health'){if(!name)throw Error(tr('Enter a reading.','Ingresa una lectura.'));const at=new Date();const item=itemId?await store.get('items',itemId):null;return store.setSetting('health:'+uuid(),{kind:readingKind,value:name,at:at.toISOString(),date:today(),itemId:item?.id||null,itemName:item?.name||null,notes});}
  if(!name)throw Error(tr('Enter a title.','Escribe un título.'));
  if(!validDate(date))throw Error(tr('Choose a valid date.','Elige una fecha válida.'));
  if(kind==='task'||kind==='note'||kind==='expense'||kind==='income'){
@@ -62,6 +65,7 @@ export async function saveQuickCapture(store,{kind,title,body='',date= today(),a
 const types=[
  ['task','Task','Tarea','✓'],['note','Note','Nota','▤'],['event','Calendar event','Evento','▦'],
  ['expense','Expense','Gasto','−'],['income','Income','Ingreso','+'],
+ ['med_use','Use medication / item','Usar medicamento / objeto','+'],['health','Health reading','Lectura de salud','+'],
  ['item','Pack item','Objeto','▣'],['location','Storage place','Lugar','⌂'],['category','Category','Categoría','▧'],
  ['game','Game','Juego','▰'],['book','Book','Libro','▥'],['film','Film','Película','▸'],['album','Album','Álbum','♫'],
  ['bookmark','Saved article','Artículo guardado','★'],
@@ -74,7 +78,7 @@ export function openQuickCapture({store}){
  const recentKey='tracker-capture-recent:'+(store.accountId||'local'),favoriteKey='tracker-capture-favorites:'+(store.accountId||'local');
  const loadArray=key=>{try{const value=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(value)?value.filter(x=>types.some(t=>t[0]===x)).slice(0,12):[];}catch{return [];}};
  let recents=loadArray(recentKey),favorites=loadArray(favoriteKey);
- let chosen=recents[0]||'task',busy=false,locations=[],categories=[];
+ let chosen=recents[0]||'task',busy=false,locations=[],categories=[],packItems=[];
  const remember=kind=>{recents=[kind,...recents.filter(x=>x!==kind)].slice(0,8);try{localStorage.setItem(recentKey,JSON.stringify(recents));}catch{};};
  const toggleFavorite=kind=>{favorites=favorites.includes(kind)?favorites.filter(x=>x!==kind):[...favorites,kind];try{localStorage.setItem(favoriteKey,JSON.stringify(favorites));}catch{};drawKinds();};
  const kindBar=h('div',{class:'quick-capture-types'}),search=h('input',{type:'search',placeholder:tr('Find an action…','Buscar una acción…'),'aria-label':tr('Find capture action','Buscar acción')});
@@ -84,6 +88,7 @@ export function openQuickCapture({store}){
  const category=h('input',{type:'text',maxlength:100}),account=h('input',{type:'text',maxlength:100});
  const repeat=h('select',{}),time=h('input',{type:'time'}),endTime=h('input',{type:'time'}),timed=h('input',{type:'checkbox'});
  const quantity=h('input',{type:'number',min:0,step:1,value:1}),cat=h('select',{}),location=h('select',{}),rarity=h('select',{},['common','uncommon','rare','legendary'].map((v,i)=>h('option',{value:v},language()==='es'?['Común','Poco común','Raro','Legendario'][i]:v)));
+ const healthItem=h('select',{}),readingKind=h('select',{},['Blood pressure (mmHg)','Pulse (bpm)','Measured drug blood level','Observed peak / symptoms','Temperature (°C)','Weight (kg)'].map(v=>h('option',{value:v},v)));
  const creator=h('input',{type:'text',maxlength:150}),status=h('select',{}),url=h('input',{type:'url',placeholder:'https://…'});
  const form=h('form',{class:'form quick-capture-form',onsubmit:e=>{e.preventDefault();save(false);}}),fields=h('div',{class:'quick-capture-fields'}),error=h('p',{class:'form-error',role:'alert'}),saveButton=h('button',{class:'btn primary',type:'button',onclick:()=>save(false)},tr('Save','Guardar')),again=h('button',{class:'btn',type:'button',onclick:()=>save(true)},tr('Save & add another','Guardar y agregar otro'));
  const field=(a,b,node)=>h('label',{},tr(a,b),node);
@@ -108,6 +113,7 @@ export function openQuickCapture({store}){
   const rp=repeat.value,st=status.value;
   replace(repeat,...(repeats[chosen]||['none']).map(x=>option(x,tr(...repeatLabels[x]))));if(repeats[chosen]?.includes(rp))repeat.value=rp;
   replace(status,...(mediaStatus[chosen]||[]).map(x=>option(x,language()==='es'?statusEs[x]||x:x)));if(mediaStatus[chosen]?.includes(st))status.value=st;
+  if(chosen==='med_use'||chosen==='health'){replace(fields,field('Backpack item','Objeto de la mochila',healthItem),chosen==='med_use'?field('Units used','Unidades usadas',quantity):field('Measurement type','Tipo de medición',readingKind),chosen==='health'?field('Reading','Lectura',title):null,field('Details (optional)','Detalles (opcional)',body));return;}
   replace(fields,field('Title','Título',title),['task','note','expense','income','event'].includes(chosen)?field('Date','Fecha',date):null,
    chosen==='event'?h('label',{class:'check'},timed,tr('Timed event','Evento con hora')):null,chosen==='event'&&timed.checked?h('div',{class:'quick-capture-pair'},field('Starts','Inicio',time),field('Ends (optional)','Fin (opcional)',endTime)):null,
    money?h('div',{class:'quick-capture-pair'},field('Amount','Importe',amount),field('Currency','Moneda',currency)):null,
@@ -123,9 +129,9 @@ export function openQuickCapture({store}){
   if(busy)return;
   if(privateTypes.has(chosen)){remember(chosen);const type=chosen;activeCapture?.close();window.dispatchEvent(new CustomEvent('tracker-private-capture',{detail:{type}}));location.hash='#diary';return;}
   busy=true;saveButton.disabled=again.disabled=true;error.textContent='';
-  try{if(chosen==='event'&&timed.checked&&!time.value)throw Error(tr('Choose a starting time.','Elige una hora de inicio.'));await saveQuickCapture(store,{kind:chosen,title:title.value,body:body.value,date:date.value,amount:amount.value,currency:currency.value,category:category.value,account:account.value,repeat:repeat.value,time:timed.checked?time.value:'',endTime:endTime.value,quantity:quantity.value,categoryId:cat.value,locationId:location.value,rarity:rarity.value,creator:creator.value,platform:creator.value,status:status.value,url:url.value});window.dispatchEvent(new CustomEvent('tracker-quick-capture-saved',{detail:{kind:chosen}}));remember(chosen);drawKinds();if(keep){title.value=body.value=amount.value=url.value='';title.focus();toast(tr('Saved','Guardado'));refreshLists();}else{activeCapture?.close();toast(tr('Saved','Guardado'));}}
+  try{if(chosen==='event'&&timed.checked&&!time.value)throw Error(tr('Choose a starting time.','Elige una hora de inicio.'));await saveQuickCapture(store,{kind:chosen,title:title.value,body:body.value,date:date.value,amount:amount.value,currency:currency.value,category:category.value,account:account.value,repeat:repeat.value,time:timed.checked?time.value:'',endTime:endTime.value,quantity:quantity.value,categoryId:cat.value,locationId:location.value,rarity:rarity.value,creator:creator.value,platform:creator.value,status:status.value,url:url.value,itemId:healthItem.value,readingKind:readingKind.value});window.dispatchEvent(new CustomEvent('tracker-quick-capture-saved',{detail:{kind:chosen}}));remember(chosen);drawKinds();if(keep){title.value=body.value=amount.value=url.value='';title.focus();toast(tr('Saved','Guardado'));refreshLists();}else{activeCapture?.close();toast(tr('Saved','Guardado'));}}
   catch(e){error.textContent=e.message;}finally{busy=false;saveButton.disabled=again.disabled=false;}
  }
- function refreshLists(){Promise.all([store.list('categories'),store.list('locations')]).then(([c,l])=>{categories=c;locations=l;fillPlaces();}).catch(()=>{});}
+ function refreshLists(){Promise.all([store.list('categories'),store.list('locations'),store.list('items')]).then(([c,l,items])=>{categories=c;locations=l;packItems=items;const selected=healthItem.value;replace(healthItem,option('',tr('Choose item / none','Elige objeto / ninguno')),...packItems.map(i=>option(i.id,i.name+' ('+i.quantity+')')));healthItem.value=selected;fillPlaces();}).catch(()=>{});}
  fillPlaces();refreshLists();draw();title.focus();
 }

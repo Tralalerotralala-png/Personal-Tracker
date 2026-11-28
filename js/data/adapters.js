@@ -74,7 +74,7 @@ export function createMemoryAdapter() {
       // Memory adapter's synchronous loop cannot be interrupted by a browser task.
       for(const {table,row,entry} of changes) {
         s(table).set(keyOf(table,row),clone(row));
-        s('outbox').set(entry.key,clone(entry));
+        if(entry)s('outbox').set(entry.key,clone(entry));
       }
     },
     async settleIfUnchanged(table,id,stamp,key) {
@@ -147,9 +147,9 @@ export async function openIdbAdapter(dbName) {
         else meta.put({key:change.key,value:change.value});
       }
     }),
-    putBatchWithOutbox:changes=>changes.length?atomic([...changes.map(c=>c.table),'outbox'],tx=>{
+    putBatchWithOutbox:changes=>changes.length?atomic([...changes.map(c=>c.table),...(changes.some(c=>c.entry)?['outbox']:[])],tx=>{
       for(const {table,row,entry} of changes){
-        tx.objectStore(table).put(row);tx.objectStore('outbox').put(entry);
+        tx.objectStore(table).put(row);if(entry)tx.objectStore('outbox').put(entry);
       }
     }):Promise.resolve(),
     settleIfUnchanged:(table,id,stamp,key)=>atomic([table,'outbox'],(tx,done)=>{

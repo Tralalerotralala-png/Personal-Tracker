@@ -5371,6 +5371,7 @@ function mergeSkyAndZodiacEvents(now,calculated,{timezone=null,skyLimit=4,zodiac
    if(index>=0)sky[index]=event;
   }
  }
+ sky.sort((a,b)=>a.date.localeCompare(b.date)||(a.at||'').localeCompare(b.at||''));
  const zodiac=[];
  for(const kind of ['zodiac-sun','zodiac-moon']){const e=future.find(e=>e.kind===kind);if(e)zodiac.push(e);}
  for(const e of future.filter(e=>e.kind==='zodiac-retrograde'||e.kind==='zodiac-direct'))if(zodiac.length<zodiacLimit)zodiac.push(e);
@@ -5967,6 +5968,15 @@ function clockAppearance(ui={}){
  const raw=ui?.analog_clock||{},color=v=>/^#[0-9a-f]{6}$/i.test(v||'')?v:null;
  return {style:['square','round','retro','minimal','roman'].includes(raw.style)?raw.style:'square',size:['small','medium','large'].includes(raw.size)?raw.size:'medium',visible:raw.visible!==false,seconds:raw.seconds===true,numbers:raw.numbers!==false,face:color(raw.face),hands:color(raw.hands),accent:color(raw.accent)};
 }
+function clockTimeParts(now,timeZone){
+ const fallback={hour:now.getHours(),minute:now.getMinutes(),second:now.getSeconds()};
+ if(!timeZone)return fallback;
+ try{
+  const parts=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',timeZone}).formatToParts(now);
+  const time=Object.fromEntries(parts.filter(p=>['hour','minute','second'].includes(p.type)).map(p=>[p.type,Number(p.value)]));
+  return [time.hour,time.minute,time.second].every(Number.isFinite)?time:fallback;
+ }catch{return fallback;}
+}
 function hourInTimezone(now, timeZone) {
  if (!timeZone) return now.getHours();
  try {
@@ -5990,14 +6000,15 @@ function synthesizeBezelSlots(dayRow, current, startHr) {
   return { hour: hr, time: `${String(hr).padStart(2, '0')}:00`, color: cond.color, label: cond.label, temp: Number.isFinite(temp) ? temp : null };
  });
 }
-function analogClockSvg(now=new Date(),ui={},slots=null){
+function analogClockSvg(now=new Date(),ui={},slots=null,timeZone=null){
+ const time=clockTimeParts(now,timeZone);
  const a=clockAppearance(ui),face=a.face||'var(--panel-2)',ink=a.hands||'var(--ink)',accent=a.accent||'var(--accent)';
  const round=['round','roman','minimal'].includes(a.style);
  const frame=round?'<circle cx="50" cy="50" r="47" fill="'+face+'" stroke="var(--edge-hi)" stroke-width="3.2"/>' : '<rect x="3" y="3" width="94" height="94" rx="'+(a.style==='retro'?12:3)+'" fill="'+face+'" stroke="var(--edge-hi)" stroke-width="3.2"/>';
  const hasRing=Array.isArray(slots)&&slots.length>0;
  let wxRing='';
  if(hasRing){
-  const curHr=slots[0].hour ?? now.getHours();
+  const curHr=slots[0].hour ?? time.hour;
   const pt=(r,d)=>[50+Math.sin(d*Math.PI/180)*r,50-Math.cos(d*Math.PI/180)*r];
   const rOut=44.2,rIn=34.4;
   wxRing+='<circle cx="50" cy="50" r="'+((rOut+rIn)/2).toFixed(1)+'" fill="none" stroke="rgba(10,14,22,0.72)" stroke-width="'+(rOut-rIn+0.8).toFixed(1)+'"/>';
@@ -6019,8 +6030,8 @@ function analogClockSvg(now=new Date(),ui={},slots=null){
   if(a.style!=='minimal'||major)ticks+='<line x1="'+(50+x*tIn)+'" y1="'+(50+y*tIn)+'" x2="'+(50+x*tOut)+'" y2="'+(50+y*tOut)+'" stroke="'+ink+'" opacity="'+(major?.92:.58)+'" stroke-width="'+(major?2.5:1.3)+'"/>';
   if(a.numbers&&(a.style==='roman'||a.style==='retro'||major&&a.style!=='minimal'))ticks+='<text x="'+(50+x*nR)+'" y="'+(50+y*nR+2.8)+'" fill="'+ink+'" text-anchor="middle" font-size="'+(a.style==='roman'?6.2:7.8)+'">'+(a.style==='roman'?roman[i]:i||12)+'</text>';
  }
- const hr=(now.getHours()%12+now.getMinutes()/60)*30,min=(now.getMinutes()+now.getSeconds()/60)*6;
- return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Analog clock">'+frame+wxRing+ticks+line(hr,hasRing?18.5:22,hasRing?4.8:5.5,ink)+line(min,hasRing?26.5:31,hasRing?3.2:3.6,accent)+(a.seconds?line(now.getSeconds()*6,hasRing?31:37,1.4,'#e67d83'):'')+'<circle cx="50" cy="50" r="3.8" fill="'+accent+'" stroke="var(--bg)" stroke-width="1.2"/></svg>';
+ const hr=(time.hour%12+time.minute/60)*30,min=(time.minute+time.second/60)*6;
+ return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Analog clock">'+frame+wxRing+ticks+line(hr,hasRing?18.5:22,hasRing?4.8:5.5,ink)+line(min,hasRing?26.5:31,hasRing?3.2:3.6,accent)+(a.seconds?line(time.second*6,hasRing?31:37,1.4,'#e67d83'):'')+'<circle cx="50" cy="50" r="3.8" fill="'+accent+'" stroke="var(--bg)" stroke-width="1.2"/></svg>';
 }
 function mountMud(el, { weather, store, interactive }) {
   const openForecastDay = (r) => {
@@ -6046,7 +6057,7 @@ function mountMud(el, { weather, store, interactive }) {
       : synthesizeBezelSlots(todayRow, s.current, placeHr);
     const curSlot = lastClockSlots[0];
     const clockTip = curSlot ? `${curSlot.time} · ${curSlot.label}${curSlot.temp !== null ? ` ${Math.round(curSlot.temp)}°C` : ''}` : clock(undefined);
-    const analog=appearance.visible?h(interactive?'button':'span',{class:'w-analog-clock clock-size-'+appearance.size+(lastClockSlots.length?' has-wx-bezel':''),type:interactive?'button':null,title:interactive?`${clockTip} · ${language()==='es'?'Clic para configurar reloj':'Click to customize clock'}`:clockTip,'aria-label':interactive?(language()==='es'?'Configurar reloj':'Customize clock'):null,html:analogClockSvg(now,ui,lastClockSlots),onclick:interactive?()=>window.dispatchEvent(new Event('tracker-clock-settings')):null}):null;
+    const analog=appearance.visible?h(interactive?'button':'span',{class:'w-analog-clock clock-size-'+appearance.size+(lastClockSlots.length?' has-wx-bezel':''),type:interactive?'button':null,title:interactive?`${clockTip} · ${language()==='es'?'Clic para configurar reloj':'Click to customize clock'}`:clockTip,'aria-label':interactive?(language()==='es'?'Configurar reloj':'Customize clock'):null,html:analogClockSvg(now,ui,lastClockSlots,weather.getState().place?.timezone),onclick:interactive?()=>window.dispatchEvent(new Event('tracker-clock-settings')):null}):null;
     const localClock = h('div', { class: 'w-weather-clock clock-column-'+appearance.size+(appearance.visible?'':' no-analog')+(!extra?' one-clock':'') },
       analog,
       h('div', { class: 'w-time-unit' }, h('span', {}, t('LOCAL TIME')), h('strong', {}, clock(undefined)),
@@ -6084,7 +6095,7 @@ function mountMud(el, { weather, store, interactive }) {
             h('strong', {}, temperature),
             h('small', {}, precipitation),
             h('small', { class: 'w-forecast-ground' }, `${localizedMudLabel(r.label)} ${r.index}/100`), (() => { const meter = mudBar(r); for (const fill of meter.querySelectorAll('.blk-fill')) fill.style.setProperty('--segment-fill', (parseFloat(fill.style.width) || 0) / 100); return meter; })(),
-            slots.length ? createClockRibbon(slots, { currentHour: r.phase === 'today' ? now.getHours() : null, compact: true }) : null);
+            slots.length ? createClockRibbon(slots, { currentHour: r.phase === 'today' ? placeHr : null, compact: true }) : null);
         })));
     })();
     replace(el, h('div', { class: 'w-mud w-mud-dashboard' },
@@ -6106,7 +6117,7 @@ function mountMud(el, { weather, store, interactive }) {
   const timer = setInterval(() => {
     if (document.hidden) return;
     const now=new Date();
-    if(clockAppearance(ui).seconds){const node=el.querySelector('.w-analog-clock');if(node)node.innerHTML=analogClockSvg(now,ui,lastClockSlots);}
+    if(clockAppearance(ui).seconds){const node=el.querySelector('.w-analog-clock');if(node)node.innerHTML=analogClockSvg(now,ui,lastClockSlots,weather.getState().place?.timezone);}
     const minute=Math.floor(now.getTime()/60000);
     if(minute!==lastMinute){lastMinute=minute;inst.refresh();}
   }, 1000);
@@ -6136,6 +6147,8 @@ function mountCalendar(el, { store, weather }) {
   });
   const render=async()=>{
     const events=await store.list('events');
+    const medRows=store.readOnly?[]:await store.list('settings',{where:r=>r.key.startsWith('med_log:')||r.key.startsWith('med-dose:')});
+    const taken=o=>{if(!o.event.external_uid?.startsWith('medication:'))return false;const iso=o.start.toISOString();return medRows.some(r=>String(r.value?.status||'').toLowerCase()==='taken'&&(r.key==='med_log:sched:'+o.event.id+':'+iso||r.key==='med-dose:'+o.event.id+':'+iso||r.value?.eventId===o.event.id&&r.value?.date===o.key));};
     const from=todayKeyLocal();
     const state=weather.getState(),available=forecastAgendaDays(state.rows,from);
     const uvScore=state.current?.uv_index;
@@ -6188,7 +6201,7 @@ function mountCalendar(el, { store, weather }) {
             onclick:()=>openCalendarSelection({dateKey:key,eventId:o.event.id})},
             h('span',{class:'dot',style:`background:${o.event.color||'#43b9ad'}`}),
             h('span',{class:'w-time'},o.allDay?t('All day'):`${String(o.start.getHours()).padStart(2,'0')}:${String(o.start.getMinutes()).padStart(2,'0')}`),
-            h('span',{class:'w-event-name'},o.event.title))),
+            h('span',{class:'w-event-name'},(taken(o)?'✓ ':'')+o.event.title))),
           occurrences.length>2?h('button',{type:'button',class:'w-cal-extra',
             onclick:()=>openCalendarSelection({dateKey:key})},
             language()==='es'?`+${occurrences.length-2} eventos`:`+${occurrences.length-2} more events`):null);
@@ -6198,7 +6211,7 @@ function mountCalendar(el, { store, weather }) {
         language()==='es'?'Ver más en Calendario':'View more in Calendar')));
     fit.refresh();
   };
-  const inst=live(render,run=>[storeTables(store,['events'],run),weather.subscribe(run)]);
+  const inst=live(render,run=>[storeTables(store,['events','settings'],run),weather.subscribe(run)]);
   weather.loadHourly?.().catch(()=>{});
   return {destroy(){fit.destroy();inst.destroy();},refresh:inst.refresh};
 }
@@ -6393,7 +6406,7 @@ function createWidgetCard(id, ctx, { link = false } = {}) {
   const inst = mountWidget(id, body, { ...ctx, interactive: link });
   return { el, destroy: () => {expanded?.close();inst.destroy();} };
 }
-Object.assign(__exports, { clockAppearance, synthesizeBezelSlots, analogClockSvg, mountWidget, createWidgetCard });
+Object.assign(__exports, { clockAppearance, clockTimeParts, synthesizeBezelSlots, analogClockSvg, mountWidget, createWidgetCard });
 });
 __define("js/widgets/store.js", function (__require, __exports) {
 "use strict";

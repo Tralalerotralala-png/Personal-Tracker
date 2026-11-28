@@ -227,31 +227,49 @@ export function createStore({
   }
   // A validated restore plan commits all affected tables and upload markers in
   // one IndexedDB transaction. It cannot leave a half-written local restore.
-  async function applyRestorePlan(operations){
+  // Atomic compare-and-swap for local multi-table transactions.
+  async function commitBatch(operations,{source='local'}={}){
     assertWritable();
-    if(!adapter.putBatchWithOutbox)throw new Error('Atomic restores are unavailable with this storage adapter.');
-    const changes=[],tables=new Set(),seen=new Set();
-    for(const op of operations){
-      const def=tableDef(op.table),id=op.id??op.row?.[def.pk],key=op.table+':'+id;
-      if(id===undefined||seen.has(key))throw new Error('Invalid or duplicate restore operation: '+key);
-      seen.add(key);
-      const existing=await adapter.get(op.table,id),now=nextTimestamp(clock,existing?.updated_at);
-      let row;
-      if(op.kind==='remove'){
-        if(!existing||existing.deleted_at)continue;
-        row={...existing,updated_at:now,deleted_at:now};
-      }else if(op.kind==='import'){
-        row=normalizeRow(op.table,{...op.row,[def.pk]:id,updated_at:now,
-          created_at:op.row.created_at??existing?.created_at??now,deleted_at:op.row.deleted_at??null});
-        delete row.synced_at;
-      }else throw new Error('Invalid restore operation');
-      changes.push({table:op.table,row,entry:{key,table:op.table,id,queuedAt:clock()}});
-      tables.add(op.table);
+    if(!adapter.putBatchWithOutbox)throw Error('Atomic writes unavailable.');
+    const keyed=operations.map(op=>{
+      const def=tableDef(op.table),id=op.id??op.row?.[def.pk];
+      if(id==null)throw Error('Batch record id required.');
+      return {...op,pk:def.pk,id,key:op.table+':'+id};
+    }).sort((a,b)=>a.key.localeCompare(b.key));
+    if(new Set(keyed.map(o=>o.key)).size!==keyed.length)throw Error('Duplicate batch record.');
+    async function locked(i){
+      if(i<keyed.length){const op=keyed[i];return serialize(op.table,op.id,()=>locked(i+1));}
+      const changes=[];
+      for(const op of keyed){
+        const existing=await adapter.get(op.table,op.id);
+        if(Object.hasOwn(op,'expected')&&(existing?.updated_at??null)!==op.expected)throw Error('Record changed; refresh and retry.');
+        const now=nextTimestamp(clock,existing?.updated_at);
+        let row;
+        if(op.kind==='remove'){
+          if(!existing||existing.deleted_at)continue;
+          row={...existing,updated_at:now,deleted_at:now};
+        }else if(op.kind==='import'){
+          row=normalizeRow(op.table,{...op.row,[op.pk]:op.id,updated_at:now,created_at:op.row.created_at??existing?.created_at??now,deleted_at:op.row.deleted_at??null});
+          delete row.synced_at;
+        }else if(op.kind==='upsert'){
+          row=normalizeRow(op.table,{...existing,...op.row,[op.pk]:op.id,created_at:existing?.created_at??now,updated_at:now,deleted_at:null});
+          delete row.synced_at;
+        }else throw Error('Invalid batch operation.');
+        changes.push({table:op.table,row,entry:sync?{key:op.key,table:op.table,id:op.id,queuedAt:clock()}:null});
+      }
+      if(changes.length){
+        await adapter.putBatchWithOutbox(changes);
+        if(sync)sync.noteLocalWrite();
+        emit({type:'change',tables:[...new Set(changes.map(c=>c.table))],ids:keyed.map(o=>o.id),source});
+      }
+      return changes.map(c=>c.row);
     }
-    await adapter.putBatchWithOutbox(changes);
-    if(sync&&changes.length)sync.noteLocalWrite();
-    if(tables.size)emit({type:'change',tables:[...tables],source:'restore'});
-    return changes.length;
+    return locked(0);
+  }
+
+  async function applyRestorePlan(operations){
+    if(operations.some(op=>!['import','remove'].includes(op.kind)))throw Error('Invalid restore operation');
+    return (await commitBatch(operations,{source:'restore'})).length;
   }
 
   // A deliberate device-privacy wipe is different from a resync reset. It
@@ -288,6 +306,6 @@ export function createStore({
     subscribe,
     list, get, upsert, upsertWithMeta, moveItemLocation, remove, removeLocation, removeCategory,
     getSetting, setSetting, updateSetting,
-    importRow, applyRestorePlan, resetCache, eraseDeviceCache,
+    importRow, commitBatch, applyRestorePlan, resetCache, eraseDeviceCache,
   };
 }
