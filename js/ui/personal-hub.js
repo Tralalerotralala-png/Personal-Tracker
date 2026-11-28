@@ -1,3 +1,4 @@
+import { loadHealthSnapshot, occurrenceLog } from '../data/med-health.js';
 // Personal hub. Each entry is a separate settings row: this avoids an SQL
 // migration and prevents a simultaneous edit of one note overwriting others.
 import { h, replace, openSheet, confirmDialog, toast } from './dom.js';
@@ -12,12 +13,13 @@ const fmtDate = date => date ? new Date(`${date}T12:00:00`).toLocaleDateString(l
 
 const REMINDER_KEY='notification_preferences';
 const notificationDay=(d)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
-export function dueBrowserReminders({tasks=[],events=[],now=new Date(),leadMinutes=10}={}){
+export function dueBrowserReminders({tasks=[],events=[],medLogs=[],now=new Date(),leadMinutes=10}={}){
   const result=[],ms=now.getTime(),lead=Math.max(0,Math.min(120,Number(leadMinutes)||0))*60000;
   const day=notificationDay(now);
   const expanded=groupByDay(events,addDaysKey(day,-1),addDaysKey(day,1));
   const occurrences=[...expanded.values()].flat();
   for(const occurrence of occurrences){
+    if(occurrence.event.external_uid?.startsWith('medication:')&&occurrenceLog(medLogs,occurrence.event.id,occurrence.start))continue;
     const event={...occurrence.event,starts_at:occurrence.start.toISOString()};
     const start=Date.parse(event.starts_at||'');
     if(!event.all_day&&!event.deleted_at&&Number.isFinite(start)&&ms>=start-lead&&ms<start+300000)result.push({key:'event:'+event.id+':'+event.starts_at,kind:'event'});
@@ -35,8 +37,8 @@ export function startBrowserReminders(store){
     try{
       const prefs=await store.getSetting(REMINDER_KEY,{enabled:false,leadMinutes:10});
       if(!prefs?.enabled)return;
-      const [hub,events]=await Promise.all([loadHub(store),store.list('events')]);
-      for(const item of dueBrowserReminders({tasks:hub.task,events,leadMinutes:prefs.leadMinutes})){
+      const [hub,events,health]=await Promise.all([loadHub(store),store.list('events'),loadHealthSnapshot(store)]);
+      for(const item of dueBrowserReminders({tasks:hub.task,events,medLogs:health.logs,leadMinutes:prefs.leadMinutes})){
         const k='tracker-notified:'+item.key;
         try{if(localStorage.getItem(k))continue}catch{if(seen.has(k))continue}
         const body=item.kind==='event'?'An event is coming up. Open Personal Tracker to view it.':'A task is due today. Open Personal Tracker to view it.';

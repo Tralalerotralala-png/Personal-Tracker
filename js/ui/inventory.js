@@ -265,7 +265,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
       try { localStorage.setItem('tracker-pack-show-max', String(state.showMax)); } catch {}
       renderFilters(); renderResults();
     });
-    replace(filtersEl, catRow, rarityRow, h('div', { class: 'filter-foot' }, maxToggle, placeChip));
+    replace(filtersEl, catRow, rarityRow, h('div', { class: 'filter-foot' }, maxToggle, placeChip),isPharmacyCategory(catById().get(state.category))?h('div',{class:'inline-actions'},h('button',{class:'btn small',type:'button',onclick:()=>openMedications(store)},tr('Medications & health','Medicamentos y salud'))):null);
   }
 
   function sorted(items) {
@@ -334,6 +334,18 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
 
     const name = h('input', { type: 'text', id: 'it-name', value: existing?.name ?? preset.name ?? '', maxlength: 200, autocomplete: 'off' });
     const initialMeta = trackMeta(existing ? metaOf(existing) : {});
+    const trackUse=h('input',{type:'checkbox',checked:initialMeta.track_consumption});
+    const doseLabel=h('input',{type:'text',value:initialMeta.dose_label,maxlength:120});
+    const useUnits=h('input',{type:'number',min:1,step:1,value:initialMeta.units_per_use});
+    const unitLabel=h('input',{type:'text',value:initialMeta.unit_label,maxlength:40});
+    const autoDeduct=h('input',{type:'checkbox',checked:initialMeta.auto_deduct_stock});
+    const usageFields=h('details',{class:'item-section'},h('summary',{},tr('Medications & usage','Medicamentos y uso')),
+      h('label',{},trackUse,tr('Track usage & doses','Registrar usos y dosis')),
+      h('label',{},tr('Dose label','Etiqueta de dosis'),doseLabel),
+      h('label',{},tr('Units per use','Unidades por uso'),useUnits),
+      h('label',{},tr('Unit name','Nombre de unidad'),unitLabel),
+      h('label',{},autoDeduct,tr('Deduct stock when taken','Descontar existencias al tomar')),
+      existing?h('button',{class:'btn small',type:'button',onclick:()=>{sheet.close();openMedications(store,{initialItemId:existing.id});}},tr('Schedules and usage history','Horarios e historial de uso')):null);
     draft.iconPreset = inventoryPreset(initialMeta.icon_preset);
     draft.iconColor = initialMeta.icon_color || defaultMedicineColor(name.value);
     draft.iconBodyColor = initialMeta.icon_body_color;
@@ -648,7 +660,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
       saveButton.disabled=true;
       let detailsSaved=false;
       try {
-        const tracking={ ...metaOf(existing||{id}),dose_label:initialMeta.dose_label,units_per_use:initialMeta.units_per_use,unit_label:initialMeta.unit_label,track_consumption:initialMeta.track_consumption,auto_deduct_stock:initialMeta.auto_deduct_stock,overrides, durability: Number(durability.value), max_quantity: max, extra_boxes: extraBoxes, quantity_percent: quantityPercent.checked, show_max_quantity: showMaximum.checked, icon_preset: draft.iconPreset, icon_color: medicineColor(draft.iconColor), icon_body_color: draft.iconBodyColor, icon_paper_color: draft.iconPaperColor, icon_dose_color: draft.iconDoseColor, condition: condition.value, expiration_date: expiration.value, low_stock_threshold: stockMin, purchase_price: price.value === '' ? null : Number(price.value), currency: currency.value, purchase_date: purchaseDate.value, warranty_date: warrantyDate.value, maintenance_date: maintenanceDate.value, maintenance_notes: maintenanceNotes.value.trim() };
+        const tracking={ ...metaOf(existing||{id}),dose_label:doseLabel.value.trim(),units_per_use:Math.max(1,Math.floor(Number(useUnits.value)||1)),unit_label:unitLabel.value.trim(),track_consumption:trackUse.checked,auto_deduct_stock:autoDeduct.checked,overrides, durability: Number(durability.value), max_quantity: max, extra_boxes: extraBoxes, quantity_percent: quantityPercent.checked, show_max_quantity: showMaximum.checked, icon_preset: draft.iconPreset, icon_color: medicineColor(draft.iconColor), icon_body_color: draft.iconBodyColor, icon_paper_color: draft.iconPaperColor, icon_dose_color: draft.iconDoseColor, condition: condition.value, expiration_date: expiration.value, low_stock_threshold: stockMin, purchase_price: price.value === '' ? null : Number(price.value), currency: currency.value, purchase_date: purchaseDate.value, warranty_date: warrantyDate.value, maintenance_date: maintenanceDate.value, maintenance_notes: maintenanceNotes.value.trim() };
         // Item and tracking settings must be committed together; no half-saved
         // inventory record if a settings validation or storage write fails.
         await store.applyRestorePlan([
@@ -672,7 +684,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
 
     async function remove() {
       const ok = await confirmDialog({
-        title: `Delete ${existing.name}?`, message: 'It disappears from every device. Export a backup first if you might want it back.',
+        title: `Delete ${existing.name}?`, message: tr('The item disappears from every device. Past logs and linked calendar schedules remain; no stock is deducted for a deleted item.','El objeto desaparece de todos los dispositivos. Se conservan los registros y horarios; no se descuentan existencias de un objeto eliminado.'),
         confirmLabel: 'Delete item', danger: true,
       });
       if (!ok) return;
@@ -703,7 +715,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
       body: h('form', { class:'form item-editor-form', onsubmit:(e)=>{e.preventDefault();save();} },
         field('Name',name),
         h('div',{class:'item-field-grid'},field('Category',category),locationField),
-        h('section',{class:'item-section item-tracking'},h('h3',{},t('Inventory tracking')),trackingInputs,trackingOptions),
+        h('section',{class:'item-section item-tracking'},h('h3',{},t('Inventory tracking')),trackingInputs,trackingOptions),usageFields,
         h('section',{class:'item-section'},h('h3',{},t('Rarity')),h('div',{class:'rarity-row'},rarityBtns),meaning),
         h('section',{class:'item-section'},h('h3',{},t('Photo / pixel icon')),photoBox,fileInput,presetPanel,catalogPanel,iconTools),
         purchase,extra,error,
@@ -765,7 +777,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
   }
   store.subscribe((e) => {
     if (e.type !== 'change' || queued) return;
-    if (e.tables && !e.tables.some((t) => ['items', 'locations', 'categories', 'settings'].includes(t))) return;
+    if (e.tables && !e.tables.some((t) => ['items', 'locations', 'categories', 'settings','events'].includes(t))) return;
     queued = true;
     requestAnimationFrame(async () => { queued = false; await refresh(); });
   });

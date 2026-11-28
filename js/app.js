@@ -1,3 +1,4 @@
+import { openMedications } from './ui/medications.js';
 // App shell: header, navigation, sign-in gate, sync indicator, service worker.
 import { initData, readRuntimeConfig, saveRuntimeConfig } from './data/app-data.js';
 import { startTranslations, t, locale } from './ui/language.js';
@@ -528,6 +529,7 @@ function quickCommands() {
   const es = locale().startsWith('es');
   const tr = (en, sp) => es ? sp : en;
   return [
+    { type: tr('Action','Acción'),title:tr('Medications & health','Medicamentos y salud'),detail:'medication pharmacy farmacia health stock',run:()=>openMedications(store) },
     { type: tr('Action', 'Acción'), title: tr('Quick Capture (+)', 'Captura rápida (+)'), detail: 'add new task expense item book film album', run: () => openQuickCapture({ store }) },
     { type: tr('Action', 'Acción'), title: tr('Open Settings', 'Abrir Configuración'), detail: 'theme palette backup sync preferences', run: () => openSettings({ ctx: { ...ctx, photos, gameBackups, cloudMusic }, syncStatus, weather, feed, proxySuggestion }) },
     { type: tr('Action', 'Acción'), title: tr('Toggle Scanlines', 'Alternar líneas retro'), detail: 'crt display visual', run: async () => { const cur = await store.getSetting('ui') || {}; await store.setSetting('ui', { ...cur, scanlines: !cur.scanlines }); window.dispatchEvent(new Event('tracker-theme-refresh')); } },

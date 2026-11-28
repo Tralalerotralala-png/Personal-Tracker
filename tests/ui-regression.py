@@ -661,7 +661,7 @@ for width,height in [(390,844),(1280,900)]:
         assert "mediaOpticalDiscReveal" in page.locator(".media-case-films .media-case-disc").evaluate("(el)=>getComputedStyle(el).animationName")
         assert "mediaDvdCoverReveal" in page.locator(".media-case-films .media-case-front").evaluate("(el)=>getComputedStyle(el).animationName")
         assert page.locator(".media-case-films .media-case-front .media-case-badge").count()==0
-        page.locator(".media-detail-info button",has_text="Edit").click()
+        page.locator(".media-detail-info").get_by_role("button",name="Edit",exact=True).click()
         page.locator(".media-editor input[type=number]").fill("9.7")
         page.locator(".media-editor select").first.select_option("Watched")
         page.locator(".media-editor + .btn.primary").click()
