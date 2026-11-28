@@ -1772,3 +1772,434 @@ function setVariant(root, variant) {
 }
 return { animate, bindTrigger, setVariant };
 })();
+
+// Upstream: icons/_interface.js
+const k_icons_interface_js = (() => {
+// Shared shapes for the interface and layout icons: the disc, tile and window bodies,
+// their layered markup, and the white symbol stroke drawn on them.
+const { KR, OL, WHITES, f, circ, rr, rp } = k_packages_core_src_kit_js;
+
+/** Round body on the circle keyline. */
+const DISC = circ(15.5, 12.5, 11.5);
+/** Square body on the square keyline. */
+const TILE = rr(5.2, 2.2, 20.6, 20.6, KR);
+/** Landscape window body. */
+const WIN = rr(4, 3.3, 23, 18.4, KR);
+
+/** A back piece: mid-tone fill with shadow and top glow, plus its outline. */
+const back = (u, d, fill = u.loS) =>
+  `<g filter="${u.sh}"><g filter="${u.hi}"><path d="${d}" fill="${fill}"/></g></g><path d="${d}" ${OL}/>`;
+/** A front piece: light fill with top glow, plus its outline. */
+const front = (u, d, fill = u.upS) =>
+  `<g filter="${u.hi}"><path d="${d}" fill="${fill}"/></g><path d="${d}" ${OL}/>`;
+
+/** A white symbol stroke (2.2) on a mid-tone body. */
+const MARK = `fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" ${WHITES}`;
+
+/** Plus centred on (cx, cy) with arms of half-length a. */
+const plusPath = (a, cx = 15.5, cy = 12.5) => `M${f(cx - a)} ${f(cy)}H${f(cx + a)}M${f(cx)} ${f(cy - a)}V${f(cy + a)}`;
+
+/** A rounded bar between two points, w wide, as a closed shape (for outlined parts). */
+function bar(x1, y1, x2, y2, w, r = w / 2) {
+  const d = Math.hypot(x2 - x1, y2 - y1) || 1e-6, nx = -(y2 - y1) / d * w / 2, ny = (x2 - x1) / d * w / 2;
+  return rp([[x1 + nx, y1 + ny], [x2 + nx, y2 + ny], [x2 - nx, y2 - ny], [x1 - nx, y1 - ny]], r);
+}
+
+/** Progress of one item in a staggered run: item i of n starts later, all end by o=1. */
+const stagger = (o, i, n, span = 0.6) => {
+  const s = n > 1 ? (1 - span) * i / (n - 1) : 0;
+  return Math.max(0, Math.min(1, (o - s) / span));
+};
+
+/** A tick mark scaled by s about (15.5, 12.9) and moved down by dy. */
+const tick = (s = 1, dy = 0) => 'M' + [[10.4, 12.9], [14, 16.4], [20.6, 9.4]]
+  .map(([x, y]) => `${f(15.5 + (x - 15.5) * s)} ${f(12.9 + (y - 12.9) * s + dy)}`).join('L');
+return { DISC, TILE, WIN, back, front, MARK, plusPath, bar, stagger, tick };
+})();
+
+// Upstream: icons/layout-dashboard.js
+const k_icons_layout_dashboard_js = (() => {
+const { defineIcon, CR, rr, at } = k_packages_core_src_kit_js;
+const { TILE, back } = k_icons_interface_js;
+
+const defaultIcon = defineIcon({
+  name: 'layout-dashboard',
+  zh: '数据看板',
+  category: 'layout',
+  tags: ['dashboard', 'widgets', 'panels', 'overview', 'layout', '看板'],
+  variants: ['plus', 'cog'],
+  // Four cards of a dashboard; on hover the tall and short cards trade places.
+  svg: (u) => `${back(u, TILE)}${[0, 1, 2, 3].map((i) => `<path data-n="k${i}" fill="#fff"/>`).join('')}`,
+  target: (h) => ({ l: h ? 5.2 : 8.6, r: h ? 8.6 : 5.2 }),
+  draw(p, E) {
+    const col = (x, top, a, b) => {
+      at(E['k' + a], { d: rr(x, 4.6, 6.9, top, CR) });
+      at(E['k' + b], { d: rr(x, 4.6 + top + 2, 6.9, 13.8 - top, CR) });
+    };
+    col(7.6, p.l, 0, 1); col(16.5, p.r, 2, 3);
+  }
+});
+return { default: defaultIcon };
+})();
+
+// Upstream: icons/backpack.js
+const k_icons_backpack_js = (() => {
+const { defineIcon, f, OL, DEEP, DEEPS, R, rp, rr, rattle, at, clamp01 } = k_packages_core_src_kit_js;
+
+const BODY_PTS = R(6.4, 4.4, 18.2, 19.2), BODY_R = [6, 6, 2.4, 2.4];
+const POCKET_PTS = R(9, 12.6, 13, 8.6), POCKET_R = [2, 2, 1.6, 1.6];
+const BODY = rp(BODY_PTS, BODY_R), POCKET = rp(POCKET_PTS, POCKET_R);
+const HANDLE = 'M12.6 6V4.2A2.9 2.9 0 0 1 18.4 4.2V6';
+// A point turned by a degrees about the top of the carry loop.
+const turn = (a) => {
+  const c = Math.cos(a * Math.PI / 180), s = Math.sin(a * Math.PI / 180);
+  return ([x, y]) => [15.5 + (x - 15.5) * c - (y - 1.3) * s, 1.3 + (x - 15.5) * s + (y - 1.3) * c].map(f);
+};
+const seg = (t, x0, x1, y) => `M${t([x0, y]).join(' ')}L${t([x1, y]).join(' ')}`;
+
+const defaultIcon = defineIcon({
+  name: 'backpack',
+  zh: '书包',
+  category: 'education',
+  tags: ['bag', 'school', 'rucksack', 'travel', 'student', '背包'],
+  // A backpack with a front pocket; on hover the zip pull is tugged across, its tab trailing,
+  // and the bag sways on its carry loop.
+  svg: (u) => `<path data-n="loop" d="${HANDLE}" fill="none" stroke-width="2.2" stroke-linecap="round" ${DEEPS}/>
+    <g filter="${u.sh}"><g filter="${u.hi}"><path data-n="body" d="${BODY}" fill="${u.loS}"/></g></g><path data-n="bodyO" d="${BODY}" ${OL}/>
+    <path data-n="top" d="M12.2 8.8H18.8" class="ln" stroke="#fff" data-w="stroke"/>
+    <g filter="${u.hi}"><path data-n="pk" d="${POCKET}" fill="${u.upS}"/></g><path data-n="pkO" d="${POCKET}" ${OL}/>
+    <path data-n="zip" d="M11.4 15.4H19.6" class="ln" ${DEEPS}/>
+    <path data-n="tab" d="${rr(-1.2, -0.6, 2.4, 4.2, 1.2)}" ${DEEP}/>`,
+  target: (h) => ({ x: h ? 18.8 : 12.2 }),
+  draw(p, E) {
+    const k = clamp01((p.x - 12.2) / 6.6), rock = rattle(k, 5, 2), lag = rattle(k, -28, 2);
+    if (rock) {
+      const t = turn(rock), [a, b] = t([12.6, 6]), [c, d] = t([12.6, 4.2]), [g, h] = t([18.4, 4.2]), [i, j] = t([18.4, 6]);
+      at(E.loop, { d: `M${a} ${b}L${c} ${d}A2.9 2.9 0 0 1 ${g} ${h}L${i} ${j}` });
+      const body = rp(BODY_PTS.map(t), BODY_R), pk = rp(POCKET_PTS.map(t), POCKET_R);
+      at(E.body, { d: body }); at(E.bodyO, { d: body }); at(E.pk, { d: pk }); at(E.pkO, { d: pk });
+      at(E.top, { d: seg(t, 12.2, 18.8, 8.8) }); at(E.zip, { d: seg(t, 11.4, 19.6, 15.4) });
+    } else {
+      at(E.loop, { d: HANDLE }); at(E.body, { d: BODY }); at(E.bodyO, { d: BODY }); at(E.pk, { d: POCKET }); at(E.pkO, { d: POCKET });
+      at(E.top, { d: 'M12.2 8.8H18.8' }); at(E.zip, { d: 'M11.4 15.4H19.6' });
+    }
+    // The tab hangs from the zip and swings behind the pull as it moves.
+    const tab = `translate(${f(p.x)} 15.4)`;
+    at(E.tab, { transform: rock ? `rotate(${f(rock)} 15.5 1.3) ${tab} rotate(${f(lag)})` : tab });
+  }
+});
+return { default: defaultIcon };
+})();
+
+// Upstream: icons/calendar.js
+const k_icons_calendar_js = (() => {
+const { defineIcon, KR, CR, f, OL, R, rp, rr, at } = k_packages_core_src_kit_js;
+
+// A fixed date keeps every build the same.
+const TODAY = 17, TOMORROW = 18;
+
+const defaultIcon = defineIcon({
+  name: 'calendar',
+  allow: { text: 'the date is the point of the icon' },
+  zh: '日历',
+  category: 'time',
+  tags: ['date', 'day', 'schedule', 'event'],
+  variants: ['plus', 'minus', 'check', 'x', 'clock', 'search', 'heart', 'star', 'sync', 'lock', 'alert', 'cog'],
+  svg: (u) => {
+    const body = rr(5.2, 3.4, 20.6, 19.4, KR);
+    const sheet = rp(R(8.2, 9, 14.6, 10.8), [0, 0, CR, CR]);
+    const head = rp(R(5.2, 3.4, 20.6, 5.6), [KR, KR, 0, 0]);
+    const ring = rr(10.4, 1.6, 1.8, 3.8, 0.9) + rr(18.8, 1.6, 1.8, 3.8, 0.9);
+    return `
+    <g filter="${u.sh}"><path d="${body}" fill="${u.loS}"/></g>
+    <path d="${sheet}" fill="#fff"/>
+    <text x="15.5" y="17.4" text-anchor="middle" font-size="8.4" font-weight="700" data-t="fill:#81B0FF">${TOMORROW}</text>
+    <g data-n="sheet"><path d="${sheet}" fill="#fff"/>
+      <text x="15.5" y="17.4" text-anchor="middle" font-size="8.4" font-weight="700" data-t="fill:#4389FF">${TODAY}</text>
+      <path data-n="shade" d="${sheet}" data-t="fill:#4389FF" opacity="0"/></g>
+    <path d="${body}" ${OL}/>
+    <g filter="${u.hi}"><path d="${head}" fill="${u.upS}"/></g>
+    <path d="${head}" ${OL}/>
+    <g data-n="rings"><path d="${ring}" fill="#fff"/><path d="${ring}" ${OL}/></g>`;
+  },
+  target: (h) => ({ o: h ? 1 : 0, rings: h ? -0.6 : 0 }),
+  draw(p, E) {
+    // Today's page turns up under the header: it foreshortens toward its top edge and
+    // darkens as it faces away, uncovering tomorrow.
+    const o = Math.max(0, Math.min(1, p.o));
+    const sy = Math.cos(o * Math.PI / 2);
+    at(E.sheet, { transform: `translate(0 9) scale(1 ${f(Math.max(0.001, sy))}) translate(0 -9)`, opacity: o > 0.985 ? 0 : 1 });
+    at(E.shade, { opacity: f(0.45 * Math.sin(o * Math.PI / 2)) });
+    at(E.rings, { transform: `translate(0 ${f(p.rings)})` });
+  }
+});
+return { default: defaultIcon };
+})();
+
+// Upstream: icons/newspaper.js
+const k_icons_newspaper_js = (() => {
+const { defineIcon, KR, f, OL, DEEP, DEEPS, WHITES, R, rp, rr, lines, at } = k_packages_core_src_kit_js;
+
+const HINGE = 7.4, W = 19.6;
+
+const defaultIcon = defineIcon({
+  name: 'newspaper',
+  zh: '报纸',
+  category: 'files',
+  tags: ['news', 'newspaper', 'article', 'press', 'feed', 'blog', '新闻'],
+  variants: ['plus', 'check', 'x', 'alert', 'clock', 'star', 'heart', 'search', 'sync', 'sparkle'],
+  // A folded newspaper; on hover its front page turns back over the fold, showing the page inside.
+  svg: (u) => {
+    const back = rr(4, 3.3, 23, 18.4, KR);
+    return `<g filter="${u.sh}"><g filter="${u.hi}"><path d="${back}" fill="${u.loS}"/></g></g><path d="${back}" ${OL}/>
+      <path d="${lines(14.4, 9.4, [9.6, 6.8])}${lines(14.4, 15.4, [8.2])}" class="ln" ${WHITES}/>
+      <g><g filter="${u.hi}"><path data-n="pf" fill="${u.upS}"/></g>
+        <path data-n="shade" ${DEEP} opacity="0"/>
+        <path data-n="pO" ${OL}/>
+        <g data-n="print">
+          <path d="${lines(10.4, 7.2, [13])}" class="ln" ${DEEPS}/>
+          <path d="${rr(10.4, 10.6, 6.2, 6.6, 1)}" fill="${u.loS}"/>
+          <path d="${lines(18.8, 11.8, [4.6, 3.4])}" class="ln" ${DEEPS} stroke-opacity=".55"/>
+        </g></g>`;
+  },
+  target: (h) => ({ o: h ? 1 : 0 }),
+  draw(p, E) {
+    // The page narrows toward the fold like a turning leaf and darkens as it faces away.
+    const o = Math.max(0, Math.min(1, p.o)), s = 1 - 0.8 * o;
+    const d = rp(R(HINGE, 3.3, W * s, 18.4), [1.8, KR, KR, 1.8]);
+    at(E.pf, { d }); at(E.pO, { d }); at(E.shade, { d, opacity: f(0.35 * o) });
+    at(E.print, { transform: `translate(${HINGE} 0) scale(${f(Math.max(0.001, s))} 1) translate(${-HINGE} 0)`, opacity: f(Math.max(0, 1 - 1.6 * o)) });
+  }
+});
+return { default: defaultIcon };
+})();
+
+// Upstream: icons/library.js
+const k_icons_library_js = (() => {
+const { defineIcon, f, OL, DEEPS, WHITES, R, rp, rr, at } = k_packages_core_src_kit_js;
+
+// Book spines standing side by side: left edge, width, top; light ones alternate with mid ones.
+const BOOKS = [[5.2, 4.6, 6.4], [9.8, 4.8, 3.2], [14.6, 4.2, 7.6], [18.8, 6.6, 5]];
+
+const defaultIcon = defineIcon({
+  name: 'library',
+  zh: '书架',
+  category: 'files',
+  tags: ['library', 'books', 'bookshelf', 'collection', 'reading', '图书馆'],
+  variants: ['plus', 'check', 'star', 'heart', 'search', 'sparkle'],
+  // Books on a shelf; on hover the second book is drawn up out of the row.
+  svg: (u) => {
+    const book = (i) => {
+      const [x, w, y] = BOOKS[i], d = rp(R(x, y, w, 23 - y), [1.2, 1.2, 0, 0]), light = i % 2 === 1;
+      // The label is a band right across the spine, clipped at its edges.
+      const mark = `<clipPath id="${u.id('k' + i)}"><path d="${d}"/></clipPath><path d="M${f(x - 1)} ${f(y + 3)}H${f(x + w + 1)}" clip-path="url(#${u.id('k' + i)})" fill="none" stroke-width="1.6" ${light ? `${DEEPS} stroke-opacity=".55"` : WHITES}/>`;
+      return `<g data-n="b${i}"><g filter="${u.hi}"><path d="${d}" fill="${light ? u.upS : u.loS}"/></g><path d="${d}" ${OL}/>${mark}</g>`;
+    };
+    const shelf = rr(4, 19.6, 23, 3.8, 1.2);
+    return `<g filter="${u.sh}">${BOOKS.map((_, i) => book(i)).join('')}</g>
+      <g filter="${u.sh}"><g filter="${u.hi}"><path d="${shelf}" fill="${u.upS}"/></g></g><path d="${shelf}" ${OL}/>`;
+  },
+  target: (h) => ({ y: h ? -3.4 : 0 }),
+  draw(p, E) { at(E.b1, { transform: `translate(0 ${f(p.y)})` }); }
+});
+return { default: defaultIcon };
+})();
+
+// Upstream: icons/notebook.js
+const k_icons_notebook_js = (() => {
+const { defineIcon, KR, CR, f, OL, ACC, DEEP, DEEPS, R, rp, rr, lines, at } = k_packages_core_src_kit_js;
+
+const defaultIcon = defineIcon({
+  name: 'notebook',
+  zh: '笔记本',
+  category: 'files',
+  tags: ['journal', 'diary', 'notes', 'spiral'],
+  variants: ['plus', 'check', 'x', 'heart', 'star', 'lock', 'search', 'sparkle', 'clock'],
+  // A spiral notebook. On hover the cover turns over on its rings and folds away behind,
+  // leaving the lined first page.
+  svg: (u) => {
+    const back = rr(6.3, 1, 18.4, 23, KR);
+    const rings = [5.5, 10.2, 14.8, 19.5].map((y) => rr(3.8, y - 1.2, 7.4, 2.4, 1.2)).join('');
+    return `
+    <g filter="${u.sh}"><g filter="${u.hi}"><path d="${back}" fill="${u.loS}"/></g></g>
+    <path d="${back}" ${OL}/>
+    <path d="${rr(9.4, 3, 13.3, 19, CR)}" fill="#fff"/>
+    <path d="${lines(13.4, 8.4, [7.4, 5])}" ${ACC}/>
+    <g data-n="cvG"><g filter="${u.hi}"><path data-n="cv" fill="${u.upS}"/></g>
+      <path data-n="shade" ${DEEP} opacity="0"/>
+      <path data-n="cvO" ${OL}/>
+      <g data-n="label"><path d="${lines(13.4, 7.4, [7])}" class="ln" ${DEEPS} stroke-opacity=".55"/></g></g>
+    <path d="${rings}" ${DEEP}/>`;
+  },
+  target: (h) => ({ o: h ? 1 : 0 }),
+  draw(p, E) {
+    // The cover's width shrinks to its hinge on the rings, darkening as it faces away; at
+    // the end it has gone round behind the back.
+    const o = Math.max(0, Math.min(1, p.o));
+    const s = Math.cos(o * Math.PI / 2), w = 15.3 * s;
+    const d = rp(R(9.4, 1, w, 23), [1.6, KR, KR, 1.6]);
+    at(E.cv, { d }); at(E.cvO, { d }); at(E.shade, { d, opacity: f(0.4 * Math.sin(o * Math.PI / 2)) });
+    at(E.label, { transform: `translate(9.4 0) scale(${f(Math.max(0.001, s))} 1) translate(-9.4 0)` });
+    at(E.cvG, { opacity: o > 0.985 ? 0 : 1 });
+  }
+});
+return { default: defaultIcon };
+})();
+
+// Upstream: icons/clock.js
+const k_icons_clock_js = (() => {
+const { defineIcon, CLOCK_MINUTES, f, OL, circ, sector, at } = k_packages_core_src_kit_js;
+
+const defaultIcon = defineIcon({
+  name: 'clock',
+  zh: '时钟',
+  category: 'time',
+  tags: ['time', 'hour', 'watch', 'history'],
+  variants: ['plus', 'minus', 'check', 'x', 'alert'],
+  svg: (u) => `
+    <g filter="${u.sh}"><g filter="${u.hi}"><path d="${circ(15.5, 12.5, 11.5)}" fill="${u.loS}"/></g></g>
+    <path d="${circ(15.5, 12.5, 11.5)}" ${OL}/>
+    <path d="${circ(15.5, 12.5, 8.2)}" fill="#fff"/>
+    <g filter="${u.hi}"><path data-n="sweep" fill="${u.upS}"/></g>
+    <path data-n="hh" d="M15.5 12.5V8.3" stroke-width="2.6" stroke-linecap="round" data-t="stroke:#89B5FF"/>
+    <path data-n="mh" d="M15.5 12.5V6.2" stroke-width="2" stroke-linecap="round" data-t="stroke:#2F6FE0"/>
+    <circle cx="15.5" cy="12.5" r="1.7" data-t="fill:#2F6FE0"/>`,
+  target: (h) => {
+    // Time moves on: the hands run 25 minutes forward (10:08 to 10:33, still well apart)
+    // and the face marks the stretch passed.
+    const m = CLOCK_MINUTES, sw = h ? 150 : 0;
+    return { base: m * 6, sw, mA: m * 6 + sw, hA: m / 2 + sw / 12 };
+  },
+  draw(p, E) {
+    at(E.sweep, { d: sector(p.base, Math.max(0, p.sw), 7) });
+    at(E.mh, { transform: `rotate(${f(p.mA)} 15.5 12.5)` });
+    at(E.hh, { transform: `rotate(${f(p.hA)} 15.5 12.5)` });
+  }
+});
+return { default: defaultIcon };
+})();
+
+// Upstream: icons/book-open.js
+const k_icons_book_open_js = (() => {
+const { defineIcon, KR, f, OL, ACC, DEEP, rp, at, clamp01 } = k_packages_core_src_kit_js;
+
+const COVER = rp([[4, 3.6], [27, 3.6], [27, 21.2], [15.5, 22.8], [4, 21.2]], [KR, KR, KR, 1.2, KR]);
+const LEFT = 'M15.5 7C12.8 5.6 9.4 5.2 6.2 5.6V19.2C9.4 18.8 12.8 19.4 15.5 20.6Z';
+const RIGHT = 'M15.5 7C18.2 5.6 21.6 5.2 24.8 5.6V19.2C21.6 18.8 18.2 19.4 15.5 20.6Z';
+const LINES_R = 'M17.8 10.6H23M17.8 13.6H21.4', LINES_L = 'M13.2 10.6H8M13.2 13.6H9.6';
+
+const defaultIcon = defineIcon({
+  name: 'book-open',
+  zh: '打开的书',
+  category: 'education',
+  tags: ['read', 'reading', 'library', 'study', 'docs', '阅读'],
+  variants: ['check', 'star', 'plus', 'clock'],
+  // An open book; on hover the right page turns over onto the left.
+  svg: (u) => `<g filter="${u.sh}"><g filter="${u.hi}"><path d="${COVER}" fill="${u.loS}"/></g></g><path d="${COVER}" ${OL}/>
+    <path d="${LEFT}" fill="#fff"/><path d="${LINES_L}" ${ACC}/>
+    <path d="${RIGHT}" fill="#fff"/><path d="${LINES_R}" ${ACC}/>
+    <g data-n="pg"><path d="${RIGHT}" fill="#fff"/><path d="${LINES_R}" ${ACC}/><path data-n="sh" d="${RIGHT}" ${DEEP} opacity="0"/></g>`,
+  target: (h) => ({ o: h ? 1 : 0 }),
+  draw(p, E) {
+    // The page swings about the spine: it narrows, darkens edge-on, then lies mirrored on the left.
+    const o = clamp01(p.o), s = Math.cos(o * Math.PI);
+    at(E.pg, { transform: `translate(15.5 0) scale(${f(Math.abs(s) < 0.001 ? 0.001 : s)} 1) translate(-15.5 0)` });
+    at(E.sh, { opacity: f(0.4 * Math.sin(o * Math.PI)) });
+  }
+});
+return { default: defaultIcon };
+})();
+
+// Upstream: icons/music.js
+const k_icons_music_js = (() => {
+const { defineIcon, f, OL, rp, at } = k_packages_core_src_kit_js;
+
+// A note head tilted 18° about its own centre, drawn clockwise like the stems so the two
+// join into one shape.
+const TILT = 18 * Math.PI / 180;
+const head = (cx, cy) => {
+  const dx = 3.6 * Math.cos(TILT), dy = 3.6 * Math.sin(TILT);
+  return `M${f(cx - dx)} ${f(cy + dy)}A3.6 2.7 -18 1 1 ${f(cx + dx)} ${f(cy - dy)}A3.6 2.7 -18 1 1 ${f(cx - dx)} ${f(cy + dy)}Z`;
+};
+// Each stem runs up from the right half of its head and ends at the head's centre line.
+const L = [10.9, 20.1], Rt = [21.5, 17.9];
+const STEMS = rp([[L[0] + 0.2, 4.4], [Rt[0] + 2.4, 1.8], [Rt[0] + 2.4, Rt[1]], [Rt[0] + 0.2, Rt[1]], [Rt[0] + 0.2, 5.6], [L[0] + 2.4, 7.6], [L[0] + 2.4, L[1]], [L[0] + 0.2, L[1]]], [0.8, 0.8, 0.6, 0.6, 0.3, 0.3, 0.6, 0.6]);
+const NOTE = STEMS + head(...L) + head(...Rt);
+
+const defaultIcon = defineIcon({
+  name: 'music',
+  zh: '音乐',
+  category: 'media',
+  tags: ['note', 'song', 'audio', 'melody'],
+  variants: ['plus', 'heart', 'star', 'sparkle'],
+  off: true,
+  // Two beamed notes that bounce on hover.
+  svg: (u) => `<g data-n="g">
+      <g filter="${u.sh}"><g filter="${u.hi}"><path d="${NOTE}" fill="${u.loS}"/></g></g><path d="${NOTE}" ${OL}/>
+    </g>`,
+  target: (h) => ({ y: h ? -1.4 : 0, a: h ? -6 : 0 }),
+  draw(p, E) { at(E.g, { transform: `translate(0 ${f(p.y)}) rotate(${f(p.a)} 15.5 12.5)` }); }
+});
+return { default: defaultIcon };
+})();
+
+// Upstream: icons/chart-pie.js
+const k_icons_chart_pie_js = (() => {
+const { defineIcon, f, OL, sector, at } = k_packages_core_src_kit_js;
+
+// The pie sits a little down and left so the slice pulled out up-right stays in bounds.
+const CX = 14.7, CY = 13.3, RAD = 10, BASE = 20, SW = 100, MID = (BASE + SW / 2) * Math.PI / 180;
+
+const defaultIcon = defineIcon({
+  name: 'chart-pie',
+  zh: '饼图',
+  category: 'charts',
+  tags: ['chart', 'pie', 'share', 'proportion', 'statistics', 'analytics', '占比'],
+  variants: ['plus', 'x', 'search', 'cog'],
+  // A pie chart; on hover one slice slides out of the pie.
+  svg: (u) => {
+    const rest = sector(BASE + SW, 360 - SW, RAD, CX, CY), slice = sector(BASE, SW, RAD, CX, CY);
+    return `<g filter="${u.sh}"><g filter="${u.hi}"><path d="${rest}" fill="${u.loS}"/></g></g><path d="${rest}" ${OL}/>
+      <g data-n="sl"><g filter="${u.sh}"><g filter="${u.hi}"><path d="${slice}" fill="${u.upS}"/></g></g><path d="${slice}" ${OL}/></g>`;
+  },
+  target: (h) => ({ d: h ? 2.7 : 0 }),
+  draw(p, E) { at(E.sl, { transform: `translate(${f(p.d * Math.sin(MID))} ${f(-p.d * Math.cos(MID))})` }); }
+});
+return { default: defaultIcon };
+})();
+
+// Upstream: icons/folder.js
+const k_icons_folder_js = (() => {
+const { defineIcon, KR, f, OL, LINE, rp, rr, at } = k_packages_core_src_kit_js;
+
+const FOLDER_BACK_R = [KR, 1.4, 1.4, KR, KR, KR];
+
+const defaultIcon = defineIcon({
+  name: 'folder',
+  zh: '文件夹',
+  category: 'files',
+  tags: ['directory', 'open', 'files'],
+  variants: ['plus', 'minus', 'check', 'x', 'alert', 'info', 'up', 'down', 'right', 'clock', 'star', 'heart', 'lock', 'search', 'sync', 'cog', 'sparkle', 'bolt'],
+  svg: (u) => `
+    <g filter="${u.sh}"><path data-n="back" fill="${u.lo(21)}"/></g>
+    <path data-n="backO" ${OL}/>
+    <g data-n="file"><path d="${rr(0, 0, 17, 9, 1)}" fill="#fff"/><path d="M5.5 2.3H11.5" ${LINE} stroke-width="1"/></g>
+    <g filter="${u.hi}"><path data-n="front" fill="${u.up(18)}"/></g>
+    <path data-n="frontO" ${OL}/>`,
+  target: (h) => ({
+    back: h ? [[4, 3], [11.2, 3], [14.2, 6], [27, 6], [27.6, 23], [4.6, 23]] : [[4, 2], [11.2, 2], [14.2, 5], [27, 5], [27, 23], [4, 23]],
+    fx: h ? 7.9 : 7,
+    front: h ? [[6.8, 13], [29.3, 13], [27.6, 23], [5.4, 23]] : [[4, 5], [27, 5], [27, 23], [4, 23]],
+    fr: h ? 1.8 : KR
+  }),
+  draw(p, E) {
+    const b = rp(p.back, FOLDER_BACK_R), fr = rp(p.front, p.fr);
+    at(E.back, { d: b }); at(E.backO, { d: b });
+    at(E.file, { transform: `translate(${f(p.fx)} 9)` });
+    at(E.front, { d: fr }); at(E.frontO, { d: fr });
+  }
+});
+return { default: defaultIcon };
+})();
+
+const LAYERED = Object.freeze({"layout-dashboard":k_icons_layout_dashboard_js.default,"backpack":k_icons_backpack_js.default,"calendar":k_icons_calendar_js.default,"newspaper":k_icons_newspaper_js.default,"library":k_icons_library_js.default,"notebook":k_icons_notebook_js.default,"clock":k_icons_clock_js.default,"book-open":k_icons_book_open_js.default,"music":k_icons_music_js.default,"chart-pie":k_icons_chart_pie_js.default,"folder":k_icons_folder_js.default});
