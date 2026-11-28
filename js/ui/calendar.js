@@ -30,6 +30,13 @@ function toIso(dateStr, timeStr, allDay) {
   return new Date(y, m - 1, d, hh, mm).toISOString();
 }
 
+// Always show complete weeks, including the neighboring month dates.
+export function calendarGridRange(year,month,weekStart=1){
+ const first=keyOf(year,month,1);
+ const lead=(weekdayOfKey(first)-weekStart+7)%7;
+ const start=addDaysKey(first,-lead);
+ return {first,start,end:addDaysKey(start,41)};
+}
 export function createCalendarView({ store, weather }) {
   const now = new Date();
   const state = { y: now.getFullYear(), m: now.getMonth() + 1, events: [], weekStart: 1, colorFilter: null, clockLens: 'weather' };
@@ -51,10 +58,7 @@ export function createCalendarView({ store, weather }) {
   // ---- month grid -----------------------------------------------------------------
 
   function gridRange() {
-    const first = keyOf(state.y, state.m, 1);
-    const lead = (weekdayOfKey(first) - state.weekStart + 7) % 7;
-    const start = addDaysKey(first, -lead);
-    return { first, start, end: addDaysKey(start, 41) };
+    return calendarGridRange(state.y,state.m,state.weekStart);
   }
 
   const filteredEvents = () => state.colorFilter
@@ -70,7 +74,13 @@ export function createCalendarView({ store, weather }) {
     const nowKey = localHourKey(new Date(), wxState.place?.timezone);
     const nowHour = nowKey.slice(0, 10) === today ? Number(nowKey.slice(11, 13)) : null;
 
-    const head = Array.from({ length: 7 }, (_, i) => h('div', { class: 'cal-wd', 'aria-hidden': 'true' }, new Intl.DateTimeFormat(locale(), {weekday:'short', timeZone:'UTC'}).format(new Date(Date.UTC(2026,10,1 + ((state.weekStart + i)%7))))));
+    const es=locale().startsWith('es');
+    const fmtWeek=(date,width)=>new Intl.DateTimeFormat(locale(),{weekday:width,timeZone:'UTC'}).format(date);
+    const head=Array.from({length:7},(_,i)=>{
+      const wd=(state.weekStart+i)%7,date=new Date(Date.UTC(2026,10,1+wd));
+      return h('div',{class:'cal-wd'+(wd===0||wd===6?' weekend':''),'aria-hidden':'true'},
+        h('span',{class:'cal-wd-full'},fmtWeek(date,'long')),h('span',{class:'cal-wd-short'},fmtWeek(date,'short')));
+    });
     const cells = [];
     for (let i = 0; i < 42; i += 1) {
       const key = addDaysKey(start, i);
@@ -81,19 +91,25 @@ export function createCalendarView({ store, weather }) {
       const uvMax = dayMud?.raw?.uvMax;
       const uvBand = Number.isFinite(uvMax) && uvMax >= 3 ? uvBandIndex(uvMax) : -1;
       const tmax = dayMud?.raw?.tmax;
-      const names = occs.map((o) => `${o.event.title}`).join(', ');
-      cells.push(h('button', {
-        class: `cal-day${m !== state.m ? ' other' : ''}${key === today ? ' today' : ''}${slots.length ? ' has-wx-clock' : ''}`, type: 'button', onclick: () => openDaySheet(key),
-        'aria-label': `${dayLong(key)} ${dayMonth(key)}${occs.length ? `, ${occs.length} event${occs.length === 1 ? '' : 's'}: ${names}` : ', no events'}${dayMud ? `, mud ${dayMud.label}` : ''}${Number.isFinite(uvMax) ? `, peak UV ${Math.round(uvMax)}` : ''}`,
+      const names = occs.map(o=>o.event.title).join(', ');
+      const wd=weekdayOfKey(key),isToday=key===today;
+      cells.push(h('button',{
+        class:`cal-day${m!==state.m?' other':''}${isToday?' today':''}${wd===0||wd===6?' weekend':''}${slots.length?' has-wx-clock':''}`,
+        type:'button',onclick:()=>openDaySheet(key),'data-date':key,
+        'aria-current':isToday?'date':null,
+        'aria-label':`${dayLong(key)} ${dayMonth(key)}${occs.length?', '+occs.length+(es?(occs.length===1?' evento: ':' eventos: '):(occs.length===1?' event: ':' events: '))+names:es?', sin eventos':', no events'}${dayMud?', '+(es?'lodo ':'mud ')+t(dayMud.label):''}${Number.isFinite(uvMax)?', '+(es?'UV máximo ':'peak UV ')+Math.round(uvMax):''}`,
       },
-      h('span', { class: 'cal-num' }, d),
-      dayMud ? h('span', { class: `cal-mud ${mudClass(dayMud.label)}`, title: `Mud: ${dayMud.label} (${dayMud.index})` }) : null,
-      (uvBand >= 0 || Number.isFinite(tmax)) ? h('span', { class: 'cal-wx-mini' },
-        Number.isFinite(tmax) ? h('span', { class: 'cal-temp' }, `${Math.round(tmax)}°`) : null,
-        uvBand >= 0 ? h('i', { class: 'cal-uv-pip', style: `background:${UV_BAND_COLORS[uvBand]}`, title: `Peak UV ${Math.round(uvMax)}` }) : null) : null,
-      slots.length ? createClockRibbon(slots, { currentHour: key === today ? nowHour : null, compact: true }) : null,
-      h('span', { class: 'cal-evs' }, occs.slice(0, 3).map((o) => h('span', { class: 'cal-ev', style: `--c:${o.event.color || EVENT_COLORS[0]}` }, h('span', { class: 'cal-ev-text' }, o.event.title))),
-        occs.length > 3 ? h('span', { class: 'cal-more' }, `+${occs.length - 3}`) : null)));
+      h('span',{class:'cal-day-top'},
+        h('span',{class:'cal-num'},d),
+        h('span',{class:'cal-wx-mini'},
+          Number.isFinite(tmax)?h('span',{class:'cal-temp'},Math.round(tmax)+'°'):null,
+          uvBand>=0?h('i',{class:'cal-uv-pip',style:`background:${UV_BAND_COLORS[uvBand]}`,title:(es?'UV máximo ':'Peak UV ')+Math.round(uvMax)}):null,
+          dayMud?h('span',{class:`cal-mud ${mudClass(dayMud.label)}`,title:(es?'Lodo: ':'Mud: ')+t(dayMud.label)+' ('+dayMud.index+')'}):null)),
+      h('span',{class:'cal-evs'},occs.slice(0,3).map(o=>h('span',{class:'cal-ev'+(o.allDay?' all-day':' timed'),style:`--c:${o.event.color||EVENT_COLORS[0]}`},
+        o.allDay?null:h('span',{class:'cal-ev-time'},occTime(o)),
+        h('span',{class:'cal-ev-text','data-user-content':true},o.event.title))),
+        occs.length>3?h('span',{class:'cal-more'},'+'+(occs.length-3)+(es?' más':' more')):null),
+      slots.length?h('span',{class:'cal-day-weather'},createClockRibbon(slots,{currentHour:isToday?nowHour:null,compact:true})):null));
     }
     return h('div', { class: 'cal-grid', role: 'group', 'aria-label': MONTH().format(new Date(Date.UTC(state.y, state.m - 1, 1))) }, head, cells);
   }
@@ -146,24 +162,25 @@ export function createCalendarView({ store, weather }) {
           onclick: () => { state.colorFilter = state.colorFilter === c ? null : c; render(); },
         }, h('span', { class: 'cal-color-dot', style: `background:${c}` })))));
     replace(el,
-      h('div', { class: 'cal-head' },
-        h('h2', { 'aria-live': 'polite' }, title),
-        h('div', { class: 'inline-actions' },
-          h('button', { class: 'btn small', type: 'button', 'aria-label': 'Previous month', onclick: () => shift(-1) }, 'Prev'),
-          h('button', { class: 'btn small', type: 'button', onclick: () => { const d = new Date(); state.y = d.getFullYear(); state.m = d.getMonth() + 1; render(); } }, 'Today'),
-          h('button', { class: 'btn small', type: 'button', 'aria-label': 'Next month', onclick: () => shift(1) }, 'Next'))),
-      h('div', { class: 'inline-actions' },
-        h('button', { class: 'btn primary', type: 'button', onclick: () => openEventSheet({ dateKey: todayKey() }) }, 'Add event'),
-        h('button', { class: 'btn', type: 'button', onclick: openImportSheet }, 'Import calendar'), h('button', {class:'btn', type:'button', onclick:()=>openMedications(store)}, 'Medications & health')),
+      h('div',{class:'cal-head'},
+        h('div',{class:'cal-month-heading'},h('small',{},es?'Calendario':'Calendar'),h('h2',{'aria-live':'polite'},title)),
+        h('div',{class:'cal-month-nav'},
+          h('button',{class:'btn small cal-month-arrow',type:'button','aria-label':es?'Mes anterior':'Previous month',title:es?'Mes anterior':'Previous month',onclick:()=>shift(-1)},'‹'),
+          h('button',{class:'btn small',type:'button',onclick:()=>{const d=new Date();state.y=d.getFullYear();state.m=d.getMonth()+1;render();}},es?'Hoy':'Today'),
+          h('button',{class:'btn small cal-month-arrow',type:'button','aria-label':es?'Mes siguiente':'Next month',title:es?'Mes siguiente':'Next month',onclick:()=>shift(1)},'›')),
+        h('div',{class:'inline-actions cal-primary-actions'},
+          h('button',{class:'btn primary',type:'button',onclick:()=>openEventSheet({dateKey:todayKey()})},es?'Añadir evento':'Add event'),
+          h('button',{class:'btn small',type:'button',onclick:openImportSheet},es?'Importar calendario':'Import calendar'),
+          h('button',{class:'btn small',type:'button',onclick:()=>openMedications(store)},es?'Medicamentos y salud':'Medications & health'))),
       summaryBar,
       monthGrid(),
-      h('p', { class: 'cal-legend' }, 'Coloured squares show the mud forecast: ',
-        ['Dry', 'Tacky', 'Muddy', 'Swamp'].map((l) => h('span', { class: `legend ${mudClass(l)}` }, h('i', {}), l)),
+      h('p', { class: 'cal-legend' }, es?'Pronóstico de lodo: ':'Mud forecast: ',
+        ['Dry', 'Tacky', 'Muddy', 'Swamp'].map((l) => h('span', { class: `legend ${mudClass(l)}` }, h('i', {}), t(l))),
         h('span', { class: 'cal-legend-sep' }, ' · '),
         es ? 'Barra 24h: ' : '24h clock: ',
         ['clear', 'uvHigh', 'partly', 'rain', 'storm', 'night'].map((k) =>
           h('span', { class: 'legend' }, h('i', { style: `background:${CLOCK_PALETTE[k].color}` }), es ? CLOCK_PALETTE[k].es : CLOCK_PALETTE[k].en))),
-      h('h3', { class: 'group' }, 'Coming up'),
+      h('h3', { class: 'group' }, es?'Próximos eventos':'Coming up'),
       agenda());
   }
 

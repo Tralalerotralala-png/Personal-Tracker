@@ -1,0 +1,62 @@
+/* Month view: one continuous calendar sheet instead of individual cards.
+   Keep the forecast ribbon, event colors and interaction on every day. */
+.calendar .cal-head{display:flex;align-items:center;gap:12px 20px;justify-content:space-between;padding:4px 0 2px}
+.calendar .cal-month-heading{min-width:0;flex:1 1 auto}
+.calendar .cal-month-heading small{color:var(--ink-dim);font-size:.72rem;letter-spacing:.09em;text-transform:uppercase}
+.calendar .cal-month-heading h2{margin:2px 0 0;text-transform:capitalize;font-size:clamp(1.4rem,2.2vw,2.05rem);line-height:1.15}
+.calendar .cal-month-nav{display:flex;align-items:center;gap:5px}
+.calendar .cal-month-nav .btn{min-height:36px}
+.calendar .cal-month-arrow{font-size:1.45rem;line-height:1;width:36px;padding:3px}
+.calendar .cal-primary-actions{display:flex;flex-wrap:wrap;gap:7px;margin:0}
+.calendar .cal-summary-bar{padding:7px 10px;border-width:1px;background:transparent}
+.calendar .cal-grid{gap:1px;padding:1px;background:var(--edge);border:0;border-radius:5px;overflow:hidden;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:minmax(118px,auto);grid-template-rows:36px;isolation:isolate}
+.calendar .cal-wd{display:flex;align-items:center;justify-content:center;background:var(--panel-2);color:var(--ink);font-size:.77rem;font-weight:600;letter-spacing:.035em;text-transform:capitalize;padding:5px 2px}
+.calendar .cal-wd.weekend{color:var(--ink-dim);background:color-mix(in srgb,var(--panel-2) 75%,var(--panel))}
+.calendar .cal-wd-short{display:none}
+.calendar .cal-day{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:7px;min-height:118px;padding:8px 9px 6px;min-width:0;position:relative;clip-path:none;border:0;border-radius:0;box-shadow:none;background:var(--panel);color:var(--ink);text-align:left;overflow:hidden}
+.calendar .cal-day.weekend{background:color-mix(in srgb,var(--panel-2) 38%,var(--panel))}
+.calendar .cal-day.other{opacity:1;background:color-mix(in srgb,var(--panel) 70%,var(--input-bg));color:var(--ink-dim)}
+.calendar .cal-day.other .cal-evs,.calendar .cal-day.other .cal-day-weather,.calendar .cal-day.other .cal-wx-mini{opacity:.55}
+.calendar .cal-day.today{background:color-mix(in srgb,var(--accent) 8%,var(--panel));box-shadow:inset 0 2px 0 var(--accent)}
+.calendar .cal-day:hover{background:color-mix(in srgb,var(--accent) 7%,var(--panel-2));box-shadow:inset 0 0 0 1px var(--accent)}
+.calendar .cal-day:focus-visible{outline:2px solid var(--accent);outline-offset:-3px;z-index:1}
+.calendar .cal-day-top{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}
+.calendar .cal-num{display:inline-grid;place-items:center;flex:none;min-width:27px;height:27px;font-size:.91rem;font-weight:600;border-radius:50%;font-variant-numeric:tabular-nums}
+.calendar .cal-day.today .cal-num{background:var(--accent);color:var(--input-bg);font-weight:800}
+.calendar .cal-wx-mini{margin-left:auto;display:flex;align-items:center;gap:4px;min-width:0;font-size:.72rem}
+.calendar .cal-temp{white-space:nowrap;color:inherit}
+.calendar .cal-mud{position:static;width:8px;height:8px;flex:none;border-radius:2px}
+.calendar .cal-uv-pip{width:7px;height:7px;flex:none;border-radius:1px}
+.calendar .cal-evs{display:flex;flex-direction:column;gap:3px;align-items:stretch;min-width:0;flex:1}
+.calendar .cal-ev{display:flex;align-items:center;gap:5px;width:auto;height:auto;min-width:0;flex:none;min-height:20px;padding:2px 5px;border:0;border-left:3px solid var(--c);border-radius:2px;background:color-mix(in srgb,var(--c) 13%,var(--panel));font-size:.76rem;line-height:1.25;color:var(--ink)}
+.calendar .cal-ev.timed{background:transparent}
+.calendar .cal-ev-time{font-size:.68rem;color:var(--ink-dim);font-variant-numeric:tabular-nums;flex:none}
+.calendar .cal-ev-text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.calendar .cal-more{padding:1px 4px;font-size:.7rem;color:var(--ink-dim)}
+.calendar .cal-day-weather{display:block;margin-top:auto;min-width:0;padding-top:2px}
+.calendar .cal-day-weather .wx-clock-ribbon{margin:0;height:4px;border:0;opacity:.9}
+.calendar .cal-day-weather .wx-clock-seg.now{outline-width:1px}
+.calendar .cal-legend{font-size:.75rem;gap:6px 10px;margin:0 0 5px;line-height:1.5}
+@media(max-width:800px){
+ .calendar .cal-grid{grid-auto-rows:minmax(102px,auto);grid-template-rows:30px}
+ .calendar .cal-day{min-height:102px;padding:5px 4px;gap:4px}
+ .calendar .cal-wd-full{display:none}.calendar .cal-wd-short{display:inline}
+ .calendar .cal-primary-actions{flex-basis:100%}
+ .calendar .cal-num{height:23px;min-width:23px;font-size:.83rem}
+ .calendar .cal-wx-mini{gap:2px;font-size:.64rem}
+ .calendar .cal-ev{font-size:.68rem;min-height:17px;padding:2px 3px;gap:3px}
+ .calendar .cal-ev-time{display:none}
+}
+@media(max-width:480px){
+ .calendar .cal-grid{grid-auto-rows:minmax(76px,auto);grid-template-rows:27px}
+ .calendar .cal-day{min-height:76px;padding:3px 2px;gap:3px}
+ .calendar .cal-num{height:19px;min-width:19px;font-size:.76rem}
+ .calendar .cal-day-top{flex-wrap:wrap;gap:1px;min-height:25px}
+ .calendar .cal-wx-mini{font-size:.56rem;gap:2px}
+ .calendar .cal-mud{width:5px;height:5px}.calendar .cal-uv-pip{width:5px;height:5px}
+ .calendar .cal-ev{min-height:13px;font-size:.58rem;padding:1px 2px;border-left-width:2px}
+ .calendar .cal-more{font-size:.58rem;padding:0}
+ .calendar .cal-day-weather .wx-clock-ribbon{height:3px}
+ .calendar .cal-wd{font-size:.68rem}
+ .calendar .cal-primary-actions .btn{flex:1 1 auto}
+}
