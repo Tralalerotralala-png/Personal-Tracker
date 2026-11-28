@@ -1,3 +1,4 @@
+import { loadHealthSnapshot, occurrenceLog } from '../data/med-health.js';
 import { openMedications } from './medications.js';
 import {forecastAgendaDays} from '../widgets/fit.js';
 import {dayHourlyPlaceholder, localHourKey} from './day-hourly.js';
@@ -45,6 +46,7 @@ export function createCalendarView({ store, weather }) {
 
   async function load() {
     state.events = await store.list('events');
+    state.health=await loadHealthSnapshot(store);
     const ui = await store.getSetting('ui');
     state.weekStart = ui?.week_start === 'sun' ? 0 : 1;
   }
@@ -107,8 +109,9 @@ export function createCalendarView({ store, weather }) {
           dayMud?h('span',{class:`cal-mud ${mudClass(dayMud.label)}`,title:(es?'Lodo: ':'Mud: ')+t(dayMud.label)+' ('+dayMud.index+')'}):null)),
       h('span',{class:'cal-evs'},occs.slice(0,3).map(o=>h('span',{class:'cal-ev'+(o.allDay?' all-day':' timed'),style:`--c:${o.event.color||EVENT_COLORS[0]}`},
         o.allDay?null:h('span',{class:'cal-ev-time'},occTime(o)),
-        h('span',{class:'cal-ev-text','data-user-content':true},o.event.title))),
+        h('span',{class:'cal-ev-text','data-user-content':true},(occurrenceLog(state.health?.logs||[],o.event.id,o.start)?.status==='taken'?'✓ ':occurrenceLog(state.health?.logs||[],o.event.id,o.start)?.status==='skipped'?'– ':'')+o.event.title))),
         occs.length>3?h('span',{class:'cal-more'},'+'+(occs.length-3)+(es?' más':' more')):null),
+      (state.health?.logs||[]).some(l=>l.date===key&&l.kind==='prn')||(state.health?.readings||[]).some(l=>l.date===key)?h('span',{class:'cal-health-count'},'✚ '+((state.health?.logs||[]).filter(l=>l.date===key&&l.kind==='prn').length+(state.health?.readings||[]).filter(l=>l.date===key).length)):null,
       slots.length?h('span',{class:'cal-day-weather'},createClockRibbon(slots,{currentHour:isToday?nowHour:null,compact:true})):null));
     }
     return h('div', { class: 'cal-grid', role: 'group', 'aria-label': MONTH().format(new Date(Date.UTC(state.y, state.m - 1, 1))) }, head, cells);
@@ -216,6 +219,9 @@ export function createCalendarView({ store, weather }) {
               : `${dm.why}.`)) : null,
         clockHost,
         dayHourlyPlaceholder(key,weather),
+        ...(state.health?.logs||[]).filter(l=>l.date===key&&l.kind==='prn').map(l=>h('div',{class:'health-dose'},h('strong',{},l.itemName),h('span',{},' −'+l.stockDeducted+' · '+new Date(l.at).toLocaleTimeString()))),
+        ...(state.health?.readings||[]).filter(l=>l.date===key).map(l=>h('div',{class:'health-dose'},h('strong',{},l.kind),h('p',{},l.value))),
+        h('button',{class:'btn small',type:'button',onclick:()=>{sheet.close();openMedications(store,{initialDate:key});}},locale().startsWith('es')?'Medicamentos y salud':'Medications & health'),
         occs.length
           ? h('ul', { class: 'day-events' }, occs.map((o) => h('li', {},
             h('button', { class: 'day-event', type: 'button', style: `--c:${o.event.color || EVENT_COLORS[0]}`, onclick: () => { sheet.close(); openEventSheet({ event: o.event, occurrenceKey: o.key }); } },
@@ -459,7 +465,7 @@ export function createCalendarView({ store, weather }) {
   let queued = false;
   store.subscribe((e) => {
     if (e.type !== 'change' || queued) return;
-    if (e.tables && !e.tables.some((t) => ['events', 'settings'].includes(t))) return;
+    if (e.tables && !e.tables.some((t) => ['events', 'settings','items'].includes(t))) return;
     queued = true;
     requestAnimationFrame(async () => { queued = false; await load(); render(); });
   });

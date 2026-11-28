@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createStore} from '../js/data/store.js';
+import {createMemoryAdapter} from '../js/data/adapters.js';
+import {consumeItemStock,refundItemStock} from '../js/data/tracking.js';
+import {usePackItem,undoUsageLog,createLinkedMedicationSchedule,setScheduledDoseStatus,loadHealthSnapshot} from '../js/data/med-health.js';
+test('consumption crosses box boundaries and exact undo restores stock',()=>{
+ const meta={max_quantity:12,extra_boxes:[{current:4,maximum:4},{current:4,maximum:4}]};
+ const c=consumeItemStock(12,meta,7);assert.equal(c.quantity,5);assert.deepEqual(c.breakdown,{primary:4,boxes:[3,0]});
+ const r=refundItemStock(c.quantity,{...meta,extra_boxes:c.extra_boxes},c.breakdown);assert.equal(r.quantity,12);assert.deepEqual(r.extra_boxes,meta.extra_boxes);
+});
+test('atomic use and repeated undo preserve stock',async()=>{
+ const store=createStore({adapter:createMemoryAdapter()});const item=await store.upsert('items',{name:'Example tablet',quantity:10});
+ const log=await usePackItem(store,{itemId:item.id});assert.equal((await store.get('items',item.id)).quantity,9);assert.equal((await loadHealthSnapshot(store)).logs.length,1);
+ assert.equal(await undoUsageLog(store,log.logKey),true);assert.equal(await undoUsageLog(store,log.logKey),false);assert.equal((await store.get('items',item.id)).quantity,10);
+});
+test('scheduled take is idempotent and skip refunds',async()=>{
+ const store=createStore({adapter:createMemoryAdapter()});const item=await store.upsert('items',{name:'Example tablet',quantity:10});
+ const event=await createLinkedMedicationSchedule(store,{itemId:item.id,name:'Example tablet',dose:'Example dose',date:'2026-01-01',time:'08:00',repeat:'DAILY'});
+ const args={event,occurrenceStart:event.starts_at,status:'taken'};await setScheduledDoseStatus(store,args);await setScheduledDoseStatus(store,args);assert.equal((await store.get('items',item.id)).quantity,9);
+ await setScheduledDoseStatus(store,{...args,status:'skipped'});assert.equal((await store.get('items',item.id)).quantity,10);
+});
+test('failed atomic write leaves stock and logs unchanged',async()=>{
+ const adapter=createMemoryAdapter(),store=createStore({adapter});const item=await store.upsert('items',{name:'Example tablet',quantity:10});adapter.putBatchWithOutbox=async()=>{throw Error('quota');};
+ await assert.rejects(usePackItem(store,{itemId:item.id}),/quota/);assert.equal((await store.get('items',item.id)).quantity,10);assert.equal((await loadHealthSnapshot(store)).logs.length,0);
+});

@@ -1,3 +1,5 @@
+import { loadHealthSnapshot, findMatchingPendingDose, usePackItem, undoUsageLog, estimateDaysRemaining } from '../data/med-health.js';
+import { openMedications } from './medications.js';
 import { createShelfDrag } from './shelf-drag.js';
 // The Inventory tab: "Where is it?" search, lost-item quests, the slot grid,
 // filters, and the item editor. Items and Places are two panes of one tab.
@@ -35,6 +37,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
   };
   let data = { items: [], locations: [], categories: [], rarityLabels: DEFAULT_SETTINGS.rarity_labels, tracking: {}, categoryDefaults: {} };
 
+  let health={events:[],schedules:{},logs:[],readings:[]};
   const el = h('div', { class: 'view inventory' });
   window.addEventListener('tracker-sprite-style-change',()=>{
     if(!el.hidden)renderAll();
@@ -49,6 +52,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     categories.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name));
     const [trackingRows, categoryDefaults] = await Promise.all([store.list('settings', { where: r => r.key.startsWith('item_tracking:') }), store.getSetting('category_tracking_defaults')]);
     data = { items, locations, categories, rarityLabels, tracking: Object.fromEntries(trackingRows.map(r => [r.key.slice('item_tracking:'.length), r.value])), categoryDefaults: categoryDefaults || {} };
+    health=await loadHealthSnapshot(store);
   }
 
   const ctx = () => ({ items: data.items, locations: data.locations, categories: data.categories });
@@ -138,6 +142,31 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
         h('span', { class: 'row-name' }, item.name, boxCount(item)>1?h('span',{class:'box-row-count'},` ×${boxCount(item)}`):null),
         item.is_lost ? h('span', { class: 'lost-tag' }, t('Lost, last seen:')) : null,
         breadcrumb(item), barFor(item))),{id:item.id,title:item.name},item.location_id||'none');
+  }
+
+  const tr=(en,es)=>language()==='es'?es:en;
+  const consumable=item=>isPharmacyCategory(catById().get(item.category_id))||metaOf(item).track_consumption===true||Object.values(health.schedules).some(s=>s.itemId===item.id);
+  const using=new Set();
+  async function useItem(item,scheduledOccurrence=null,forcePrn=false){
+   if(using.has(item.id))return;
+   using.add(item.id);
+   try{
+    const fresh=await loadHealthSnapshot(store);
+    const pending=!forcePrn&&!scheduledOccurrence?findMatchingPendingDose({itemId:item.id,...fresh}):null;
+    if(pending){
+     let sheet;
+     const choose=(occ,prn)=>{sheet.close();using.delete(item.id);void useItem(item,occ,prn);};
+     sheet=openSheet({title:item.name,body:[h('p',{},tr('A scheduled dose is pending today.','Hay una dosis programada pendiente hoy.')),h('button',{class:'btn primary',onclick:()=>choose(pending,false)},tr('Mark scheduled dose taken','Marcar dosis como tomada')),h('button',{class:'btn',onclick:()=>choose(null,true)},tr('Log extra / as-needed use','Registrar uso adicional / según necesidad'))]});
+     return;
+    }
+    const result=await usePackItem(store,{itemId:item.id,scheduledOccurrence});
+    toast(tr('Use logged · ','Uso registrado · ')+(result.item?.quantity??item.quantity)+tr(' left',' restantes'),{action:{label:tr('Undo','Deshacer'),onClick:()=>undoUsageLog(store,result.logKey).catch(e=>toast(e.message))}});
+   }catch(e){toast(e.message);}finally{using.delete(item.id);}
+  }
+  function withUsage(item,renderer){
+   const base=renderer(item);if(!consumable(item))return base;
+   const supply=estimateDaysRemaining({item,...health});
+   return h('div',{class:'pack-use-wrap'},base,h('div',{class:'pack-use-actions'},supply?h('small',{},'~'+Math.floor(supply.daysLeft)+tr('d left',' d restantes')):null,h('button',{class:'btn small',type:'button',disabled:!item.quantity,onclick:()=>void useItem(item)},item.quantity?tr('Use','Usar'):tr('Out','Agotado')),h('button',{class:'btn small',type:'button',onclick:()=>openMedications(store,{initialItemId:item.id})},tr('Health','Salud'))));
   }
 
   // ---- results ---------------------------------------------------------------
@@ -255,7 +284,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     if (state.q.trim()) {
       const hits = searchItems(ctx(), state.q, { limit: 60 }).map((r) => r.item).filter((i) => passes(i, allowed));
       dragContent.replaceChildren(hits.length
-        ? h('div', { class: 'rows' }, hits.map(resultRow))
+        ? h('div', { class: 'rows' }, hits.map(item=>withUsage(item,resultRow)))
         : h('div', { class: 'empty' }, h('p', {}, `Nothing matches "${state.q.trim()}".`),
           h('button', { class: 'btn', type: 'button', onclick: () => openItemSheet(null, { name: state.q.trim() }) },
             `Add "${state.q.trim()}"`)));
@@ -270,7 +299,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
       dragContent.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'No items match these filters.'),
         h('button', { class: 'btn', type: 'button', onclick: clearFilters }, 'Clear filters')));
     } else {
-      dragContent.replaceChildren(h('div', { class: state.display === 'list' ? 'rows' : 'grid' }, items.map(state.display === 'list' ? resultRow : tile)));
+      dragContent.replaceChildren(h('div', { class: state.display === 'list' ? 'rows' : 'grid' }, items.map(item=>withUsage(item,state.display === 'list' ? resultRow : tile))));
     }
   }
 
@@ -619,7 +648,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
       saveButton.disabled=true;
       let detailsSaved=false;
       try {
-        const tracking={ overrides, durability: Number(durability.value), max_quantity: max, extra_boxes: extraBoxes, quantity_percent: quantityPercent.checked, show_max_quantity: showMaximum.checked, icon_preset: draft.iconPreset, icon_color: medicineColor(draft.iconColor), icon_body_color: draft.iconBodyColor, icon_paper_color: draft.iconPaperColor, icon_dose_color: draft.iconDoseColor, condition: condition.value, expiration_date: expiration.value, low_stock_threshold: stockMin, purchase_price: price.value === '' ? null : Number(price.value), currency: currency.value, purchase_date: purchaseDate.value, warranty_date: warrantyDate.value, maintenance_date: maintenanceDate.value, maintenance_notes: maintenanceNotes.value.trim() };
+        const tracking={ ...metaOf(existing||{id}),dose_label:initialMeta.dose_label,units_per_use:initialMeta.units_per_use,unit_label:initialMeta.unit_label,track_consumption:initialMeta.track_consumption,auto_deduct_stock:initialMeta.auto_deduct_stock,overrides, durability: Number(durability.value), max_quantity: max, extra_boxes: extraBoxes, quantity_percent: quantityPercent.checked, show_max_quantity: showMaximum.checked, icon_preset: draft.iconPreset, icon_color: medicineColor(draft.iconColor), icon_body_color: draft.iconBodyColor, icon_paper_color: draft.iconPaperColor, icon_dose_color: draft.iconDoseColor, condition: condition.value, expiration_date: expiration.value, low_stock_threshold: stockMin, purchase_price: price.value === '' ? null : Number(price.value), currency: currency.value, purchase_date: purchaseDate.value, warranty_date: warrantyDate.value, maintenance_date: maintenanceDate.value, maintenance_notes: maintenanceNotes.value.trim() };
         // Item and tracking settings must be committed together; no half-saved
         // inventory record if a settings validation or storage write fails.
         await store.applyRestorePlan([

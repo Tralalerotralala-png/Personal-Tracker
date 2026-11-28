@@ -27,6 +27,11 @@ export function trackMeta(meta = {}) {
     purchase_date: meta.purchase_date || '', warranty_date: meta.warranty_date || '',
     maintenance_date: meta.maintenance_date || '', maintenance_notes: meta.maintenance_notes || '',
     currency: meta.currency || 'MXN',
+    dose_label: typeof meta.dose_label==='string'?meta.dose_label:'',
+    units_per_use: Number.isSafeInteger(meta.units_per_use)&&meta.units_per_use>0?meta.units_per_use:1,
+    unit_label: typeof meta.unit_label==='string'?meta.unit_label:'',
+    track_consumption: meta.track_consumption===true,
+    auto_deduct_stock: meta.auto_deduct_stock!==false,
   };
 }
 export function attentionFor(item, meta, defaults, now = new Date()) {
@@ -82,4 +87,26 @@ export function primaryBox(quantity,meta={}) {
   const totalMax=Math.max(n,Number.isFinite(meta.max_quantity)?meta.max_quantity:n);
   const current=Math.max(0,n-extra.reduce((s,b)=>s+b.current,0));
   return {current,maximum:Math.max(current,totalMax-extra.reduce((s,b)=>s+b.maximum,0))};
+}
+
+export function consumeItemStock(quantity,meta,amount=1){
+ if(!Number.isSafeInteger(amount)||amount<1)throw Error('Enter a positive whole quantity.');
+ if(!Number.isSafeInteger(quantity)||quantity<0)throw Error('Invalid stock.');
+ const extra=normalizeBoxes(meta.extra_boxes);
+ if(extra.reduce((n,b)=>n+b.current,0)>quantity)throw Error('Box quantities exceed total stock; correct the item first.');
+ const primary=primaryBox(quantity,meta),p=Math.min(primary.current,amount);
+ let left=amount-p;
+ const boxes=extra.map(b=>{const n=Math.min(b.current,left);b.current-=n;left-=n;return n;});
+ return {quantity:quantity-(amount-left),extra_boxes:extra,consumed:amount-left,shortage:left,breakdown:{primary:p,boxes}};
+}
+export function refundItemStock(quantity,meta,breakdown,fallbackAmount=0){
+ const extra=normalizeBoxes(meta.extra_boxes),primary=primaryBox(quantity,meta);
+ const valid=n=>Number.isSafeInteger(n)&&n>=0?n:0;
+ const deltas=Array.isArray(breakdown?.boxes)?breakdown.boxes.map(valid):[];
+ const amount=breakdown?valid(breakdown.primary)+deltas.reduce((n,x)=>n+x,0):valid(fallbackAmount);
+ let overflow=amount;
+ extra.forEach((b,i)=>{const n=Math.min(deltas[i]||0,b.maximum-b.current);b.current+=n;overflow-=n;});
+ const total=quantity+amount;
+ if(!Number.isSafeInteger(total))throw Error('Stock too large.');
+ return {quantity:total,extra_boxes:extra,refunded:amount,max_quantity:Math.max(total,primary.maximum+extra.reduce((n,b)=>n+b.maximum,0),primary.current+overflow+extra.reduce((n,b)=>n+b.maximum,0))};
 }

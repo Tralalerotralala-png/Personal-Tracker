@@ -1,5 +1,5 @@
 // Medication scheduling and dose-history tracking.
-import { h, openSheet } from './dom.js';
+import { h, openSheet, replace } from './dom.js';
 import { todayKeyLocal, groupByDay } from '../calendar/recurrence.js';
 import { uuid } from '../data/util.js';
 export function medicationEvent(name, dose, date, time, daily) {
@@ -8,32 +8,38 @@ export function medicationEvent(name, dose, date, time, daily) {
   if (!Number.isFinite(+start) || todayKeyLocal(start) !== date) throw Error('Invalid date.');
   return {title: `${name.trim()} — ${dose.trim()}`, starts_at:start.toISOString(), all_day:false, rrule:daily?'FREQ=DAILY':null, color:'#79b8af', notes:'Medication schedule. Follow your prescribed instructions.', source:'local', external_uid:`medication:${uuid()}`};
 }
-export async function openMedications(store) {
-  const body=h('div', {class:'health-panel'});
-  const sheet=openSheet({title:'Medications & health',body});
-  const error=h('p',{role:'alert'});
-  const field=(label,type='text',value='')=>{const input=h('input',{type,value,required:true});return {input,el:h('label',{},label,input)};};
-  let saving=false;
-  async function run(fn){if(saving)return;saving=true;body.setAttribute('aria-busy','true');try{await fn(); await render();}catch(e){error.textContent=e.message;}finally{saving=false;body.removeAttribute('aria-busy');}}
-  async function render(){
-    const events=(await store.list('events')).filter(e=>e.external_uid?.startsWith('medication:'));
-    const rows=await store.list('settings');
-    const day=dayInput.value;
-    const occurrences=groupByDay(events,day,day).get(day)||[];
-    const name=field('Medication'),dose=field('Prescribed dose (include units)'),date=field('Start date','date',todayKeyLocal()),time=field('Time','time','08:00');
-    const daily=h('input',{type:'checkbox',checked:false});
-    const form=h('form',{onsubmit:e=>{e.preventDefault();run(async()=>{await store.upsert('events',medicationEvent(name.input.value,dose.input.value,date.input.value,time.input.value,daily.checked));});}}, name.el,dose.el,date.el,time.el,h('label',{},daily,' Repeat daily'),h('button',{class:'btn primary',type:'submit'},'Add to calendar'));
-    const history=rows.filter(r=>r.key.startsWith('health:')).sort((a,b)=>String(b.value.at).localeCompare(String(a.value.at)));
-    const kind=h('select',{},['Blood pressure (mmHg)','Pulse (bpm)','Measured drug blood level','Observed peak / symptoms'].map(v=>h('option',{value:v},v)));
-    const value=field('Reading / observation (include lab units and medication)'),at=field('Measured at','datetime-local',`${todayKeyLocal()}T${new Date().toTimeString().slice(0,5)}`);
-    const measurement=h('form',{onsubmit:e=>{e.preventDefault();run(async()=>{if(!value.input.value.trim()||!Number.isFinite(+new Date(at.input.value)))throw Error('Enter a reading and valid time.');await store.setSetting(`health:${uuid()}`,{kind:kind.value,value:value.input.value.trim(),at:new Date(at.input.value).toISOString()});});}},h('label',{},'Measurement type',kind),value.el,at.el,h('button',{class:'btn',type:'submit'},'Save reading'));
-    body.replaceChildren(h('p',{class:'hint'},'Schedules appear in your calendar. Browser reminders require this app to be open and notification permission enabled in the personal hub. These are not reliable background alarms.'),h('p',{class:'hint'},'Record measured blood levels and observed peak effects here. This app does not calculate blood concentrations or recommend doses. Health entries use the same storage, backup and account sync as your other tracker data.'),error,h('h3',{},'Add medication'),form,h('h3',{},'Dose log'),h('label',{},'Day',dayInput),...occurrences.map(o=>{
-      const key=`med-dose:${o.event.id}:${o.start.toISOString()}`;const logged=rows.find(r=>r.key===key)?.value;
-      return h('div',{class:'health-dose'},h('strong',{},o.event.title),h('p',{},new Date(o.start).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}), ' · ',logged?.status||'Not logged'),...['Taken','Skipped','Not logged'].map(status=>h('button',{class:'btn small',onclick:()=>run(()=>store.setSetting(key,{status,at:new Date().toISOString()}))},status)));
-    }),!occurrences.length?h('p',{},'No scheduled doses for this day.'):nullNode(),h('p',{class:'hint'},'Edit or stop a schedule by opening its event in the calendar.'),h('h3',{},'Measurements & observations'),measurement,...history.map(r=>h('div',{class:'health-dose'},h('strong',{},r.value.kind),h('p',{},r.value.value),h('small',{},new Date(r.value.at).toLocaleString()),h('button',{class:'btn small',onclick:()=>run(()=>store.remove('settings',r.key))},'Delete reading'))));
-  }
-  const dayInput=h('input',{type:'date',value:todayKeyLocal(),onchange:()=>run(async()=>{})});
-  await render();
-  return sheet;
+import { language } from './language.js';
+import { loadHealthSnapshot,createLinkedMedicationSchedule,setScheduledDoseStatus,usePackItem,undoUsageLog,occurrenceLog } from '../data/med-health.js';
+export async function openMedications(store,{initialDate=todayKeyLocal(),initialItemId=null}={}){
+ const tr=(en,es)=>language()==='es'?es:en,body=h('div',{class:'health-panel'});
+ const sheet=openSheet({title:tr('Medications & health','Medicamentos y salud'),body});
+ const error=h('p',{role:'alert'}),doseList=h('div',{}),history=h('div',{});
+ let snap=await loadHealthSnapshot(store),busy=false;
+ const field=(en,es,type='text',value='')=>{const input=h('input',{type,value,required:true});return {input,el:h('label',{},tr(en,es),input)};};
+ const itemSelect=()=>h('select',{},h('option',{value:''},tr('Unlinked','Sin vincular')),snap.items.map(i=>h('option',{value:i.id},i.name+' ('+i.quantity+')')));
+ const link=itemSelect(),related=itemSelect(),prn=itemSelect();link.value=initialItemId||'';related.value=initialItemId||'';prn.value=initialItemId||'';
+ const name=field('Medication','Medicamento'),dose=field('Prescribed dose (include units)','Dosis prescrita (incluye unidades)'),date=field('Start date','Fecha inicial','date',initialDate),time=field('Time','Hora','time','08:00'),units=field('Units per dose','Unidades por dosis','number','1');
+ units.input.min='1';units.input.step='1';
+ const repeat=h('select',{},[['',tr('Once','Una vez')],['DAILY',tr('Daily','Diario')],['WEEKLY',tr('Weekly','Semanal')],['BIWEEKLY',tr('Every two weeks','Cada dos semanas')]].map(([v,l])=>h('option',{value:v},l)));
+ const auto=h('input',{type:'checkbox',checked:true});
+ function fill(){const item=snap.items.find(i=>i.id===link.value);if(item){name.input.value=item.name;dose.input.value=snap.tracking[item.id]?.dose_label||'';units.input.value=snap.tracking[item.id]?.units_per_use||1;}}
+ link.addEventListener('change',fill);if(initialItemId)fill();
+ const day=h('input',{type:'date',value:initialDate,onchange:()=>void render()});
+ const readingKind=h('select',{},[['Blood pressure (mmHg)','Presión arterial (mmHg)'],['Pulse (bpm)','Pulso (lpm)'],['Measured drug blood level','Concentración sanguínea medida'],['Observed peak / symptoms','Síntomas / efecto observado'],['Temperature (°C)','Temperatura (°C)'],['Weight (kg)','Peso (kg)']].map(([en,es])=>h('option',{value:en},tr(en,es))));
+ const reading=field('Reading / observation','Lectura / observación'),at=field('Measured at','Fecha y hora','datetime-local',todayKeyLocal()+'T'+new Date().toTimeString().slice(0,5));
+ async function run(fn){if(busy)return;busy=true;error.textContent='';body.setAttribute('aria-busy','true');try{await fn();await render();}catch(e){error.textContent=e.message;}finally{busy=false;body.removeAttribute('aria-busy');}}
+ const scheduleForm=h('form',{class:'form',onsubmit:e=>{e.preventDefault();void run(()=>createLinkedMedicationSchedule(store,{itemId:link.value||null,name:name.input.value,dose:dose.input.value,date:date.input.value,time:time.input.value,repeat:repeat.value,unitsPerDose:Number(units.input.value),autoDeduct:auto.checked}));}},h('label',{},tr('Link to Backpack item','Vincular con objeto de la mochila'),link),name.el,dose.el,date.el,time.el,units.el,h('label',{},tr('Repeat','Repetir'),repeat),h('label',{},auto,tr('Deduct stock when marked taken','Descontar existencias al marcar como tomada')),h('button',{class:'btn primary',type:'submit'},tr('Add to calendar','Añadir al calendario')));
+ const measure=h('form',{class:'form',onsubmit:e=>{e.preventDefault();void run(async()=>{const timestamp=new Date(at.input.value);if(!reading.input.value.trim()||!Number.isFinite(+timestamp))throw Error(tr('Enter a valid reading and date.','Ingresa una lectura y fecha válidas.'));await store.setSetting('health:'+uuid(),{kind:readingKind.value,value:reading.input.value.trim(),at:timestamp.toISOString(),date:todayKeyLocal(timestamp),itemId:related.value||null,itemName:snap.items.find(i=>i.id===related.value)?.name||null});reading.input.value='';});}},h('label',{},tr('Measurement type','Tipo de medición'),readingKind),reading.el,at.el,h('label',{},tr('Related item','Objeto relacionado'),related),h('button',{class:'btn',type:'submit'},tr('Save reading','Guardar lectura')));
+ async function render(){
+  snap=await loadHealthSnapshot(store);const key=day.value;
+  const occurrences=groupByDay(snap.events,key,key).get(key)||[];
+  const statusLabel=s=>s==='taken'?tr('Taken','Tomada'):s==='skipped'?tr('Skipped','Omitida'):tr('Not logged','Sin registrar');
+  replace(doseList,...occurrences.map(o=>{const l=occurrenceLog(snap.logs,o.event.id,o.start),link=snap.schedules[o.event.id],item=snap.items.find(i=>i.id===link?.itemId);
+   return h('div',{class:'health-dose'},h('strong',{},o.event.title),h('p',{},new Date(o.start).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' · '+statusLabel(l?.status)+(item?' · '+item.quantity+tr(' left',' restantes'):'')),h('div',{class:'inline-actions'},...['taken','skipped','not-logged'].map(status=>h('button',{class:'btn small',type:'button',onclick:()=>void run(()=>setScheduledDoseStatus(store,{event:o.event,occurrenceStart:o.start,status}))},statusLabel(status)))));}),
+   ...snap.logs.filter(l=>l.kind==='prn'&&l.date===key).map(l=>h('div',{class:'health-dose'},h('strong',{},l.itemName),h('p',{},tr('As-needed','Según necesidad')+' · '+new Date(l.at).toLocaleTimeString()+' · −'+l.stockDeducted),h('button',{class:'btn small',onclick:()=>void run(()=>undoUsageLog(store,l.key))},tr('Undo','Deshacer')))),
+   !occurrences.length&&!snap.logs.some(l=>l.date===key)?h('p',{class:'hint'},tr('No usage logged or scheduled.','No hay usos registrados ni programados.')):null);
+  replace(history,...snap.readings.filter(r=>r.date===key).map(r=>h('div',{class:'health-dose'},h('strong',{},r.kind),h('p',{},r.value),h('small',{},new Date(r.at).toLocaleString()),r.itemName?h('p',{},r.itemName):null,h('button',{class:'btn small',onclick:()=>void run(()=>store.remove('settings',r.key))},tr('Delete reading','Eliminar lectura')))));
+ }
+ body.append(h('p',{class:'hint'},tr('Tracks user-entered stock, schedules and readings; does not prescribe doses. Browser reminders are not reliable background alarms.','Registra existencias, horarios y lecturas ingresados por ti; no prescribe dosis. Los recordatorios del navegador no son alarmas fiables en segundo plano.')),error,h('h3',{},tr('Add medication','Añadir medicamento')),scheduleForm,h('h3',{},tr('Dose and usage log','Registro de dosis y usos')),h('label',{},tr('Day','Día'),day),doseList,h('div',{class:'inline-actions'},prn,h('button',{class:'btn',onclick:()=>void run(()=>usePackItem(store,{itemId:prn.value}))},tr('Log as-needed use now','Registrar uso según necesidad ahora'))),h('h3',{},tr('Measurements & observations','Mediciones y observaciones')),measure,history);
+ await render();return sheet;
 }
-function nullNode(){return document.createTextNode('');}

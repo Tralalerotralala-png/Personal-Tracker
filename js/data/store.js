@@ -227,6 +227,43 @@ export function createStore({
   }
   // A validated restore plan commits all affected tables and upload markers in
   // one IndexedDB transaction. It cannot leave a half-written local restore.
+  // Atomic compare-and-swap for local multi-table transactions.
+  async function commitBatch(operations,{source='local'}={}){
+    assertWritable();
+    if(!adapter.putBatchWithOutbox)throw Error('Atomic writes unavailable.');
+    const keyed=operations.map(op=>{
+      const def=tableDef(op.table),id=op.id??op.row?.[def.pk];
+      if(id==null)throw Error('Batch record id required.');
+      return {...op,pk:def.pk,id,key:op.table+':'+id};
+    }).sort((a,b)=>a.key.localeCompare(b.key));
+    if(new Set(keyed.map(o=>o.key)).size!==keyed.length)throw Error('Duplicate batch record.');
+    async function locked(i){
+      if(i<keyed.length){const op=keyed[i];return serialize(op.table,op.id,()=>locked(i+1));}
+      const changes=[];
+      for(const op of keyed){
+        const existing=await adapter.get(op.table,op.id);
+        if(Object.hasOwn(op,'expected')&&(existing?.updated_at??null)!==op.expected)throw Error('Record changed; refresh and retry.');
+        const now=nextTimestamp(clock,existing?.updated_at);
+        let row;
+        if(op.kind==='remove'){
+          if(!existing||existing.deleted_at)continue;
+          row={...existing,updated_at:now,deleted_at:now};
+        }else if(op.kind==='upsert'){
+          row=normalizeRow(op.table,{...existing,...op.row,[op.pk]:op.id,created_at:existing?.created_at??now,updated_at:now,deleted_at:null});
+          delete row.synced_at;
+        }else throw Error('Invalid batch operation.');
+        changes.push({table:op.table,row,entry:sync?{key:op.key,table:op.table,id:op.id,queuedAt:clock()}:null});
+      }
+      if(changes.length){
+        await adapter.putBatchWithOutbox(changes);
+        if(sync)sync.noteLocalWrite();
+        emit({type:'change',tables:[...new Set(changes.map(c=>c.table))],ids:keyed.map(o=>o.id),source});
+      }
+      return changes.map(c=>c.row);
+    }
+    return locked(0);
+  }
+
   async function applyRestorePlan(operations){
     assertWritable();
     if(!adapter.putBatchWithOutbox)throw new Error('Atomic restores are unavailable with this storage adapter.');
@@ -245,7 +282,7 @@ export function createStore({
           created_at:op.row.created_at??existing?.created_at??now,deleted_at:op.row.deleted_at??null});
         delete row.synced_at;
       }else throw new Error('Invalid restore operation');
-      changes.push({table:op.table,row,entry:{key,table:op.table,id,queuedAt:clock()}});
+      changes.push({table:op.table,row,entry:sync?{key,table:op.table,id,queuedAt:clock()}:null});
       tables.add(op.table);
     }
     await adapter.putBatchWithOutbox(changes);
@@ -288,6 +325,6 @@ export function createStore({
     subscribe,
     list, get, upsert, upsertWithMeta, moveItemLocation, remove, removeLocation, removeCategory,
     getSetting, setSetting, updateSetting,
-    importRow, applyRestorePlan, resetCache, eraseDeviceCache,
+    importRow, commitBatch, applyRestorePlan, resetCache, eraseDeviceCache,
   };
 }
