@@ -60,3 +60,11 @@
  .calendar .cal-wd{font-size:.68rem}
  .calendar .cal-primary-actions .btn{flex:1 1 auto}
 }
+
+/* Both rings are selectable at every hour, even when UV is zero. */
+.wx-dial-svg .wx-dial-uv{pointer-events:all;cursor:pointer}
+.wx-dial-svg .wx-dial-hour.active .wx-dial-uv{stroke:var(--accent);stroke-width:2}
+.wx-dial-svg .wx-dial-hour:focus-visible .wx-dial-uv{stroke:var(--accent);stroke-width:2.5}
+.wx-dial-uv-reading{display:inline-flex;align-items:center;gap:5px}
+.wx-uv-legend{border-top:1px solid var(--edge);padding-top:8px}
+.wx-clock-legend strong{color:var(--ink);font-size:.76rem}

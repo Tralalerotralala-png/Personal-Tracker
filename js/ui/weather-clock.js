@@ -35,23 +35,29 @@ export function hourToAngle(hour) {
   return 90 + hour * 15;
 }
 
+export function uvClockBand(uv){
+ if(!Number.isFinite(uv)||uv<0)return {color:'var(--panel-2, #263047)',label:tr('No data','Sin datos')};
+ if(uv<.5)return {color:'#35445e',label:tr('Near zero','Casi nulo')};
+ const labels=[['Low','Bajo'],['Moderate','Moderado'],['High','Alto'],['Very high','Muy alto'],['Extreme','Extremo']];
+ const band=uvBandIndex(uv);
+ return {color:UV_BAND_COLORS[band],label:tr(...labels[band])};
+}
 export function weatherClockDialSvg(slots, { dayRow = null, events = [], currentHour = null, selectedHour = null } = {}) {
-  const size = 244, cx = 122, cy = 122, rOut = 98, rMid = 72, rUvOut = 68, rUvIn = 58;
+  const size = 244, cx = 122, cy = 122, rOut = 98, rMid = 72, rUvOut = 69, rUvIn = 52;
   const wedges = slots.map((slot) => {
     const a0 = hourToAngle(slot.hour) + 0.8;
     const a1 = hourToAngle(slot.hour + 1) - 0.8;
     const active = selectedHour === slot.hour;
     const isNow = currentHour === slot.hour;
-    const outer = active ? rOut + 4 : rOut;
-    const d = arcSectorPath(cx, cy, outer, rMid, a0, a1);
+    const d = arcSectorPath(cx, cy, rOut, rMid, a0, a1);
     const title = escapeXml(`${slot.time} · ${slot.label}${slot.temp !== null ? ` · ${Math.round(slot.temp)}°C` : ''}${slot.uv !== null ? ` · UV ${slot.uv.toFixed(1)}` : ''}`);
-    const uvArc = slot.uv !== null && slot.uv >= 0.5
-      ? `<path d="${arcSectorPath(cx, cy, rUvOut, rUvIn, a0, a1)}" fill="${slot.uvColor}" fill-opacity="0.9"/>`
-      : '';
+    const uv = uvClockBand(slot.uv);
+    const uvTitle=escapeXml(slot.time+' · UV '+(Number.isFinite(slot.uv)?slot.uv.toFixed(1)+' · '+uv.label:uv.label));
+    const uvArc=`<path class="wx-dial-uv" data-ring="uv" d="${arcSectorPath(cx,cy,rUvOut,rUvIn,a0,a1)}" fill="${uv.color}" stroke="var(--bg, #17130f)" stroke-width="1"><title>${uvTitle}</title></path>`;
     const stroke = isNow ? 'var(--ink, #fff)' : active ? 'var(--accent, #43b9ad)' : 'var(--bg, #17130f)';
     const sw = isNow || active ? '2' : '1';
-    return `<g class="wx-dial-hour${active ? ' active' : ''}${isNow ? ' now' : ''}" data-hour="${slot.hour}" tabindex="0" role="button" aria-label="${title}">
-      <path d="${d}" fill="${slot.color}" stroke="${stroke}" stroke-width="${sw}"><title>${title}</title></path>
+    return `<g class="wx-dial-hour${active ? ' active' : ''}${isNow ? ' now' : ''}" data-hour="${slot.hour}" tabindex="${active?'0':'-1'}" role="button" aria-pressed="${active}" aria-label="${title}">
+      <path class="wx-dial-sky" data-ring="sky" d="${d}" fill="${slot.color}" stroke="${stroke}" stroke-width="${sw}"><title>${title}</title></path>
       ${uvArc}
     </g>`;
   }).join('');
@@ -75,16 +81,17 @@ export function weatherClockDialSvg(slots, { dayRow = null, events = [], current
   const mudColor = MUD_COLORS[dayRow?.label] || 'var(--accent, #43b9ad)';
   const centerTop = dayRow ? escapeXml(safeMudLabel(dayRow.label)) : tr('Weather', 'Clima');
   const centerMid = dayRow ? `${dayRow.index}/100` : '24h';
-  const centerBot = Number.isFinite(dayRow?.raw?.uvMax) ? `UV ${Math.round(dayRow.raw.uvMax)}` : '';
+  const selected=slots.find(s=>s.hour===selectedHour);
+  const centerBot=selected?selected.time+' · UV '+(Number.isFinite(selected.uv)?selected.uv.toFixed(1):'—'):'';
 
-  return `<svg class="wx-dial-svg" viewBox="0 0 ${size} ${size}" role="img" aria-label="${escapeXml(tr('Interactive 24-hour weather clock', 'Reloj climático interactivo de 24 horas'))}">
-    <circle cx="${cx}" cy="${cy}" r="${rMid - 2}" fill="var(--panel, #231c15)" stroke="var(--edge, #4a3b2a)" stroke-width="2"/>
+  return `<svg class="wx-dial-svg" viewBox="0 0 ${size} ${size}" role="group" aria-label="${escapeXml(tr('Interactive 24-hour weather clock', 'Reloj climático interactivo de 24 horas'))}">
+    <circle cx="${cx}" cy="${cy}" r="${rUvIn - 2}" fill="var(--panel, #231c15)" stroke="var(--edge, #4a3b2a)" stroke-width="2"/>
     ${wedges}
     ${marks}
     ${eventPins}
     <text x="${cx}" y="${cy - 12}" text-anchor="middle" font-size="10.5" font-weight="600" fill="${mudColor}">${centerTop}</text>
     <text x="${cx}" y="${cy + 7}" text-anchor="middle" font-size="16" font-weight="700" fill="var(--ink, #eadfc4)">${escapeXml(centerMid)}</text>
-    ${centerBot ? `<text x="${cx}" y="${cy + 23}" text-anchor="middle" font-size="10" fill="var(--ink-dim, #a39475)">${escapeXml(centerBot)}</text>` : ''}
+    ${centerBot ? `<text class="wx-dial-center-uv" x="${cx}" y="${cy + 23}" text-anchor="middle" font-size="10" fill="var(--ink-dim, #a39475)">${escapeXml(centerBot)}</text>` : ''}
   </svg>`;
 }
 
@@ -98,9 +105,21 @@ export function createInteractiveWeatherClock({ hourly, date, timezone = null, d
   const dialWrap = h('div', { class: 'wx-dial-wrap' });
   const readout = h('div', { class: 'wx-dial-readout', 'aria-live': 'polite' });
 
+  dialWrap.innerHTML = weatherClockDialSvg(slots, { dayRow, events, currentHour, selectedHour });
   function renderState() {
-    dialWrap.innerHTML = weatherClockDialSvg(slots, { dayRow, events, currentHour, selectedHour });
     const slot = slots.find((s) => s.hour === selectedHour) || slots[0];
+    for(const group of dialWrap.querySelectorAll('[data-hour]')){
+      const active=Number(group.dataset.hour)===slot.hour;
+      group.classList.toggle('active',active);
+      group.setAttribute('aria-pressed',String(active));
+      group.setAttribute('tabindex',active?'0':'-1');
+      const sky=group.querySelector('.wx-dial-sky');
+      sky?.setAttribute('stroke',group.classList.contains('now')?'var(--ink, #fff)':active?'var(--accent, #43b9ad)':'var(--bg, #17130f)');
+      sky?.setAttribute('stroke-width',active||group.classList.contains('now')?'2':'1');
+    }
+    const center=dialWrap.querySelector('.wx-dial-center-uv');
+    if(center)center.textContent=slot.time+' · UV '+(Number.isFinite(slot.uv)?slot.uv.toFixed(1):'—');
+    const uv=uvClockBand(slot.uv);
     const hourEvents = (events || []).filter((occ) => !occ.allDay && occ.start && occ.start.getHours() === slot.hour);
     readout.replaceChildren(
       h('div', { class: 'wx-dial-readout-head' },
@@ -109,7 +128,7 @@ export function createInteractiveWeatherClock({ hourly, date, timezone = null, d
         slot.temp !== null ? h('span', { class: 'wx-dial-temp' }, `${Math.round(slot.temp)}°C`) : null),
       h('div', { class: 'wx-dial-metrics' },
         h('span', {}, `${tr('Rain', 'Lluvia')}: ${slot.prob !== null ? `${Math.round(slot.prob)}%` : '—'}${slot.precip !== null && slot.precip > 0 ? ` (${slot.precip.toFixed(1)} mm)` : ''}`),
-        h('span', {}, `UV: ${slot.uv !== null ? slot.uv.toFixed(1) : '—'}`),
+        h('span', {class:'wx-dial-uv-reading'},h('i',{class:'tracker-legend-dot',style:'background:'+uv.color}), 'UV: '+(Number.isFinite(slot.uv)?slot.uv.toFixed(1)+' · '+uv.label:uv.label)),
         slot.wind !== null ? h('span', {}, `${tr('Wind', 'Viento')}: ${Math.round(slot.wind)} km/h`) : null,
         dayRow ? h('span', { class: `wx-dial-mud ${mudClass(dayRow.label)}` }, `${tr('Ground', 'Suelo')}: ${safeMudLabel(dayRow.label)} ${dayRow.index}/100`) : null),
       hourEvents.length ? h('div', { class: 'wx-dial-events' },
@@ -125,6 +144,18 @@ export function createInteractiveWeatherClock({ hourly, date, timezone = null, d
   dialWrap.addEventListener('click', (e) => pickFrom(e.target));
   dialWrap.addEventListener('mouseover', (e) => pickFrom(e.target));
   dialWrap.addEventListener('focusin', (e) => pickFrom(e.target));
+  dialWrap.addEventListener('keydown',e=>{
+    const group=e.target?.closest?.('[data-hour]');
+    if(!group)return;
+    if(e.key==='Enter'||e.key===' '){e.preventDefault();pickFrom(group);return;}
+    const step=['ArrowRight','ArrowDown'].includes(e.key)?1:['ArrowLeft','ArrowUp'].includes(e.key)?-1:0;
+    if(!step)return;
+    e.preventDefault();
+    const index=slots.findIndex(s=>s.hour===Number(group.dataset.hour));
+    selectedHour=slots[(index+step+slots.length)%slots.length].hour;
+    renderState();
+    dialWrap.querySelector('[data-hour="'+selectedHour+'"]')?.focus();
+  });
 
   renderState();
   const legendItems = ['clear', 'uvHigh', 'partly', 'cloudy', 'rain', 'storm', 'night'].map((k) =>
@@ -132,10 +163,15 @@ export function createInteractiveWeatherClock({ hourly, date, timezone = null, d
       h('i', { class: 'tracker-legend-dot', style: `background:${CLOCK_PALETTE[k].color}` }),
       tr(CLOCK_PALETTE[k].en, CLOCK_PALETTE[k].es)));
 
+  const uvLegend=[0,1,3,6,8,11,null].map(value=>{
+    const band=uvClockBand(value);
+    return h('span',{class:'wx-clock-legend-item'},h('i',{class:'tracker-legend-dot',style:'background:'+band.color}),band.label+(value===null?'':value===0?' (0–0.4)':value===1?' (0.5–2.9)':value===3?' (3–5.9)':value===6?' (6–7.9)':value===8?' (8–10.9)':' (11+)'));
+  });
   return h('section', { class: 'wx-clock-panel', 'aria-label': tr('24-hour weather clock', 'Reloj climático de 24 horas') },
     h('div', { class: 'wx-clock-panel-head' },
       h('h3', { class: 'detail-h' }, tr('24-hour weather clock', 'Reloj climático 24h')),
       h('small', { class: 'hint' }, tr('Outer ring: sky & rain · Inner ring: UV · Dots: events', 'Anillo exterior: clima · Interior: UV · Puntos: eventos'))),
     h('div', { class: 'wx-clock-layout' }, dialWrap, readout),
-    h('div', { class: 'wx-clock-legend' }, ...legendItems));
+    h('div', { class: 'wx-clock-legend' },h('strong',{},tr('Sky & rain','Clima y lluvia')),...legendItems),
+    h('div',{class:'wx-clock-legend wx-uv-legend'},h('strong',{},tr('UV index','Índice UV')),...uvLegend));
 }
