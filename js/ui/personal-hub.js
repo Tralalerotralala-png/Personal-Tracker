@@ -1,3 +1,4 @@
+import {loadHub} from '../data/hub-data.js';
 import { loadHealthSnapshot, occurrenceLog } from '../data/med-health.js';
 // Personal hub. Each entry is a separate settings row: this avoids an SQL
 // migration and prevents a simultaneous edit of one note overwriting others.
@@ -61,12 +62,7 @@ export const nextDate = (date, repeat) => {
   if(repeat==='monthly'){const originalDay=day.getDate();day.setDate(1);day.setMonth(day.getMonth()+1);const last=new Date(day.getFullYear(),day.getMonth()+1,0).getDate();day.setDate(Math.min(originalDay,last));}
   return `${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,'0')}-${String(day.getDate()).padStart(2,'0')}`;
 };
-export async function loadHub(store) {
-  const rows = await store.list('settings', { where: r => /^hub_(task|note|expense):/.test(r.key) || r.key.startsWith('item_tracking:') });
-  const types = Object.fromEntries(TYPES.map(type => [type, rows.filter(r => r.key.startsWith(`hub_${type}:`)).map(r => ({...r.value, id:r.key.split(':')[1], lastChangedAt:r.updated_at||r.created_at||r.value?.lastChangedAt||null}))]));
-  types.tracking = Object.fromEntries(rows.filter(r=>r.key.startsWith('item_tracking:')).map(r=>[r.key.slice(14),r.value]));
-  return types;
-}
+export {loadHub} from '../data/hub-data.js';
 export async function collectAlerts(store, hub) {
   const [items, categories, events, defaults] = await Promise.all([
     store.list('items'), store.list('categories'), store.list('events'), store.getSetting('category_tracking_defaults')

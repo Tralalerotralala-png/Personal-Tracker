@@ -32,5 +32,5 @@ test('local atomic restore and batch do not create orphan outbox records',async(
  await store.commitBatch([{kind:'upsert',table:'settings',row:{key:'example',value:1}}]);
  await store.applyRestorePlan([{kind:'import',table:'settings',row:{key:'example',value:2}}]);
  assert.equal(await store.getSetting('example'),2);
- assert.deepEqual(await adapter.list('outbox'),[]);
+ assert.deepEqual(await adapter.getAll('outbox'),[]);
 });
