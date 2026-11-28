@@ -4,7 +4,7 @@ Offline-first, single-owner web dashboard built with vanilla JavaScript, CSS, an
 
 ## Features
 
-- **Dashboard:** Configurable widget grid, themes, and pixel-art icons.
+- **Dashboard:** Configurable widget grid, themes, and optional Classic pixel, Kubai layered, or minimal navigation and dashboard icons.
 - **Inventory & Media Library:** Track items, locations, photos, games, books, films, albums, and optional cloud-backed audio or game saves.
 - **Calendar & Tracking:** Recurring events, ICS import, reminders, medication schedules, expenses, notes, and a passphrase-encrypted journal.
 - **Weather & Calendar Clock:** Unified color-coded 24-hour weather clock linking hourly sky/rain, UV index, ground mud modeling, 7-day forecasts, and Calendar events across full views and widgets.
@@ -47,4 +47,4 @@ Entry point: `index.html`, modules in `js/`, styles in `css/app.css`, generated 
 
 ## License
 
-GNU AGPL-3.0. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The locally bundled [Kubai Icons](https://github.com/kubai087/kubai-icons) subset retains its separate MIT copyright and permission notice in [`js/ui/kubai-icons.js`](js/ui/kubai-icons.js). Previously distributed versions remain subject to their original license.

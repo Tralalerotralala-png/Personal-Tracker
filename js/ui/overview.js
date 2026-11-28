@@ -1,6 +1,7 @@
 // The Overview tab: all your widgets on one screen, arranged by the layout you
 // chose. On a phone widgets stack in one column using the phone layout.
 import { h, replace } from './dom.js';
+import { kubaiIconSvg, currentIconStyle } from './kubai-icons.js';
 import { createWidgetCard } from '../widgets/registry.js';
 import { loadLayout } from '../widgets/store.js';
 import { readingOrder } from '../widgets/layout.js';
@@ -21,6 +22,16 @@ export function createOverviewView({ store, ctx }) {
   const el = h('div', { class: 'view overview' });
   const wide = typeof matchMedia === 'function' ? matchMedia('(min-width: 900px)') : { matches: true, addEventListener() {} };
   let cards=[],renderRevision=0,destroyed=false,lastDay='';
+  const iconKeys={audio:'audio',calendar:'calendar',loot:'loot',feed:'feed',stats:'stats',clock:'clock',currency:'currency',recent:'recent',games:'games',phrase:'phrase'};
+  function updateWidgetIcon(card){
+    const head=card.querySelector('.widget-head');
+    if(!head)return;
+    head.querySelector('.kubai-widget-icon')?.remove();
+    const svg=kubaiIconSvg(iconKeys[card.dataset.kubaiWidget],currentIconStyle());
+    if(svg)head.prepend(h('span',{class:'kubai-widget-icon','aria-hidden':'true',html:svg}));
+  }
+  const refreshWidgetIcons=()=>{for(const card of cards)updateWidgetIcon(card.el);};
+  window.addEventListener('tracker-icon-style-change',refreshWidgetIcons);
   const profile=()=>wide.matches?'desktop':'mobile';
   function clear(){
     ++renderRevision; // invalidate a pending layout load before removing cards
@@ -81,6 +92,7 @@ export function createOverviewView({ store, ctx }) {
       for(const item of (p==='mobile'?readingOrder(layout):layout)){
         const card=createWidgetCard(item.id,ctx,{link:true});
         card.el.setAttribute('role','listitem');
+        card.el.dataset.kubaiWidget=item.id;updateWidgetIcon(card.el);
         if (p === 'desktop') {
           card.el.style.gridColumn=`${item.x+1} / span ${item.w}`;
           card.el.style.gridRow=`${item.y+1} / span ${item.h}`;
@@ -130,6 +142,7 @@ export function createOverviewView({ store, ctx }) {
       clearInterval(timer);
       document.removeEventListener('visibilitychange',checkDay);
       window.removeEventListener('focus',checkDay);
+      window.removeEventListener('tracker-icon-style-change',refreshWidgetIcons);
     },
   };
 }

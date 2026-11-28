@@ -1,5 +1,7 @@
 // Settings sheet: account, sync, rarity meanings, categories, display, backup.
 import { h, replace, toast, openSheet, confirmDialog, promptDialog } from './dom.js';
+import { normalizeIconStyle, kubaiIconSvg } from './kubai-icons.js';
+import { navGlyphSvg } from './pixel-icon.js';
 import { language, t, categoryLabel } from './language.js';
 import { TRACK_FIELDS, TRACK_LABELS, categoryFields } from '../data/tracking.js';
 import { openPersonalHub } from './personal-hub.js';
@@ -275,6 +277,17 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
   const paletteColors = [ ['Background', 'background_color', '#17130f'], ['Panels', 'panel_color', '#231c15'], ['Secondary panels', 'panel_secondary_color', '#2e251c'], ['Text', 'text_color', '#eadfc4'], ['Muted text', 'muted_color', '#a39475'], ['Borders', 'border_color', '#4a3b2a'] ];
   const customColors = paletteColors.map(([label,key,def]) => h('label', { class: 'theme-color-field' }, h('span', {}, label), h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(ui?.[key] || '') ? ui[key] : def, onchange: async e => { await store.setSetting('ui', { ...(await store.getSetting('ui')), [key]:e.target.value,theme_preset:'custom' }); updateChoices('custom'); window.dispatchEvent(new Event('tracker-theme-refresh')); } })));
   const panelOpacity = h('input',{type:'range',min:65,max:100,step:5,value:Math.round(100*(ui?.panel_opacity??1)),onchange:async e=>{await store.setSetting('ui',{...(await store.getSetting('ui')),panel_opacity:Number(e.target.value)/100});window.dispatchEvent(new Event('tracker-theme-refresh'));}});
+  const iconStyleLabel=language()==='es'?'Estilo de iconos':'Icon style';
+  const iconStylePreview=h('div',{class:'kubai-style-preview','aria-hidden':'true'});
+  const drawIconStyle=value=>{
+    iconStylePreview.replaceChildren(...['board','calendar','expenses','gear'].map(key=>h('span',{class:'kubai-preview',html:kubaiIconSvg(key,value)||navGlyphSvg(key)})));
+  };
+  const iconStyle=h('select',{id:'st-icon-style','aria-label':iconStyleLabel,onchange:async e=>{
+    const value=normalizeIconStyle(e.target.value);
+    await store.setSetting('ui',{...(await store.getSetting('ui')),icon_style:value});
+    drawIconStyle(value);window.dispatchEvent(new Event('tracker-theme-refresh'));
+  }},[['classic','Classic pixel','Píxel clásico'],['kubai','Kubai layered','Kubai con volumen'],['minimal','Minimal line','Línea minimalista']].map(([value,en,es])=>h('option',{value,selected:normalizeIconStyle(ui?.icon_style)===value},language()==='es'?es:en)));
+  drawIconStyle(normalizeIconStyle(ui?.icon_style));
   const spriteMotion=h('select',{'aria-label':'Sprite animation',onchange:async e=>{await store.setSetting('ui',{...(await store.getSetting('ui')),sprite_motion:e.target.value});window.dispatchEvent(new Event('tracker-theme-refresh'));}},[['static','Static sprite depth','Profundidad estática'],['subtle','Reactive sprites','Sprites interactivos'],['lively','Animated idle sprites','Sprites animados en reposo']].map(([value,en,es])=>h('option',{value,selected:(ui?.sprite_motion||'subtle')===value},language()==='es'?es:en)));
   const spriteStyle=h('select',{'aria-label':'Inventory sprite style',onchange:async e=>{
     await store.setSetting('ui',{...(await store.getSetting('ui')),sprite_style:e.target.value==='flat'?'flat':'stack'});
@@ -429,6 +442,8 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
     h('label', {}, 'Accent color'), accentColor,
     h('p', { class: 'hint' }, 'Customize each part of the palette. Changes sync with your account.'), ...customColors,
     h('label', {}, 'Panel opacity'), panelOpacity,
+    h('label',{for:'st-icon-style'},iconStyleLabel),iconStyle,iconStylePreview,
+    h('p',{class:'hint'},language()==='es'?'Los iconos personalizados, el clima, la luna y los objetos conservan su diseño.':'Custom icons, live weather, moon and inventory objects retain their design.'),
     h('label',{},language()==='es'?'Estilo de sprites':'Sprite style'),spriteStyle,
     h('label',{},language()==='es'?'Animación de sprites':'Sprite animation'),spriteMotion,
     h('label', {class:'check'}, lessMotion, 'Reduce animations'),

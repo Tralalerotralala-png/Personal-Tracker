@@ -5,6 +5,7 @@ document.documentElement.lang = locale();
 import { createPhotos } from './photos.js';
 import { h, toast, openSheet, replace } from './ui/dom.js';
 import { glyphSvg, weatherGlyph, weatherIconSvg, navGlyphSvg, packAppearance, PACK_SHAPES, PACK_COLORS } from './ui/pixel-icon.js';
+import { normalizeIconStyle, currentIconStyle, kubaiIconSvg, installKubaiMotion } from './ui/kubai-icons.js';
 import { createInventoryView } from './ui/inventory.js';
 import { createMudView } from './ui/mud.js';
 import { createCalendarView } from './ui/calendar.js';
@@ -118,6 +119,10 @@ async function applyDisplay() {
   document.documentElement.style.setProperty('--panel-opacity', `${Math.max(.65,Math.min(1,Number(ui?.panel_opacity) || 1))}`);
   document.documentElement.classList.toggle('reduce-animations', Boolean(ui?.reduce_animations));
   document.documentElement.dataset.spriteMotion=['static','subtle','lively'].includes(ui?.sprite_motion)?ui.sprite_motion:'subtle';
+  const previousIconStyle=document.documentElement.dataset.iconStyle;
+  document.documentElement.dataset.iconStyle=normalizeIconStyle(ui?.icon_style);
+  if(previousIconStyle!==document.documentElement.dataset.iconStyle)window.dispatchEvent(new Event('tracker-icon-style-change'));
+  window.dispatchEvent(new Event('tracker-kubai-motion-refresh'));
   const previousSpriteStyle=document.documentElement.dataset.spriteStyle;
   document.documentElement.dataset.spriteStyle=ui?.sprite_style==='flat'?'flat':'stack';
   if(previousSpriteStyle&&previousSpriteStyle!==document.documentElement.dataset.spriteStyle)
@@ -292,7 +297,12 @@ const packIcon=packNav?.querySelector('.slot-icon');
 const PACK_KEY='tracker-pack-appearance-v1';
 const readPack=()=>{try{return packAppearance(JSON.parse(localStorage.getItem(PACK_KEY)||'{}'));}catch{return packAppearance();}};
 let packSheet=null;
-function refreshPackIcon(){if(packIcon)packIcon.innerHTML=navGlyphSvg('pack',readPack());}
+function refreshPackIcon(){
+ if(!packIcon)return;
+ const appearance=readPack(),original=packAppearance();
+ const custom=appearance.shape!==original.shape||appearance.color!==original.color;
+ packIcon.innerHTML=(!custom&&kubaiIconSvg('pack',currentIconStyle()))||navGlyphSvg('pack',appearance);
+}
 function customizePack(){
  if(packSheet)return;
  let draft=readPack();const es=document.documentElement.lang.startsWith('es'),tr=(a,b)=>es?b:a;
@@ -331,8 +341,12 @@ function applyNavIconChoices(){
   if(alt){el.innerHTML=navGlyphSvg(alt.glyph,alt);el.style.color=alt.color;}
   else{
    el.style.removeProperty('color');
-   if(route==='games')el.replaceChildren(libraryNavArt());
-   else if(route!=='mud'&&route!=='diary')el.innerHTML=navGlyphSvg(glyph);
+   if(route==='mud'||route==='diary')continue;
+   const key=route==='hub'?'hub':glyph;
+   const modern=kubaiIconSvg(key,currentIconStyle());
+   if(modern)el.innerHTML=modern;
+   else if(route==='games')el.replaceChildren(libraryNavArt());
+   else el.innerHTML=navGlyphSvg(key);
   }
  }
 }
@@ -353,7 +367,9 @@ function customizeNavigationIcon(initialRoute='overview'){
   glyphSelect.value=selected?.glyph||'default';
   color.value=selected?.color||'#509e85';
   const defaultGlyph=alternateRoutes.find(([key])=>key===route)?.[2]||'board';
-  if(route==='games'&&!selected)preview.replaceChildren(libraryNavArt());
+  const modern=!selected&&kubaiIconSvg(route==='hub'?'hub':defaultGlyph,currentIconStyle());
+  if(modern)preview.innerHTML=modern;
+  else if(route==='games'&&!selected)preview.replaceChildren(libraryNavArt());
   else preview.innerHTML=navGlyphSvg(selected?.glyph||defaultGlyph,selected||{});
  }
  routeSelect.addEventListener('change',draw);
@@ -642,6 +658,16 @@ replace(root, h('a', { class: 'skip-link', href: '#main', onclick: e => { e.prev
   store.adapter.kind==='memory'?h('div',{class:'temporary-storage-banner',role:'alert'},'Temporary device storage: changes may disappear after a refresh. Export a backup before leaving this page.'):null,
   ctx.offlineAuthorized?h('div',{class:'verified-offline-banner',role:'status'},'Offline device mode: previously verified account data is available. Uploads resume when you reconnect.'):null,
   main,nav,audioPlayer.el);
+function refreshShellIconStyle(){
+  applyNavIconChoices();refreshPackIcon();
+  const style=currentIconStyle();
+  const gear=header.querySelector('.gear-icon');
+  if(gear)gear.innerHTML=kubaiIconSvg('gear',style)||navGlyphSvg('gear');
+  captureButton.innerHTML=kubaiIconSvg('capture',style)||'+';
+}
+refreshShellIconStyle();
+window.addEventListener('tracker-icon-style-change',refreshShellIconStyle);
+installKubaiMotion(document);
 startTranslations(document.body);
 
 const mountPromises = new Map();

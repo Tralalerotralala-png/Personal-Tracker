@@ -3,7 +3,7 @@
 //  - Fonts and the Supabase script (CDN) are cached the same way.
 //  - Requests to Supabase itself are never touched (sync handles those).
 // Bump VERSION whenever you deploy, so installed copies notice the update.
-const VERSION = 'v141';
+const VERSION = 'v142';
 const SHELL = `tracker-shell-${VERSION}`;
 const RUNTIME = `tracker-runtime-${VERSION}`;
 const OWNED_CACHE_PREFIXES = ['tracker-shell-', 'tracker-runtime-'];
@@ -13,6 +13,7 @@ const PRECACHE = [
   './index.html',
   './manifest.webmanifest',
   './css/app.css',
+  './css/kubai.css',
   './css/shelf-drag.css',
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',
@@ -91,6 +92,7 @@ const PRECACHE = [
   './js/ui/personal-hub.js',
   './js/ui/expenses.js',
   './js/ui/pixel-icon.js',
+  './js/ui/kubai-icons.js',
   './js/ui/pharmacy-icons.js',
   './js/ui/inventory-assets.js',
   './js/ui/place-search.js',

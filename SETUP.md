@@ -85,6 +85,7 @@ Architecture and visual specification for Personal Tracker.
 - **Aesthetic:** Tactile pixel-craft interface with notched polygon corners (`--notch: 3px`), stepped pixel-depth SVG icons, subtle top-bevel highlights, and low-elevation drop shadows.
 - **Color Architecture:** All surfaces derive from semantic CSS custom properties (`--bg`, `--panel`, `--panel-2`, `--edge`, `--edge-hi`, `--ink`, `--ink-dim`, `--accent`, `--accent-ink`, `--ok`, `--warn`, `--danger`) with automatic contrast calculation for `--accent-ink` and `data-color-mode` (`dark` / `light`).
 - **Themes:** Curated dark and light presets (including *Classic*, *Obsidian Gold*, *Matcha Studio*, *Solarized Slate*, *Velvet Noir*, *Vault Terminal*, *Midnight Observatory*, *Paper Archive*) plus per-token customization and up to 30 saved palettes.
+- **Icon style:** Settings → Appearance → Icon style offers Classic pixel (default), Kubai layered (with two-tone finance and line controls), and Minimal line. Only shell and Overview header icons change. Live weather and moon symbols, inventory art, custom navigation overrides, and the Wallpaper Engine view remain unchanged. The icon subset is bundled locally and follows theme colors. No icon request leaves the device.
 - **Motion & Accessibility:** All transitions and ambient effects respect `prefers-reduced-motion` and the in-app `reduce_animations` flag. Numeric metrics use `tabular-nums`; keyboard focus uses inset rings compatible with clipped surfaces.
 
 ### Unified 24-Hour Weather Clock

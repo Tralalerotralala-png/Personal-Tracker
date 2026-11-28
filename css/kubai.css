@@ -1,0 +1,12 @@
+/* Optional app-shell icon set; intentionally excluded from Wallpaper Engine. */
+.kubai-icon { display:inline-block; color:var(--accent); overflow:visible; vertical-align:middle; flex-shrink:0; pointer-events:none; }
+.kubai-duotone { --kd-b:color-mix(in srgb,currentColor 50%,var(--ink)); }
+.hotbar .slot .slot-icon > .kubai-icon,.gear .gear-icon > .kubai-icon { filter:none; image-rendering:auto; shape-rendering:geometricPrecision; }
+:root .slot-icon > .kubai-icon,:root .gear-icon > .kubai-icon { animation:none!important; transform:none!important; }
+.quick-capture-trigger > .kubai-icon { width:1.25em; height:1.25em; }
+.kubai-widget-icon { display:inline-flex; flex:0 0 1.3em; width:1.3em; height:1.3em; align-self:center; }
+.kubai-widget-icon > .kubai-icon { width:100%; height:100%; }
+.widget-head:has(.kubai-widget-icon) .widget-title { margin-inline-end:auto; min-width:0; }
+.kubai-style-preview { display:flex; gap:.6rem; align-items:center; }
+.kubai-preview { display:inline-flex; align-items:center; justify-content:center; width:2.2rem; height:2.2rem; }
+.kubai-preview svg { width:100%; height:100%; }
