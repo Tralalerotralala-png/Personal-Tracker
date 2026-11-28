@@ -284,7 +284,7 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
   };
   const iconStyle=h('select',{id:'st-icon-style','aria-label':iconStyleLabel,onchange:async e=>{
     const value=normalizeIconStyle(e.target.value);
-    await store.setSetting('ui',{...(await store.getSetting('ui')),icon_style:value});
+    await store.updateSetting('ui',current=>({...current,icon_style:value}),DEFAULT_SETTINGS.ui);
     drawIconStyle(value);window.dispatchEvent(new Event('tracker-theme-refresh'));
   }},[['classic','Classic pixel','Píxel clásico'],['kubai','Kubai layered','Kubai con volumen'],['minimal','Minimal line','Línea minimalista']].map(([value,en,es])=>h('option',{value,selected:normalizeIconStyle(ui?.icon_style)===value},language()==='es'?es:en)));
   drawIconStyle(normalizeIconStyle(ui?.icon_style));

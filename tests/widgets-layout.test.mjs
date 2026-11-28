@@ -713,6 +713,7 @@ test('rapid reading writes preserve bookmark and both articles',async()=>{
     const ids=[...a.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);
     assert.equal(new Set(ids).size,ids.length);
     for(const id of ids)assert.ok(!b.includes('id="'+id+'"'));
+    for(const ref of a.matchAll(/url\(#([^)]+)\)/g))assert.ok(ids.includes(ref[1]),'missing SVG definition '+ref[1]);
     assert.match(a,style==='minimal'?/kubai-line/:key==='expenses'||key==='currency'?/kubai-duotone/:key==='gear'||key==='capture'?/kubai-line/:/kubai-layered/);
    }
   }

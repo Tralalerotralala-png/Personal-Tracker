@@ -2289,7 +2289,7 @@ export function installKubaiMotion(root=document) {
   }
   const handle=(channel,on)=>e=>{
     const target=targetFor(e);
-    if(!target||target.contains(e.relatedTarget))return;
+    if(!target||(e.relatedTarget instanceof Node&&target.contains(e.relatedTarget)))return;
     if(channel==='hover'&&e.pointerType&&e.pointerType!=='mouse')return;
     if(channel==='focus'&&on&&!e.target.matches(':focus-visible'))return;
     update(target,channel,on);
