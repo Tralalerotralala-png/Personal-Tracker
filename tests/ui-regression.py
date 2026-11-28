@@ -442,6 +442,26 @@ for width,height in [(390,844),(1280,900)]:
         picker.locator('input[aria-label="Icon color"]').fill("#bc6745")
         picker.get_by_role("button",name="Save icons").click()
         assert page.evaluate("JSON.parse(localStorage.getItem('tracker-nav-icon-choices-v1')).games.glyph")=="gear"
+        # The optional Kubai modes update both the shell and Overview immediately.
+        icon_style=page.locator("#st-icon-style")
+        assert icon_style.input_value()=="classic"
+        for style,kind in [("kubai","layered"),("minimal","line")]:
+            icon_style.select_option(style)
+            page.wait_for_function("(style)=>document.documentElement.dataset.iconStyle===style",arg=style)
+            page.locator('.slot[data-route="calendar"] svg.kubai-'+kind).wait_for(state="attached")
+            assert page.locator('.slot[data-route="expenses"] svg.kubai-'+("duotone" if style=="kubai" else "line")).count()==1
+            assert page.locator('.top .gear svg.kubai-line').count()==1
+            assert page.locator('.slot[data-route="games"] .slot-icon svg.kubai-icon').count()==0,"User's custom library icon was replaced"
+            assert page.locator('.slot[data-route="mud"] .slot-icon svg.kubai-icon').count()==0
+            assert page.locator('.slot[data-route="diary"] .slot-icon svg.kubai-icon').count()==0
+            assert page.locator('.kubai-style-preview svg.kubai-icon').count()==4
+            assert page.locator('.overview .widget-head svg.kubai-icon').count()>=1
+            assert page.evaluate("""() => {
+              const ids=[...document.querySelectorAll('svg.kubai-icon [id]')].map(el=>el.id);
+              return ids.length===new Set(ids).size;
+            }"""),"Kubai SVG definition IDs collided"
+        icon_style.select_option("kubai")
+        page.wait_for_function("()=>document.documentElement.dataset.iconStyle==='kubai'")
         # Light palette controls must remain readable, including selected nav and primary actions.
         for palette,preset in [("Lavender Dawn","dawn"),("Paper Archive","parchment")]:
             page.locator(".theme-choice",has_text=palette).click()
@@ -464,6 +484,15 @@ for width,height in [(390,844),(1280,900)]:
         page.reload(wait_until="domcontentloaded")
         page.locator(".top .gear").wait_for(timeout=25000)
         assert "#bc6745" in page.locator('.slot[data-route="games"] .slot-icon').inner_html()
+        page.wait_for_function("()=>document.documentElement.dataset.iconStyle==='kubai'")
+        assert page.locator('.slot[data-route="calendar"] svg.kubai-layered').count()==1
+        # Restore classic before the remaining visual regressions.
+        page.locator(".top .gear").click()
+        page.locator(".settings-tabs button",has_text="Appearance").click()
+        page.locator("#st-icon-style").select_option("classic")
+        page.wait_for_function("()=>document.documentElement.dataset.iconStyle==='classic'")
+        assert page.locator(".hotbar svg.kubai-icon, .top svg.kubai-icon").count()==0
+        page.keyboard.press("Escape")
         if width<899:
             page.evaluate("location.hash='#expenses'")
             page.locator('.slot[data-route="expenses"][aria-current="page"]').wait_for(timeout=10000)

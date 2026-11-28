@@ -693,3 +693,43 @@ test('rapid reading writes preserve bookmark and both articles',async()=>{
  await updateReading(store,a,{read:false});const rows=await readingIndex(store);assert.equal(rows['s:a'].read,false);assert.equal(rows['s:a'].saved,true);assert.equal(rows['s:b'].read,true);
 });
 }
+
+{
+ const { kubaiIconSvg, normalizeIconStyle, kubaiMotionAllowed } = await import('../js/ui/kubai-icons.js');
+ const test = _m0.default ?? _m0;
+ const assert = _m1.default ?? _m1;
+ const read = p=>_m2.readFileSync(new URL('../'+p,import.meta.url),'utf8');
+ test('optional local Kubai icons cover every supported shell and dashboard key',()=>{
+  const keys=['board','pack','calendar','feed','games','hub','expenses','gear','capture','clock','audio','phrase','loot','stats','recent','currency','notebook','chart'];
+  for(const key of keys){
+   assert.equal(kubaiIconSvg(key,'classic'),'');
+   for(const style of ['kubai','minimal']){
+    const a=kubaiIconSvg(key,style),b=kubaiIconSvg(key,style);
+    assert.match(a,/^<svg .*aria-hidden="true" focusable="false">/);
+    assert.match(a,/<(?:path|rect|circle)\b/);
+    assert.doesNotMatch(a,/<(?:script|foreignObject)\b|\bon\w+\s*=/i);
+    assert.doesNotMatch(a,/\b(?:undefined|NaN)\b/);
+    assert.match(a,/<\/svg>$/);
+    const ids=[...a.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);
+    assert.equal(new Set(ids).size,ids.length);
+    for(const id of ids)assert.ok(!b.includes('id="'+id+'"'));
+    for(const ref of a.matchAll(/url\(#([^)]+)\)/g))assert.ok(ids.includes(ref[1]),'missing SVG definition '+ref[1]);
+    assert.match(a,style==='minimal'?/kubai-line/:key==='expenses'||key==='currency'?/kubai-duotone/:key==='gear'||key==='capture'?/kubai-line/:/kubai-layered/);
+   }
+  }
+  assert.equal(normalizeIconStyle('invalid'),'classic');
+  assert.equal(kubaiIconSvg('__proto__','kubai'),'');
+  assert.equal(kubaiIconSvg('"><script>','minimal'),'');
+ });
+ test('Kubai preference is offline, license is MIT, and motion respects both settings',()=>{
+   const root={classList:{contains:()=>false},dataset:{spriteMotion:'subtle'}};
+   assert.equal(kubaiMotionAllowed(root),true);
+   assert.equal(kubaiMotionAllowed(root,true),false);
+   assert.equal(kubaiMotionAllowed({...root,dataset:{spriteMotion:'static'}}),false);
+   assert.equal(kubaiMotionAllowed({...root,classList:{contains:()=>true}}),false);
+   assert.match(read('sw.js'),/['"]\.\/js\/ui\/kubai-icons\.js['"]/);
+   assert.match(read('sw.js'),/['"]\.\/css\/kubai\.css['"]/);
+   assert.match(read('LICENSE'),/^MIT License/);
+   assert.match(read('js/ui/kubai-icons.js'),/Copyright \(c\) 2026 Kubai087 and the Kubai Icons contributors/);
+ });
+}
