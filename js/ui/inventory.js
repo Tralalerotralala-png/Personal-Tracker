@@ -401,7 +401,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     }
     for(const b of normalizeBoxes(initialMeta.extra_boxes))addBox(b);
     boxPanel.append(h('button',{type:'button',class:'btn small',onclick:()=>{const n=Math.max(0,Math.floor(Number(maximum.value)||0));addBox({current:n,maximum:n});}},t('Add another box')));
-    qty.addEventListener('input',updateBoxTotal);maximum.addEventListener('input',updateBoxTotal);updateBoxTotal();
+    qty.addEventListener('input',()=>{const n=Number(qty.value);if(qty.value!==''&&Number.isInteger(n)&&n>=0&&n>Number(maximum.value))maximum.value=qty.value;updateBoxTotal();});maximum.addEventListener('input',updateBoxTotal);updateBoxTotal();
     const threshold = h('input', { type: 'number', min: 0, step: 1, value: initialMeta.low_stock_threshold });
     const quantityPercent = h('input', { type: 'checkbox', checked: initialMeta.quantity_percent });
     const showMaximum = h('input', { type: 'checkbox', checked: initialMeta.show_max_quantity });
