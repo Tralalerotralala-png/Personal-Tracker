@@ -76,7 +76,7 @@ export function shelfManagementButton({language,getData,kind,remove}){
 }
 
 // Fixed geometry, independent of the original artwork's pixel dimensions.
-const CASES=Object.freeze({games:[112,168,13],films:[112,168,13],books:[112,168,19],albums:[124,124,8]});
+const CASES=Object.freeze({games:[112,168,13],films:[112,168,13],books:[112,168,19],albums:[124,124,8],inventory:[104,104,8]});
 export function shelfDragDimensions(kind){return [...(CASES[kind]||CASES.games)];}
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 export function shelfDragPose(dx,dy,over=false,reduced=false){
@@ -87,6 +87,29 @@ export function shelfDragPose(dx,dy,over=false,reduced=false){
 
 function makeAvatar(button,kind,title){
  const [w,ht,depth]=shelfDragDimensions(kind);
+ if(kind==='inventory'){
+  // Preserve the real sprite or photo silhouette: no rectangular case or
+  // resolution-dependent native drag image.
+  const original=button.querySelector('.art');
+  const art=original?.cloneNode(true)||h('span',{class:'inventory-avatar-fallback'},title);
+  art.classList.remove('art');art.classList.add('inventory-avatar-art');
+  art.removeAttribute('id');art.removeAttribute('style');
+  art.querySelectorAll('img').forEach(img=>{img.loading='eager';img.draggable=false;});
+  // Namespaced SVG definitions avoid collisions with the original tile.
+  const prefix='held-'+Math.random().toString(36).slice(2)+'-';
+  const ids=new Map();
+  art.querySelectorAll('[id]').forEach(n=>{const id=n.id;ids.set(id,prefix+id);n.id=prefix+id;});
+  if(ids.size)for(const n of art.querySelectorAll('*'))for(const a of [...n.attributes]){
+   let v=a.value.replace(/url\(#([^)]*)\)/g,(m,id)=>ids.has(id)?'url(#'+ids.get(id)+')':m);
+   if((a.localName==='href')&&v.startsWith('#')&&ids.has(v.slice(1)))v='#'+ids.get(v.slice(1));
+   if(v!==a.value)n.setAttributeNS(a.namespaceURI,a.name,v);
+  }
+  const object=h('div',{class:'shelf-avatar-object inventory-avatar-object'},art);
+  const node=h('div',{class:'shelf-avatar shelf-avatar-inventory','aria-hidden':'true'},h('div',{class:'shelf-avatar-shadow'}),object);
+  node.style.setProperty('--case-w',w+'px');node.style.setProperty('--case-h',ht+'px');
+  document.body.append(node);
+  return {node,object,w,ht};
+ }
  const original=button.querySelector('.library-cover-art')||button.querySelector('img,.game-placeholder');
  const art=original?.cloneNode(true)||h('span',{class:'shelf-avatar-placeholder'},title);
  art.removeAttribute('id');art.removeAttribute('style');art.removeAttribute('draggable');
@@ -104,12 +127,13 @@ function makeAvatar(button,kind,title){
  return {node,object,w,ht};
 }
 
-export function createShelfDrag({host,language,kind='games',shelves,move}){
+export function createShelfDrag({host,language,kind='games',shelves,move,labelFor=name=>name}){
  const es=()=>language()==='es';
  const tr=(en,spanish)=>es()?spanish:en;
- const reduced=()=>document.documentElement.classList.contains('reduce-animations')||Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+ const inventoryMode=kind==='inventory';
+ const reduced=()=>document.documentElement.classList.contains('reduce-animations')||document.documentElement.dataset.spriteMotion==='static'||Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
  const dock=h('div',{class:'shelf-drag-dock',hidden:true});
- const hint=h('p',{class:'shelf-drag-hint'},tr('Drag a cover to another shelf. Focus a cover and press M to move it.','Arrastra una portada a otro estante. Selecciona una portada y pulsa M para moverla.'));
+ const hint=h('p',{class:'shelf-drag-hint'},inventoryMode?tr('Drag an item to a place, or focus it and press M.','Arrastra un objeto a un lugar o selecciónalo y pulsa M.'):tr('Drag a cover to another shelf. Focus a cover and press M to move it.','Arrastra una portada a otro estante. Selecciona una portada y pulsa M para moverla.'));
  const destinations=h('div',{class:'shelf-drag-destinations'});
  const label=h('strong',{'aria-live':'polite'});
  const cancel=h('button',{type:'button',class:'btn small',onclick:()=>finish(true)},tr('Cancel','Cancelar'));
@@ -144,7 +168,8 @@ export function createShelfDrag({host,language,kind='games',shelves,move}){
   busy=true;
   try{
    await move(item.id,to,item.from);
-   const message=tr('Moved '+item.title+' to '+to,'Se movió '+item.title+' a '+to);
+   const destination=labelFor(to);
+   const message=tr('Moved '+item.title+' to '+destination,'Se movió '+item.title+' a '+destination);
    toast(message,undo?{}:{action:{label:tr('Undo','Deshacer'),onClick:()=>void transfer({...item,from:to},item.from,true)}});
   }catch(error){console.warn('Shelf move failed',error);toast(tr('Could not move item. Refresh and try again.','No se pudo mover. Actualiza e inténtalo de nuevo.'));}
   finally{busy=false;}
@@ -172,11 +197,11 @@ export function createShelfDrag({host,language,kind='games',shelves,move}){
  function begin(button,row,from,keyboard){
   if(busy)return false;
   const names=[...new Set(shelves())].filter(x=>x!==from);
-  if(!names.length){toast(tr('Create another shelf first.','Crea otro estante primero.'));return false;}
+  if(!names.length){toast(inventoryMode?tr('Create another place first.','Crea otro lugar primero.'):tr('Create another shelf first.','Crea otro estante primero.'));return false;}
   current={id:row.id,title:row.title,from,button};
   label.textContent=tr('Move '+row.title+' to…','Mover '+row.title+' a…');
   replace(destinations,names.map(name=>{
-   const b=h('button',{type:'button',class:'btn shelf-drag-destination',onclick:()=>drop(name,b)},name);
+   const b=h('button',{type:'button',class:'btn shelf-drag-destination',onclick:()=>drop(name,b)},labelFor(name));
    return target(b,name);
   }));
   host.classList.add('shelf-drag-active');button.classList.add('shelf-drag-source');
@@ -207,7 +232,7 @@ export function createShelfDrag({host,language,kind='games',shelves,move}){
  }
  function tick(now){
   const g=grab;if(!g?.active)return;
-  if(!host.isConnected||!g.button.isConnected){cancelPointer();return;}
+  if(!host.isConnected||!g.button.isConnected||host.closest('[hidden]')){cancelPointer();return;}
   const dt=clamp((now-(g.last||now-16))/16.67,.3,2.5);g.last=now;
   scrollNearEdge(g,dt);hit(g);
   const quiet=reduced(),dx=g.tx-g.x,dy=g.ty-g.y;
@@ -237,7 +262,7 @@ export function createShelfDrag({host,language,kind='games',shelves,move}){
  }
  function cover(button,row,from){
   button.draggable=false;button.classList.add('shelf-grabbable');
-  button.title=tr('Drag to another shelf, or press M to move','Arrastra a otro estante o pulsa M para mover');
+  button.title=inventoryMode?tr('Drag to another place, or press M to move','Arrastra a otro lugar o pulsa M para mover'):tr('Drag to another shelf, or press M to move','Arrastra a otro estante o pulsa M para mover');
   button.setAttribute('aria-keyshortcuts','M');
   button.querySelectorAll('img').forEach(img=>{img.draggable=false;});
   button.addEventListener('dragstart',e=>e.preventDefault());
@@ -279,5 +304,5 @@ export function createShelfDrag({host,language,kind='games',shelves,move}){
   return button;
  }
  dock.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();finish(true);}});
- return {dock,target,cover};
+ return {dock,target,cover,cancel:()=>cancelPointer()};
 }

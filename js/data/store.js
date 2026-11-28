@@ -96,6 +96,27 @@ export function createStore({
     });
   }
 
+  // Move only the physical location, under the same per-item write lock as
+  // the editor. Never revive a deleted item or overwrite concurrent quantity,
+  // tracking, notes, photo, category, or other changes.
+  async function moveItemLocation(id,to,from) {
+    assertWritable();
+    return serialize('items',id,async()=>{
+      const existing=await adapter.get('items',id);
+      if(!existing||existing.deleted_at)throw new Error('Item no longer exists');
+      if((existing.location_id??null)!==(from??null))throw new Error('Item moved elsewhere');
+      if(to!==null){
+        const destination=await adapter.get('locations',to);
+        if(!destination||destination.deleted_at)throw new Error('Place no longer exists');
+      }
+      if((existing.location_id??null)===to)return existing;
+      const row=normalizeRow('items',{...existing,location_id:to,updated_at:nextTimestamp(clock,existing.updated_at)});
+      await writeLocal('items',row,id);
+      emit({type:'change',tables:['items'],ids:[id],source:'local'});
+      return row;
+    });
+  }
+
   // Update a record together with its associated device-local metadata in a
   // single IndexedDB transaction. This prevents half-saved photo selections:
   // the cache bytes, retry marker, item reference and cloud outbox commit or
@@ -265,7 +286,7 @@ export function createStore({
     sync,
     meta,
     subscribe,
-    list, get, upsert, upsertWithMeta, remove, removeLocation, removeCategory,
+    list, get, upsert, upsertWithMeta, moveItemLocation, remove, removeLocation, removeCategory,
     getSetting, setSetting, updateSetting,
     importRow, applyRestorePlan, resetCache, eraseDeviceCache,
   };

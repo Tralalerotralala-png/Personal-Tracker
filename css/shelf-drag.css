@@ -90,3 +90,26 @@
 .library-wiki-sources a{color:var(--accent);overflow-wrap:anywhere}
 .library-wiki-editor label{display:grid;gap:5px}
 .library-wiki-editor textarea{resize:vertical}
+
+/* Physical inventory pickup reuses the media drag controller but never draws
+   a case around an item. Its existing sprite layers remain visible. */
+.inventory-drag-host{min-width:0}
+.inventory-drag-content{min-width:0}
+.inventory-drag-host .shelf-drag-dock{margin:0 0 9px}
+.inventory-drag-host .shelf-drag-hint{margin:0 0 8px}
+.inventory-drag-host .shelf-drag-panel{background:var(--panel-2)}
+.inventory-drag-host .shelf-drag-destinations{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,156px),1fr));max-height:min(34vh,250px);overflow:auto;padding:3px;overscroll-behavior:contain}
+.inventory-drag-host .shelf-drag-destination{white-space:normal;overflow-wrap:anywhere;text-align:left;justify-content:flex-start;font-size:.82rem;min-height:44px}
+.inventory-drag-host .shelf-drag-destination.shelf-drag-over{background:color-mix(in srgb,var(--accent) 20%,var(--panel));color:var(--ink)}
+.inventory .shelf-grabbable{cursor:grab;user-select:none;-webkit-user-drag:none}
+.inventory .shelf-grabbable:active{cursor:grabbing}
+.inventory .shelf-drag-source{opacity:.42}
+.shelf-avatar-inventory .inventory-avatar-object{display:grid;place-items:center}
+.shelf-avatar-inventory .inventory-avatar-art{display:grid;place-items:center;width:100%;height:100%;min-width:0;min-height:0;background:transparent;border:0;filter:drop-shadow(1px 2px 0 #17212f) drop-shadow(2px 3px 0 #0d1423);transform:translateZ(4px)}
+.shelf-avatar-inventory .inventory-avatar-art svg,.shelf-avatar-inventory .inventory-avatar-art img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;image-rendering:pixelated;overflow:visible}
+.shelf-avatar-inventory .inventory-avatar-art img{border-radius:3px}
+.shelf-avatar-inventory .inventory-avatar-art svg{animation:none!important}
+.shelf-avatar-inventory .shelf-avatar-shadow{inset:auto 12% -5%;height:20%;border-radius:50%;filter:blur(8px);transform:translate(8px,0)}
+.shelf-avatar-inventory.shelf-avatar-ready .inventory-avatar-art{filter:drop-shadow(1px 2px 0 #17212f) drop-shadow(0 0 5px var(--accent))}
+.shelf-avatar-inventory .inventory-avatar-fallback{overflow-wrap:anywhere;text-align:center}
+@media(max-width:550px){.inventory-drag-host .shelf-drag-destinations{grid-template-columns:1fr 1fr}}

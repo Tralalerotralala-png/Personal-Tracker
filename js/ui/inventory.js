@@ -1,3 +1,4 @@
+import { createShelfDrag } from './shelf-drag.js';
 // The Inventory tab: "Where is it?" search, lost-item quests, the slot grid,
 // filters, and the item editor. Items and Places are two panes of one tab.
 import { h, replace, toast, openSheet, confirmDialog, daysSince } from './dom.js';
@@ -118,7 +119,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
   }
 
   function tile(item) {
-    return h('button', {
+    return itemDrag.cover(h('button', {
       class: `tile r-${item.rarity}${item.is_lost ? ' lost' : ''}`, type: 'button',
       onclick: () => openItemSheet(item),
       'aria-label': `${item.name}, ${rarityLabel(item.rarity)}${item.quantity > 1 ? `, quantity ${item.quantity}` : ''}${item.is_lost ? ', lost' : ''}`,
@@ -127,16 +128,16 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
       art(item, 'art'),
       boxCount(item)>1?h('span',{class:'qty box-count',title:t('Boxes'),'aria-label':`${boxCount(item)} ${t('Boxes')}`},`×${boxCount(item)}`):null,
       item.is_lost ? h('span', { class: 'lost-mark', 'aria-hidden': 'true' }, '?') : null),
-    h('span', { class: 'tile-name' }, item.name), barFor(item));
+    h('span', { class: 'tile-name' }, item.name), barFor(item)),{id:item.id,title:item.name},item.location_id||'none');
   }
 
   function resultRow(item) {
-    return h('button', { class: `row-item r-${item.rarity}`, type: 'button', onclick: () => openItemSheet(item) },
+    return itemDrag.cover(h('button', { class: `row-item r-${item.rarity}`, type: 'button', onclick: () => openItemSheet(item) },
       h('span', { class: 'row-art' }, art(item, 'art')),
       h('span', { class: 'row-text' },
         h('span', { class: 'row-name' }, item.name, boxCount(item)>1?h('span',{class:'box-row-count'},` ×${boxCount(item)}`):null),
         item.is_lost ? h('span', { class: 'lost-tag' }, t('Lost, last seen:')) : null,
-        breadcrumb(item), barFor(item)));
+        breadcrumb(item), barFor(item))),{id:item.id,title:item.name},item.location_id||'none');
   }
 
   // ---- results ---------------------------------------------------------------
@@ -151,6 +152,21 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
   const questsEl = h('div', { class: 'quests' });
   const filtersEl = h('div', { class: 'filters' });
   const resultsEl = h('div', { class: 'results', 'aria-live': 'polite' });
+  const dragContent=h('div',{class:'inventory-drag-content'});
+  const dragHost=h('div',{class:'inventory-drag-host'},dragContent);
+  const placeLabel=id=>id==='none'?(language()==='es'?'Sin lugar':'Unassigned'):locationPath(data.locations,id,' › ');
+  const itemDrag=createShelfDrag({
+    host:dragHost,language,kind:'inventory',labelFor:placeLabel,
+    shelves:()=>['none',...data.locations.map(l=>l.id).sort((a,b)=>placeLabel(a).localeCompare(placeLabel(b),locale()))],
+    move:async(id,to,from)=>{
+      const changed=await store.moveItemLocation(id,to==='none'?null:to,from==='none'?null:from);
+      // Keep the live model current without changing filters or item metadata.
+      data.items=data.items.map(item=>item.id===changed.id?changed:item);
+      renderAll();
+    }
+  });
+  dragHost.prepend(itemDrag.dock);
+  resultsEl.append(dragHost);
 
   function renderStats() {
     const live = data.items;
@@ -234,10 +250,11 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
   }
 
   function renderResults() {
+    itemDrag.cancel();
     const allowed = state.placeId && state.placeId !== 'none' ? descendantIds(data.locations, state.placeId) : null;
     if (state.q.trim()) {
       const hits = searchItems(ctx(), state.q, { limit: 60 }).map((r) => r.item).filter((i) => passes(i, allowed));
-      resultsEl.replaceChildren(hits.length
+      dragContent.replaceChildren(hits.length
         ? h('div', { class: 'rows' }, hits.map(resultRow))
         : h('div', { class: 'empty' }, h('p', {}, `Nothing matches "${state.q.trim()}".`),
           h('button', { class: 'btn', type: 'button', onclick: () => openItemSheet(null, { name: state.q.trim() }) },
@@ -246,14 +263,14 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     }
     const items = sorted(data.items.filter((i) => passes(i, allowed)));
     if (!data.items.length) {
-      resultsEl.replaceChildren(h('div', { class: 'empty' },
+      dragContent.replaceChildren(h('div', { class: 'empty' },
         h('p', {}, 'Your pack is empty. Add your first item, then note where it lives.'),
         h('button', { class: 'btn primary', type: 'button', onclick: () => openItemSheet(null) }, 'Add an item')));
     } else if (!items.length) {
-      resultsEl.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'No items match these filters.'),
+      dragContent.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'No items match these filters.'),
         h('button', { class: 'btn', type: 'button', onclick: clearFilters }, 'Clear filters')));
     } else {
-      resultsEl.replaceChildren(h('div', { class: state.display === 'list' ? 'rows' : 'grid' }, items.map(state.display === 'list' ? resultRow : tile)));
+      dragContent.replaceChildren(h('div', { class: state.display === 'list' ? 'rows' : 'grid' }, items.map(state.display === 'list' ? resultRow : tile)));
     }
   }
 
@@ -702,7 +719,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     fab.hidden = !isItems;
     sortSelect.hidden = !isItems;
     displaySelect.hidden = !isItems;
-    if (!isItems) places.render();
+    if (!isItems) {itemDrag.cancel();places.render();}
   }
 
   el.append(
@@ -733,7 +750,8 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     el,
     mount: show,
     show,
-    destroy(){},
+    hide:()=>itemDrag.cancel(),
+    destroy(){itemDrag.cancel();},
     focusSearch: () => searchInput.focus(),
   };
 }
