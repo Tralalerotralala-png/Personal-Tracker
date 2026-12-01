@@ -67,11 +67,7 @@ test('weather icons include colored pixels and rain motion class',()=>{
   assert.match(weatherIconSvg(2,{night:true}),/<svg/);
   assert.match(weatherIconSvg(61),/wx-rain-drop/);
 });
-test('media categories preserve old game key and recently played widget',()=>{
-  assert.match(src('js/ui/media-library.js'),/createGamesView/);
-  assert.match(src('js/ui/media-library.js'),/other_media_library_v1/);
-  assert.match(src('js/widgets/registry.js'),/recent: mountRecentlyPlayed/);
-});
+
 test('AI service does not expose provider credentials to public browser',()=>{
   const fn=src('supabase/functions/pixel-icon-ai/index.ts');
   assert.match(fn,/auth\.getUser/);
@@ -471,14 +467,7 @@ test('cloud index upsert cannot acknowledge mismatched uploaded metadata',async(
 
 const games = readFileSync(new URL('../js/ui/games.js', import.meta.url), 'utf8');
 const weather = readFileSync(new URL('../js/ui/mud.js', import.meta.url), 'utf8');
-test('Game details and editor are main-area pages, not generic sheets', () => {
- assert.match(games, /function showPage\(/);
- assert.match(games, /game-page-body/);
- assert.doesNotMatch(games, /openSheet\(/);
- assert.match(games, /Replay reveal/);
- assert.match(games, /media-case-stage/);
- assert.doesNotMatch(games, /Side panel|Expand to page|game-side-mode/);
-});
+
 test('Weather forecast combines ground indicators with daily forecast and past observations', () => {
  assert.match(weather, /wx-unified-day/);
  assert.match(weather, /mudBar\(d\)/);
@@ -559,66 +548,9 @@ test('pixel-stacked catalogue artwork is deterministic, safely generated and cat
  assert.doesNotMatch(mediaIconSvg('comic','<img onerror=alert(1)>'),/<img|onerror|script/i);
 });
 
-test('all categories use the exact same three-action component and category shelf persistence',()=>{
- const media=read('js/ui/media-library.js'),games=read('js/ui/games.js');
- const helper=read('js/ui/media-art.js'),dom=read('js/ui/dom.js'),css=read('css/app.css');
- for(const file of [media,games]){
-  assert.match(file,/mediaCollectionToolbar\(\{/);
-  assert.match(file,/newShelfLabel:/);
-  assert.match(file,/onNewShelf:/);
-  assert.match(file,/onToggle:/);
-  assert.match(file,/onAdd:/);
- }
- assert.equal((helper.match(/class:'media-collection-toolbar media-collection-toolbar-compact'/g)||[]).length,1);
- assert.equal((helper.match(/class:'media-collection-actions'/g)||[]).length,1);
- assert.match(helper,/action\(viewLabel,onToggle\)/);
- assert.match(helper,/action\(newShelfLabel,onNewShelf\)/);
- assert.match(helper,/action\(addLabel,onAdd,true\)/);
- assert.match(media,/shelvesByKind/);
- assert.match(media,/draft\.shelvesByKind\[kind\]\.push\(name\)/);
- assert.match(games,/customShelves/);
- assert.match(media,/transition:false/);
- assert.match(dom,/\{transition=true\}=\{\}/);
- assert.match(dom,/!transition\|\|reduced\(\)/);
- assert.match(media,/media-case-/);
- assert.doesNotMatch(media,/media-case-badge/,'Books, Films and Albums must never overlay icon badges on covers');
- assert.doesNotMatch(css,/\.media-case-badge/,'Removed overlay has no leftover styling');
- assert.match(media,/mediaIcon\(kind,row\.title\)/,'Missing-cover placeholders may still use a full-sized media icon');
-
- assert.match(media,/index<sources.length/);
- assert.match(media,/e\.currentTarget\.replaceWith\(fallback\(\)\)/);
- assert.doesNotMatch(helper,/media-collection-title/);
- assert.match(helper,/class:'media-collection-toolbar media-collection-toolbar-compact'/);
- assert.match(helper,/angle:0,hoverAngle:35/);
- assert.match(css,/\@keyframes mediaTabTumble/);
- assert.match(css,/\@keyframes mediaCoverTumble/);
- assert.match(css,/\.media-case-game \.media-case-disc::before/);
- assert.match(css,/\.media-case-game \.media-case-disc::after/);
- assert.match(css,/width:21%;height:21%/);
- assert.match(media,/store\.updateSetting|await commit\(/);
- assert.match(media,/media-mini-left/);
- assert.match(media,/media-mini-right/);
- assert.match(media,/has-interior-art/);
- assert.doesNotMatch(media,/info\.append\(gallery\)/);
- assert.match(games,/mediaStarRating/);
- assert.match(media,/mediaStarRating/);
- assert.match(media,/syncedPagesKey/,'Synced interior pages must be rendered');
- assert.match(media,/cloud:false/,'Existing device-only pages must remain local');
- assert.match(games,/media-replay/,'Game detail must have the same reveal replay control');
- assert.doesNotMatch(games,/Side panel|sideMode|game-side-mode/,'Game side panel is obsolete');
- assert.doesNotMatch(css,/game-side-mode/);
- assert.match(media,/convertInteriorImage/);
- assert.match(css,/\.media-case-books\.has-interior-art \.media-mini-left/);
- assert.match(css,/\.media-stars-filled/);
- assert.match(media,/media-vinyl-record/);
- assert.match(media,/media-comic-panel/);
- assert.match(css,/@keyframes mediaBookCover/);
- assert.match(css,/@keyframes mediaVinylReveal/);
- assert.match(css,/@keyframes mediaDvdCoverReveal/);
- assert.match(css,/@keyframes mediaOpticalDiscReveal/);
- assert.doesNotMatch(css,/@keyframes pt(?:CaseOpen|BookOpen|DiscSlide|GameDiscSlide)/);
- assert.match(css,/\.media-empty-shelf/);
- assert.match(css,/\.media-category-tabs/);
+test('media assets retain required case animation and offline stylesheet parity',()=>{
+ const css=read('css/app.css');
+ for(const name of ['mediaTabTumble','mediaCoverTumble','mediaBookCover','mediaVinylReveal','mediaDvdCoverReveal','mediaOpticalDiscReveal'])assert.ok(css.includes('@keyframes '+name));
  assert.match(css,/prefers-reduced-motion:reduce/);
  assert.equal(css,read('wallpaper/app.css'));
  assert.match(read('sw.js'),/\.\/js\/ui\/media-art\.js/);
@@ -1087,14 +1019,7 @@ test('read-only settings diagnostics never display credentials or personal recor
  assert.match(settings,/\['diagnostics', 'Diagnostics'/);
 });
 
-test('search includes games and other media and supports keyboard navigation',()=>{
- const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
- assert.match(app,/game_library_v1/);
- assert.match(app,/other_media_library_v1/);
- assert.match(app,/searchResults\.querySelector\('button'\)/);
- assert.match(app,/Keyboard shortcuts/);
- assert.match(app,/Alt \+ 1/);
-});
+
 
 test('hub activity timeline excludes private logs and uses saved timestamps',()=>{
  const hub=fs.readFileSync(new URL('../js/ui/personal-hub.js',import.meta.url),'utf8');

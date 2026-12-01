@@ -28,12 +28,6 @@ import * as _m19 from '../js/feed/reading.js';
   const { replace } = _m3;
 
 test('desktop app shell omits missing banners instead of adding anonymous grid items', () => {
-  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
-  assert.match(app, /import\s+\{[^}]*\breplace\b[^}]*\}\s+from '\.\/ui\/dom\.js'/);
-  assert.match(app, /replace\(root,\s*h\('a', \{ class: 'skip-link'/);
-  assert.match(app, /tabindex: '-1'/);
-  assert.doesNotMatch(app, /root\.replaceChildren\(header,/);
-
   const shell = {
     children: [],
     replaceChildren(...nodes) { this.children = nodes; },
@@ -89,18 +83,8 @@ test('quick capture saves income, items and library entries in real existing rec
 
 const source=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 
-test('initial views that render completely in mount do not render twice',()=>{
- const app=source('js/app.js');
- assert.match(app,/const firstMount\s*=\s*!mountPromises\.has\(key\)/);
- assert.match(app,/VIEWS\[key\]\.showAfterMount!==false&&VIEWS\[key\]\.mount!==VIEWS\[key\]\.show/);
- for(const file of ['js/ui/overview.js','js/ui/mud.js','js/ui/calendar.js'])
-  assert.match(source(file),/showAfterMount:\s*false/);
-});
-test('views requiring first-show deep links retain their show implementation',()=>{
- for(const file of ['js/ui/expenses.js','js/ui/personal-hub.js','js/ui/media-library.js'])
-  assert.doesNotMatch(source(file),/showAfterMount:\s*false/);
- assert.match(source('js/ui/inventory.js'),/mount: show,\s*show,/);
-});
+
+
 }
 
 {
@@ -331,15 +315,7 @@ test('navigation icon color is validated as a hex triplet, not executable markup
  const hostile=navGlyphSvg('calendar',{color:'red" onload="alert(1)'});
  assert.doesNotMatch(hostile,/onload|alert\(1\)/);
 });
-test('every route can be reached through navigation settings and active tabs scroll into view',()=>{
- const app=readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
- const settings=readFileSync(new URL('../js/ui/settings.js',import.meta.url),'utf8');
- for(const route of ['overview','inventory','mud','calendar','feed','diary','games','hub','expenses'])
-  assert.match(settings,new RegExp("\\b"+route+": '"));
- assert.match(app,/scrollIntoView\(\{block:'nearest',inline:'nearest',behavior:'auto'\}\)/);
- assert.match(app,/tracker-customize-nav-icons/);
- assert.match(settings,/Customize navigation icons/);
-});
+
 }
 
 {

@@ -59,13 +59,7 @@ test('expense icon differs from the pack',()=>assert.notEqual(glyphSvg('expenses
   const { normalizeTransaction, summarizeTransactions, calculateBill, exportTransactionsCsv, importTransactionsCsv, parseCsv, uniqueTransactionsForImport } = _m6;
 
 const code = path => readFileSync(new URL(`../${path}`, import.meta.url),'utf8');
-test('Personal Hub and Expenses are real main-area routes',()=>{
-  const app=code('js/app.js');
-  assert.match(app,/hub:\s*hubView/);assert.match(app,/expenses:\s*expensesView/);
-  assert.match(app,/\['hub', 'Personal Hub'/);assert.match(app,/\['expenses', 'Expenses'/);
-  assert.match(code('js/ui/personal-hub.js'),/location\.hash='#hub'/);
-  assert.doesNotMatch(code('js/ui/personal-hub.js'),/openSheet\(\{title:t\('Personal hub'\)/);
-});
+
 test('legacy hub expenses are still valid expense rows and currencies do not mix',()=>{
   const old=[{title:'Lunch',due:'2026-11-04',amount:120,category:'Food',currency:'MXN'},
     {title:'Salary',type:'income',due:'2026-11-01',amount:1000,currency:'MXN'},

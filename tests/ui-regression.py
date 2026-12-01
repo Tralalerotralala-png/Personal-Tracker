@@ -37,6 +37,36 @@ for width,height in [(390,844),(1280,900)]:
         assert page.locator('main [data-view]:not([hidden])').count()==1,"Multiple tabs stayed visible after rapid navigation"
         assert page.locator('main [data-view="overview"]').is_visible(),"The latest navigation did not win"
         assert not errors,"Rapid navigation raised browser errors: "+str(errors)
+        # Every current route and the legacy Games URL must mount the real main view.
+        for route in ['inventory','mud','calendar','feed','diary','library','hub','expenses','overview']:
+            page.evaluate("route=>location.hash='#'+route",route)
+            page.locator(f'main [data-view="{route}"]:not([hidden])').wait_for(state="visible")
+            page.locator(f'.hotbar .slot[data-route="{route}"][aria-current="page"]').wait_for(state="visible")
+        page.evaluate("location.hash='#games'")
+        page.wait_for_function("()=>location.hash==='#library'")
+        page.locator('main [data-view="library"]:not([hidden])').wait_for(state="visible")
+        page.evaluate("location.hash='#overview'")
+        page.locator('main [data-view="overview"]:not([hidden])').wait_for(state="visible")
+        # Dashboard cards resolve the same individual cover records as the Library.
+        widget_covers=page.evaluate("""async()=>{
+          const {createStore}=await import('./js/data/store.js');
+          const {createMemoryAdapter}=await import('./js/data/adapters.js');
+          const {createCoverStorage}=await import('./js/data/media-covers.js');
+          const {mountWidget}=await import('./js/widgets/registry.js');
+          const store=createStore({adapter:createMemoryAdapter()});
+          const canvas=document.createElement('canvas');canvas.width=12;canvas.height=12;
+          const image=canvas.toDataURL('image/png');
+          const fields=await createCoverStorage(store).prepare({},image);
+          await store.setSetting('game_library_v1',{games:[{id:'widget-cover',title:'Widget cover',status:'Playing',lastOpened:'2026-01-01',...fields}]});
+          const hosts=['games','recent'].map(()=>document.createElement('div'));
+          const widgets=hosts.map((el,i)=>mountWidget(['games','recent'][i],el,{store}));
+          try{
+            for(let i=0;i<50&&!hosts.every(el=>el.querySelector('img'));i++)await new Promise(r=>setTimeout(r,20));
+            return hosts.every(el=>el.querySelector('img')?.getAttribute('src')===image);
+          }finally{widgets.forEach(w=>w.destroy());}
+        }""")
+        assert widget_covers,"Dashboard game widgets lost the uploaded cover reference"
+
         # Songbridge adaptation: imported song metadata lands in Albums without
         # touching existing ratings, notes, shelves or requiring provider login.
         songbridge_ui=page.evaluate("""async () => {
@@ -471,6 +501,13 @@ for width,height in [(390,844),(1280,900)]:
         # Customize a non-backpack icon, then verify it persists across reloads.
         page.locator(".top .gear").click()
         page.locator(".settings-tabs button",has_text="Appearance").click()
+        before_order=page.locator('.hotbar .slot').evaluate_all("nodes=>nodes.map(n=>n.dataset.route)")
+        page.get_by_role("button",name="Move Library earlier",exact=True).click()
+        after_order=page.locator('.hotbar .slot').evaluate_all("nodes=>nodes.map(n=>n.dataset.route)")
+        assert after_order.index('library')==before_order.index('library')-1
+        assert page.evaluate("JSON.parse(localStorage.getItem('tracker-nav-order-v1'))")==after_order
+        page.get_by_role("button",name="Move Library later",exact=True).click()
+        assert page.locator('.hotbar .slot').evaluate_all("nodes=>nodes.map(n=>n.dataset.route)")==before_order
         page.get_by_role("button",name="Customize navigation icons").click()
         picker=page.locator("dialog.sheet[open]").last
         picker.locator('select[aria-label="Section to customize"]').select_option("library")

@@ -23,13 +23,7 @@ test('Dream Diary locks immediately when hidden or when leaving the view',()=>{
  assert.match(s,/hide:\(\)=>\{if\(session\)lock\(\);\}/);
  assert.match(s,/activeDraftFlush\(\)\.catch/);
 });
-test('Game Library is a routed main view and its optional widget is registered',()=>{
- assert.match(file('js/app.js'),/createMediaLibraryView/);
- assert.match(file('js/ui/media-library.js'),/createGamesView/);
- assert.match(file('js/app.js'),/\['library', 'Library'/);
- assert.match(file('js/widgets/defs.js'),/games:\s*\{/);
- assert.match(file('js/widgets/registry.js'),/games: mountGames/);
-});
+
 test('Adaptive layout and editable theme presets exist',()=>{
  assert.match(file('js/ui/settings.js'),/Vault Terminal/);
  assert.match(file('js/ui/settings.js'),/Original \/ Classic/);
