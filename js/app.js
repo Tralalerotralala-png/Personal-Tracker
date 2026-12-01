@@ -245,7 +245,7 @@ const feedView = createFeedView({ store, feed, proxySuggestion });
 const audioPlayer = createAudioPlayer({ store, cloudMusic });
 const overview = createOverviewView({ store, ctx: { store, weather, feed, audioPlayer } });
 const diary = createDreamDiaryView({ store });
-const games = createMediaLibraryView({ store, backups:gameBackups, music:cloudMusic, audioPlayer });
+const library = createMediaLibraryView({ store, backups:gameBackups, music:cloudMusic, audioPlayer });
 const hubView = createPersonalHubView({ store });
 const expensesView = createExpensesView({ store });
 
@@ -256,12 +256,12 @@ const VIEWS = {
   feed: feedView,
   overview,
   diary,
-  games,
+  library,
   hub: hubView,
   expenses: expensesView,
 };
 const NAV = [
-  ['overview', 'Overview', 'board'], ['inventory', 'Pack', 'pack'], ['mud', 'Weather', 'weather'], ['calendar', 'Calendar', 'calendar'], ['feed', 'Feed', 'feed'], ['diary', 'Logs', 'moon'], ['games', 'Library', 'games'], ['hub', 'Personal Hub', 'board'], ['expenses', 'Expenses', 'expenses'],
+  ['overview', 'Overview', 'board'], ['inventory', 'Pack', 'pack'], ['mud', 'Weather', 'weather'], ['calendar', 'Calendar', 'calendar'], ['feed', 'Feed', 'feed'], ['diary', 'Logs', 'moon'], ['library', 'Library', 'games'], ['hub', 'Personal Hub', 'board'], ['expenses', 'Expenses', 'expenses'],
 ];
 
 const main = h('main', { id: 'main', tabindex: '-1' });
@@ -272,7 +272,9 @@ const NAV_KEY = 'tracker-nav-order-v1';
 const savedNav = (() => { try { return JSON.parse(localStorage.getItem(NAV_KEY) || 'null'); } catch { return null; } })();
 if (Array.isArray(savedNav)) {
   // Preserve the user's old navigation order when a new tab is introduced.
-  NAV.sort((a,b)=>{const ia=savedNav.indexOf(a[0]),ib=savedNav.indexOf(b[0]);return (ia<0?999:ia)-(ib<0?999:ib);});
+  // Library used to be stored under the route id "games".
+  const order=savedNav.map(k=>k==='games'?'library':k);
+  NAV.sort((a,b)=>{const ia=order.indexOf(a[0]),ib=order.indexOf(b[0]);return (ia<0?999:ia)-(ib<0?999:ib);});
 }
 const fontChoices = { pixel: "'Pixelify Sans', ui-monospace, monospace", clean: "system-ui, 'Segoe UI', sans-serif", mono: "Consolas, 'Courier New', monospace" };
 function applyTypography() {
@@ -290,8 +292,8 @@ const libraryNavArt=()=>h('img',{class:'library-nav-art',src:'./icons/library-me
   e.currentTarget.parentElement.innerHTML=navGlyphSvg('games');
  }});
 const navButtons = NAV.map(([key, label, glyph]) => h('a', { class: 'slot', href: `#${key}`, 'data-route': key },
-  h('span',key==='games'?{class:'slot-icon'}:{class:'slot-icon',html:navGlyphSvg(key==='hub'?'hub':glyph)},
-   key==='games'?libraryNavArt():null), h('span', { class: 'slot-label' }, label)));
+  h('span',key==='library'?{class:'slot-icon'}:{class:'slot-icon',html:navGlyphSvg(key==='hub'?'hub':glyph)},
+   key==='library'?libraryNavArt():null), h('span', { class: 'slot-label' }, label)));
 const packNav=navButtons.find(n=>n.dataset.route==='inventory');
 const packIcon=packNav?.querySelector('.slot-icon');
 const PACK_KEY='tracker-pack-appearance-v1';
@@ -325,6 +327,7 @@ const readNavIconChoices=()=>{
  try{
   const value=JSON.parse(localStorage.getItem(NAV_ICON_KEY)||'{}');
   if(!value||typeof value!=='object'||Array.isArray(value))return {};
+  if(value.games&&!value.library)value.library=value.games;
   return Object.fromEntries(Object.entries(value).filter(([route,choice])=>
    route!=='inventory'&&NAV.some(([key])=>key===route)
    &&NAV_ICON_GLYPHS.includes(choice?.glyph)&&validNavColor(choice?.color)));
@@ -345,7 +348,7 @@ function applyNavIconChoices(){
    const key=route==='hub'?'hub':glyph;
    const modern=kubaiIconSvg(key,currentIconStyle());
    if(modern)el.innerHTML=modern;
-   else if(route==='games')el.replaceChildren(libraryNavArt());
+   else if(route==='library')el.replaceChildren(libraryNavArt());
    else el.innerHTML=navGlyphSvg(key);
   }
  }
@@ -369,7 +372,7 @@ function customizeNavigationIcon(initialRoute='overview'){
   const defaultGlyph=alternateRoutes.find(([key])=>key===route)?.[2]||'board';
   const modern=!selected&&kubaiIconSvg(route==='hub'?'hub':defaultGlyph,currentIconStyle());
   if(modern)preview.innerHTML=modern;
-  else if(route==='games'&&!selected)preview.replaceChildren(libraryNavArt());
+  else if(route==='library'&&!selected)preview.replaceChildren(libraryNavArt());
   else preview.innerHTML=navGlyphSvg(selected?.glyph||defaultGlyph,selected||{});
  }
  routeSelect.addEventListener('change',draw);
@@ -568,11 +571,11 @@ async function renderGlobalSearch() {
     ...hub.note.map(x => ({ type: t('Note'), title: x.title, detail: x.body || '', deepLink:{target:'hub',kind:'note',id:x.id} })),
     ...hub.expense.map(x => ({ type: t('Expense'), title: x.title, detail: x.category || '', deepLink:{target:'expenses',kind:'expense',id:x.id} })),
     ...(Array.isArray(gameLibrary?.games)?gameLibrary.games:[]).map(x=>({
-      type:languageLabel('Game','Juego'),title:x.title,detail:[x.platform,x.notes,x.status].filter(Boolean).join(' '),deepLink:{target:'games',kind:'game',id:x.id}
+      type:languageLabel('Game','Juego'),title:x.title,detail:[x.platform,x.notes,x.status].filter(Boolean).join(' '),deepLink:{target:'library',kind:'game',id:x.id}
     })),
     ...['books','films','albums'].flatMap(kind=>(Array.isArray(otherMedia?.[kind])?otherMedia[kind]:[]).map(x=>({
       type:languageLabel(kind==='books'?'Book':kind==='films'?'Film':'Album',kind==='books'?'Libro':kind==='films'?'Película':'Álbum'),
-      title:x.title,detail:[x.creator,x.notes,x.status].filter(Boolean).join(' '),deepLink:{target:'games',kind,id:x.id}
+      title:x.title,detail:[x.creator,x.notes,x.status].filter(Boolean).join(' '),deepLink:{target:'library',kind,id:x.id}
     }))),
   ];
   const found = entries.filter(x => searchFold(`${x.title || ''} ${x.detail} ${x.type}`).includes(query)).slice(0, 14);
@@ -674,7 +677,12 @@ const mountPromises = new Map();
 let navigationVersion = 0;
 async function route() {
   const version = ++navigationVersion;
-  const wanted = location.hash.replace(/^#\/?/, '');
+  let wanted = location.hash.replace(/^#\/?/, '');
+  // Old Library bookmarks used #games. Keep them working, but show #library.
+  if(wanted==='games'){
+    wanted='library';
+    if(location.hash!=='#library')history.replaceState(history.state,'',location.pathname+location.search+'#library');
+  }
   const key = VIEWS[wanted] ? wanted : 'overview';
   for (const [k, view] of Object.entries(VIEWS)) {
     view.el.hidden = k !== key;

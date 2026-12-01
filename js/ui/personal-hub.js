@@ -201,8 +201,8 @@ function buildPersonalHub({store, host}) {
       ...hub.task.map(x=>({type:'Task',title:x.title,detail:x.body||'',deepLink:{target:'hub',kind:'task',id:x.id}})),
       ...hub.note.map(x=>({type:'Note',title:x.title,detail:x.body||'',deepLink:{target:'hub',kind:'note',id:x.id}})),
       ...hub.expense.map(x=>({type:'Expense',title:x.title,detail:x.category||'',deepLink:{target:'expenses',kind:'expense',id:x.id}})),
-      ...(Array.isArray(gamesLibrary?.games)?gamesLibrary.games:[]).map(x=>({type:'Game',title:x.title,detail:x.platform||'',deepLink:{target:'games',kind:'game',id:x.id}})),
-      ...['books','films','albums'].flatMap(kind=>(Array.isArray(otherMedia?.[kind])?otherMedia[kind]:[]).map(x=>({type:kind==='books'?'Book':kind==='films'?'Film':'Album',title:x.title,detail:x.creator||'',deepLink:{target:'games',kind,id:x.id}})))
+      ...(Array.isArray(gamesLibrary?.games)?gamesLibrary.games:[]).map(x=>({type:'Game',title:x.title,detail:x.platform||'',deepLink:{target:'library',kind:'game',id:x.id}})),
+      ...['books','films','albums'].flatMap(kind=>(Array.isArray(otherMedia?.[kind])?otherMedia[kind]:[]).map(x=>({type:kind==='books'?'Book':kind==='films'?'Film':'Album',title:x.title,detail:x.creator||'',deepLink:{target:'library',kind,id:x.id}})))
     ];
     function openResult(row){
       if(row.itemId){try{sessionStorage.setItem('tracker-open-item',row.itemId);}catch{};location.hash='#inventory';return;}

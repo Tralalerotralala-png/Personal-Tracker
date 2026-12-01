@@ -48,7 +48,7 @@ def measure(browser, root, sizes, repetitions):
                 }""")
                 heap=context.new_cdp_session(page).send("Runtime.getHeapUsage")["usedSize"]
                 routes={}
-                for key in ["inventory","calendar","games","overview"]:
+                for key in ["inventory","calendar","library","overview"]:
                     stamp=time.perf_counter()
                     page.evaluate("(route)=>location.hash='#'+route",key)
                     page.locator(f'main [data-view="{key}"]:not([hidden])').wait_for(state="visible",timeout=12000)

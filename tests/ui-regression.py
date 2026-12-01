@@ -28,7 +28,7 @@ for width,height in [(390,844),(1280,900)]:
         # Stress asynchronous tab mounts: only the final requested view may
         # complete its navigation and hide the current screen.
         page.evaluate("""async () => {
-          for (const name of ['calendar','diary','games','hub','inventory','overview']) {
+          for (const name of ['calendar','diary','library','hub','inventory','overview']) {
             location.hash='#'+name;
             await new Promise(resolve=>setTimeout(resolve,1));
           }
@@ -429,7 +429,7 @@ for width,height in [(390,844),(1280,900)]:
         assert page.evaluate("document.activeElement.id")=="main","Skip link did not move keyboard focus to main content"
         # The global Library route uses a combined books/vinyl icon;
         # Games inside Library uses its distinct controller icon.
-        library_nav=page.locator('.slot[data-route="games"] img.library-nav-art')
+        library_nav=page.locator('.slot[data-route="library"] img.library-nav-art')
         assert library_nav.count()==1
         assert library_nav.evaluate("el=>el.complete&&el.naturalWidth===72")
         # Customize a non-backpack icon, then verify it persists across reloads.
@@ -437,11 +437,11 @@ for width,height in [(390,844),(1280,900)]:
         page.locator(".settings-tabs button",has_text="Appearance").click()
         page.get_by_role("button",name="Customize navigation icons").click()
         picker=page.locator("dialog.sheet[open]").last
-        picker.locator('select[aria-label="Section to customize"]').select_option("games")
+        picker.locator('select[aria-label="Section to customize"]').select_option("library")
         picker.locator('select[aria-label="Alternate icon"]').select_option("gear")
         picker.locator('input[aria-label="Icon color"]').fill("#bc6745")
         picker.get_by_role("button",name="Save icons").click()
-        assert page.evaluate("JSON.parse(localStorage.getItem('tracker-nav-icon-choices-v1')).games.glyph")=="gear"
+        assert page.evaluate("JSON.parse(localStorage.getItem('tracker-nav-icon-choices-v1')).library.glyph")=="gear"
         # The optional Kubai modes update both the shell and Overview immediately.
         icon_style=page.locator("#st-icon-style")
         assert icon_style.input_value()=="classic"
@@ -451,7 +451,7 @@ for width,height in [(390,844),(1280,900)]:
             page.locator('.slot[data-route="calendar"] svg.kubai-'+kind).wait_for(state="attached")
             assert page.locator('.slot[data-route="expenses"] svg.kubai-'+("duotone" if style=="kubai" else "line")).count()==1
             assert page.locator('.top .gear svg.kubai-line').count()==1
-            assert page.locator('.slot[data-route="games"] .slot-icon svg.kubai-icon').count()==0,"User's custom library icon was replaced"
+            assert page.locator('.slot[data-route="library"] .slot-icon svg.kubai-icon').count()==0,"User's custom library icon was replaced"
             assert page.locator('.slot[data-route="mud"] .slot-icon svg.kubai-icon').count()==0
             assert page.locator('.slot[data-route="diary"] .slot-icon svg.kubai-icon').count()==0
             assert page.locator('.kubai-style-preview svg.kubai-icon').count()==4
@@ -483,7 +483,7 @@ for width,height in [(390,844),(1280,900)]:
         page.keyboard.press("Escape")
         page.reload(wait_until="domcontentloaded")
         page.locator(".top .gear").wait_for(timeout=25000)
-        assert "#bc6745" in page.locator('.slot[data-route="games"] .slot-icon').inner_html()
+        assert "#bc6745" in page.locator('.slot[data-route="library"] .slot-icon').inner_html()
         page.wait_for_function("()=>document.documentElement.dataset.iconStyle==='kubai'")
         assert page.locator('.slot[data-route="calendar"] svg.kubai-layered').count()==1
         # Restore classic before the remaining visual regressions.
@@ -534,7 +534,7 @@ for width,height in [(390,844),(1280,900)]:
         page.locator(".global-search-result").filter(has=page.locator("small",has_text="Section")).first.click()
         assert page.evaluate("location.hash")=="#mud","Search did not route to a section"
         # Each media collection must start without the previous shelf's filters.
-        page.evaluate("location.hash='#games'")
+        page.evaluate("location.hash='#library'")
         game_toolbar=page.locator(".games-view .media-collection-toolbar")
         game_toolbar.wait_for(state="visible",timeout=10000)
         game_bounds=game_toolbar.bounding_box()

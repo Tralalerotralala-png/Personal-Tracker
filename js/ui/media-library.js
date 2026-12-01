@@ -36,7 +36,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   }
  }
  window.addEventListener('tracker-search-open',event=>{
-  if(event.detail?.target==='games'&&['game','books','films','albums'].includes(event.detail.kind))
+  if((event.detail?.target==='library'||event.detail?.target==='games')&&['game','books','films','albums'].includes(event.detail.kind))
    pendingSearch={kind:event.detail.kind,id:event.detail.id};
  });
  const list=kind=>data[kind]||[];

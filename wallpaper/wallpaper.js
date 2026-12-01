@@ -5672,8 +5672,8 @@ const WIDGET_DEFS = {
   clock:    { title: 'Clock and date',        minW: 2, minH: 1, defaultW: 3, defaultH: 2, route: null },
   currency: { title: 'Currency Converter', minW: 3, minH: 2, defaultW: 4, defaultH: 3, route: null },
   sky:      { title:'Sky events', minW:3,minH:2,defaultW:4,defaultH:3, route:'mud' },
-  recent:   { title: 'Recently played', minW:3, minH:2, defaultW:4, defaultH:3, route:'games' },
-  games:    { title: 'Currently playing', minW: 3, minH: 2, defaultW: 4, defaultH: 3, route: 'games' },
+  recent:   { title: 'Recently played', minW:3, minH:2, defaultW:4, defaultH:3, route:'library' },
+  games:    { title: 'Currently playing', minW: 3, minH: 2, defaultW: 4, defaultH: 3, route: 'library' },
   phrase:   { title: 'Phrase of the day',     minW: 4, minH: 3, defaultW: 8, defaultH: 4, route: null },
 };
 const WIDGET_IDS = Object.keys(WIDGET_DEFS);
@@ -6298,14 +6298,14 @@ function mountGames(el,{store}){
  const render=async()=>{
   const saved=await store.getSetting('game_library_v1');
   const games=(saved?.games||[]).filter(g=>g.status==='Playing').slice(0,5);
-  replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#games'},g.cover&&(/^(https:\/\/|data:image\/)/.test(g.cover))?h('img',{src:g.cover,alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note('No games marked Playing yet. Open Game Library to add one.'));
+  replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#library'},g.cover&&(/^(https:\/\/|data:image\/)/.test(g.cover))?h('img',{src:g.cover,alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note('No games marked Playing yet. Open Game Library to add one.'));
  };
  return live(render,run=>[storeTables(store,['settings'],run)]);
 }
 function mountRecentlyPlayed(el,{store}) {
   const render=async()=>{const saved=await store.getSetting('game_library_v1');
     const games=(saved?.games||[]).filter(x=>x.lastOpened).sort((a,b)=>String(b.lastOpened).localeCompare(String(a.lastOpened))).slice(0,5);
-    replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#games'},g.cover&&(/^(https:\/\/|data:image\/)/.test(g.cover))?h('img',{src:g.cover,alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note(t('Open a game in your library to see it here.')));
+    replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#library'},g.cover&&(/^(https:\/\/|data:image\/)/.test(g.cover))?h('img',{src:g.cover,alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note(t('Open a game in your library to see it here.')));
   };
   return live(render,run=>[storeTables(store,['settings'],run)]);
 }
