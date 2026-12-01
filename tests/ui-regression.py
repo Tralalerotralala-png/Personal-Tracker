@@ -429,15 +429,56 @@ for width,height in [(390,844),(1280,900)]:
         assert page.evaluate("document.activeElement.id")=="main","Skip link did not move keyboard focus to main content"
         # The global Library route uses a combined books/vinyl icon;
         # Games inside Library uses its distinct controller icon.
-        library_nav=page.locator('.slot[data-route="library"] img.library-nav-art')
+        library_nav=page.locator('.hotbar .slot[data-route="library"] .library-nav-art')
         assert library_nav.count()==1
         assert library_nav.evaluate("el=>el.complete&&el.naturalWidth===72")
+        bounds=library_nav.bounding_box()
+        limit=28 if width<=480 else 36
+        expected=25 if width<=480 else 32
+        assert bounds and 0<bounds['width']<=limit and 0<bounds['height']<=limit,bounds
+        assert abs(bounds['width']-expected)<=1 and abs(bounds['height']-expected)<=1,bounds
+        reference=page.locator('.hotbar .slot[data-route="calendar"] .slot-icon svg').bounding_box()
+        assert reference and all(abs(bounds[k]-reference[k])<=1 for k in ('width','height')),(bounds,reference)
+        # Exercise the real navigation controller with a quota-failing storage write.
+        nav_failure=page.evaluate("""() => {
+          const nav=document.querySelector('.hotbar');
+          const routes=()=>[...nav.children].map(el=>el.dataset.route);
+          const before=routes();
+          const [from,to]=before;
+          const setItem=Storage.prototype.setItem;
+          const errors=[];
+          const onError=e=>errors.push(e.message);
+          window.addEventListener('error',onError);
+          const move=(a,b)=>window.dispatchEvent(new CustomEvent('tracker-nav-change',{detail:{from:a,to:b}}));
+          let changed,restored;
+          try {
+            Storage.prototype.setItem=function(key,value){
+              if(key==='tracker-nav-order-v1')throw new DOMException('Test quota failure','QuotaExceededError');
+              return setItem.call(this,key,value);
+            };
+            move(from,to);
+            changed=routes()[0]===to&&routes()[1]===from;
+            move(from,to);
+            restored=JSON.stringify(routes())===JSON.stringify(before);
+          } finally {
+            Storage.prototype.setItem=setItem;
+            window.removeEventListener('error',onError);
+          }
+          return {changed,restored,errors};
+        }""")
+        assert nav_failure=={'changed':True,'restored':True,'errors':[]},nav_failure
+        assert page.locator('.toast').filter(has_text='Could not save navigation order').count()>=1
         # Customize a non-backpack icon, then verify it persists across reloads.
         page.locator(".top .gear").click()
         page.locator(".settings-tabs button",has_text="Appearance").click()
         page.get_by_role("button",name="Customize navigation icons").click()
         picker=page.locator("dialog.sheet[open]").last
         picker.locator('select[aria-label="Section to customize"]').select_option("library")
+        preview=picker.locator('.nav-icon-preview > .library-nav-art')
+        preview.wait_for(state='visible')
+        page.wait_for_function("()=>{const el=document.querySelector('dialog[open] .nav-icon-preview > .library-nav-art');return el&&el.complete&&el.naturalWidth===72;}")
+        preview_bounds=preview.bounding_box()
+        assert preview_bounds and all(abs(preview_bounds[k]-76)<=1 for k in ('width','height')),preview_bounds
         picker.locator('select[aria-label="Alternate icon"]').select_option("gear")
         picker.locator('input[aria-label="Icon color"]').fill("#bc6745")
         picker.get_by_role("button",name="Save icons").click()

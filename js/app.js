@@ -497,7 +497,16 @@ sidebarGrip.addEventListener('keydown', e => {
   const next = applySidebarWidth(e.key === 'Home' ? sidebarDefault : current + (e.key === 'ArrowRight' ? 12 : -12));
   try { localStorage.setItem(sidebarWidthKey, String(next)); } catch {}
 });
-function saveNavOrder() { localStorage.setItem(NAV_KEY, JSON.stringify([...nav.children].map(n => n.dataset.route))); }
+function saveNavOrder() {
+  try {
+    localStorage.setItem(NAV_KEY, JSON.stringify([...nav.children].map(n => n.dataset.route)));
+  } catch {
+    // Translation normally reads localStorage too; handle blocked storage.
+    let message = document.documentElement.lang.startsWith('es') ? 'No se pudo guardar el orden de navegación' : 'Could not save navigation order';
+    try { message = t('Could not save navigation order'); } catch {}
+    toast(message);
+  }
+}
 function moveNav(from, to) {
   const items = [...nav.children];
   const source = items.find(n => n.dataset.route === from);

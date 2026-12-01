@@ -2,6 +2,7 @@
 export const language = () => localStorage.getItem('tracker-language') === 'es' ? 'es' : 'en';
 export const locale = () => language() === 'es' ? 'es-MX' : 'en-US';
 const pairs = [
+ ['Could not save navigation order','No se pudo guardar el orden de navegación'],
  ['Account and sync','Cuenta y sincronización'],['Supabase URL','URL de Supabase'],
  ['Publishable / anon key','Clave publicable / anónima'],['Save and reload','Guardar y recargar'],
  ['Clear saved connection','Borrar conexión guardada'],['Cloud connection (configured in this browser)','Conexión a la nube (configurada en este navegador)'],
