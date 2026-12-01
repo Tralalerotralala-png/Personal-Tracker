@@ -450,6 +450,106 @@ function descendantIds(locations, id) {
 }
 Object.assign(__exports, { indexById, locationPathParts, locationPath, wouldCreateCycle, buildLocationTree, searchItems, whereIs, flattenLocationTree, descendantIds });
 });
+__define("js/data/media-covers.js", function (__require, __exports) {
+"use strict";
+const { uuid } = __require("js/data/util.js");
+const MEDIA_COVER_PREFIX='media_cover:';
+const MEDIA_COVER_MAX_BYTES=120*1024;
+const isRef=key=>typeof key==='string'&&/^media_cover:[a-f0-9-]{36}$/i.test(key);
+function isStoredCover(value){
+ if(typeof value!=='string')return false;
+ const match=value.match(/^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/);
+ if(!match||match[1].length%4!==0)return false;
+ const bytes=match[1].length*3/4-(match[1].endsWith('==')?2:match[1].endsWith('=')?1:0);
+ return bytes>0&&bytes<=MEDIA_COVER_MAX_BYTES;
+}
+const legacyCover=value=>typeof value==='string'&&(/^(https:\/\/|data:image\/)/i.test(value))?value:'';
+function createCoverStorage(store){
+ const cache=new Map();
+ const refOf=row=>isRef(row?.coverRef)?row.coverRef:null;
+ async function read(ref){
+  const value=await store.getSetting(ref);
+  return isStoredCover(value)?value:'';
+ }
+ return {
+  source(row){return legacyCover(row?.cover)||cache.get(refOf(row))||'';},
+  async prime(rows){
+   const refs=new Set(rows.map(refOf).filter(Boolean));
+   let changed=false;
+   for(const key of cache.keys())if(!refs.has(key)){cache.delete(key);changed=true;}
+   await Promise.all([...refs].map(async key=>{
+    const next=await read(key);
+    if((cache.get(key)||'')!==next){changed=true;if(next)cache.set(key,next);else cache.delete(key);}
+   }));
+   return changed;
+  },
+  async resolve(row){
+   const direct=legacyCover(row?.cover);
+   if(direct)return direct;
+   const key=refOf(row);return key?read(key):'';
+  },
+  async prepare(row,image){
+   const previous=refOf(row);
+   if(!image&&previous)return {cover:'',coverRef:previous};
+   if(!isStoredCover(image)){
+    return {cover:legacyCover(image),coverRef:null};
+   }
+   const key=MEDIA_COVER_PREFIX+uuid();
+   await store.setSetting(key,image);
+   cache.set(key,image);
+   return {cover:'',coverRef:key};
+  },
+  async cleanup(ref){
+   if(!isRef(ref))return false;
+   const [games,media]=await Promise.all([store.getSetting('game_library_v1'),store.getSetting('other_media_library_v1')]);
+   const rows=[...(games?.games||[]),...(media?.books||[]),...(media?.films||[]),...(media?.albums||[])];
+   if(rows.some(row=>row?.coverRef===ref))return false;
+   if(await store.getSetting(ref)==null)return false;
+   await store.setSetting(ref,null);
+   await store.remove('settings',ref);
+   cache.delete(ref);return true;
+  }
+ };
+}
+Object.assign(__exports, { MEDIA_COVER_PREFIX, MEDIA_COVER_MAX_BYTES, isStoredCover, createCoverStorage });
+});
+__define("js/data/util.js", function (__require, __exports) {
+"use strict";
+
+function uuid() {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+  const b = new Uint8Array(16);
+  if (c && c.getRandomValues) c.getRandomValues(b);
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+const nowIso = () => new Date().toISOString();
+function parseTs(value) {
+  return new Date(String(value).replace(/(\.\d{3})\d+/, '$1'));
+}
+function toIso(value) {
+  return value == null ? null : parseTs(value).toISOString();
+}
+function chunks(arr, size) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
+function clone(value) {
+  if (typeof structuredClone === 'function') return structuredClone(value);
+  return JSON.parse(JSON.stringify(value));
+}
+function nextTimestamp(clock, prev) {
+  const t = clock();
+  if (prev && t <= prev) return new Date(parseTs(prev).getTime() + 1).toISOString();
+  return t;
+}
+Object.assign(__exports, { uuid, nowIso, parseTs, toIso, chunks, clone, nextTimestamp });
+});
 __define("js/feed/parse.js", function (__require, __exports) {
 "use strict";
 
@@ -2714,7 +2814,7 @@ Object.assign(__exports, { timeAgo, plural });
 });
 __define("js/ui/language.js", function (__require, __exports) {
 "use strict";
-const language = () => localStorage.getItem('tracker-language') === 'es' ? 'es' : 'en';
+const language = () => {try{return localStorage.getItem('tracker-language')==='es'?'es':'en';}catch{return globalThis.document?.documentElement?.lang?.startsWith('es')?'es':'en';}};
 const locale = () => language() === 'es' ? 'es-MX' : 'en-US';
 const pairs = [
  ['Owner lock','Bloqueo de propietario'],
@@ -5975,6 +6075,7 @@ Object.assign(__exports, { COLS, MAX_ROWS, overlaps, inBounds, collides, canPlac
 __define("js/widgets/registry.js", function (__require, __exports) {
 "use strict";
 const { h, replace, daysSince, openSheet, toast } = __require("js/ui/dom.js");
+const { createCoverStorage } = __require("js/data/media-covers.js");
 const { WIDGET_DEFS } = __require("js/widgets/defs.js");
 const { forecastAgendaDays, fitWidgetRows, observeWidgetFit } = __require("js/widgets/fit.js");
 const { mountCurrency } = __require("js/widgets/currency.js");
@@ -6346,17 +6447,21 @@ function mountPhrase(el, { store }) {
   return { destroy() { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); }, refresh: render };
 }
 function mountGames(el,{store}){
+ const covers=createCoverStorage(store);
  const render=async()=>{
   const saved=await store.getSetting('game_library_v1');
   const games=(saved?.games||[]).filter(g=>g.status==='Playing').slice(0,5);
-  replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#library'},g.cover&&(/^(https:\/\/|data:image\/)/.test(g.cover))?h('img',{src:g.cover,alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note('No games marked Playing yet. Open Game Library to add one.'));
+    await covers.prime(games);
+  replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#library'},covers.source(g)?h('img',{src:covers.source(g),alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note('No games marked Playing yet. Open Game Library to add one.'));
  };
  return live(render,run=>[storeTables(store,['settings'],run)]);
 }
 function mountRecentlyPlayed(el,{store}) {
+  const covers=createCoverStorage(store);
   const render=async()=>{const saved=await store.getSetting('game_library_v1');
     const games=(saved?.games||[]).filter(x=>x.lastOpened).sort((a,b)=>String(b.lastOpened).localeCompare(String(a.lastOpened))).slice(0,5);
-    replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#library'},g.cover&&(/^(https:\/\/|data:image\/)/.test(g.cover))?h('img',{src:g.cover,alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note(t('Open a game in your library to see it here.')));
+    await covers.prime(games);
+    replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#library'},covers.source(g)?h('img',{src:covers.source(g),alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note(t('Open a game in your library to see it here.')));
   };
   return live(render,run=>[storeTables(store,['settings'],run)]);
 }

@@ -522,7 +522,7 @@ sidebarGrip.addEventListener('keydown', e => {
   try { localStorage.setItem(sidebarWidthKey, String(next)); } catch {}
 });
 function saveNavOrder() {
-  if(!persistNavOrder([...nav.children].map(n=>n.dataset.route)))toast(t('Could not save navigation order'));
+  if(!persistNavOrder([...nav.querySelectorAll('.slot')].map(n=>n.dataset.route)))toast(t('Could not save navigation order'));
 }
 function moveNav(from, to) {
   from=normalizeRoute(from);to=normalizeRoute(to);

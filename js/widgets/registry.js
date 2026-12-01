@@ -4,6 +4,7 @@
 //
 //   mountWidget(id, bodyEl, ctx) -> { destroy() }      ctx = { store, weather, feed }
 import { h, replace, daysSince, openSheet, toast } from '../ui/dom.js';
+import {createCoverStorage} from '../data/media-covers.js';
 import { WIDGET_DEFS } from './defs.js';
 import {forecastAgendaDays,fitWidgetRows,observeWidgetFit} from './fit.js';
 import { mountCurrency } from './currency.js';
@@ -413,17 +414,21 @@ function mountPhrase(el, { store }) {
 }
 
 function mountGames(el,{store}){
+ const covers=createCoverStorage(store);
  const render=async()=>{
   const saved=await store.getSetting('game_library_v1');
   const games=(saved?.games||[]).filter(g=>g.status==='Playing').slice(0,5);
-  replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#library'},g.cover&&(/^(https:\/\/|data:image\/)/.test(g.cover))?h('img',{src:g.cover,alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note('No games marked Playing yet. Open Game Library to add one.'));
+    await covers.prime(games);
+  replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#library'},covers.source(g)?h('img',{src:covers.source(g),alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note('No games marked Playing yet. Open Game Library to add one.'));
  };
  return live(render,run=>[storeTables(store,['settings'],run)]);
 }
 function mountRecentlyPlayed(el,{store}) {
+  const covers=createCoverStorage(store);
   const render=async()=>{const saved=await store.getSetting('game_library_v1');
     const games=(saved?.games||[]).filter(x=>x.lastOpened).sort((a,b)=>String(b.lastOpened).localeCompare(String(a.lastOpened))).slice(0,5);
-    replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#library'},g.cover&&(/^(https:\/\/|data:image\/)/.test(g.cover))?h('img',{src:g.cover,alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note(t('Open a game in your library to see it here.')));
+    await covers.prime(games);
+    replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#library'},covers.source(g)?h('img',{src:covers.source(g),alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note(t('Open a game in your library to see it here.')));
   };
   return live(render,run=>[storeTables(store,['settings'],run)]);
 }
