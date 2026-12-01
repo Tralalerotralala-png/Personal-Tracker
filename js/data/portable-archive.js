@@ -177,6 +177,8 @@ export async function inspectPortableTar(archive) {
 // Fail closed rather than dropping an unavailable image/save from a "full"
 // archive. Export photos from their local cache OR private Storage signed URL.
 export async function exportPortableArchive({store,photos,gameBackups,include={photos:true,games:true,audio:true}}) {
+ // Individually synced media_cover:* settings are included in the structured
+ // backup and restored atomically with their Library references (no TAR sidecar).
  const backup=await exportAll(store),assets=[];
  if(include.photos){
   if(!photos?.readBlob)throw Error('Photo exporter unavailable');

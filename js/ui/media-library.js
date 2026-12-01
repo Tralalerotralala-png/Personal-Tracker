@@ -5,6 +5,7 @@ import { createShelfDrag, moveShelfItem, libraryShelfNames, removeLibraryShelf, 
 import { h, replace, openSheet, confirmDialog, promptDialog, toast, libraryCoverButton } from './dom.js';
 import { language } from './language.js';
 import { uuid } from '../data/util.js';
+import {createCoverStorage} from '../data/media-covers.js';
 import { createGamesView } from './games.js';
 import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaStarRating } from './media-art.js';
 import { parseSongbridgeCsv, planSongbridgeImport, exportSongbridgeCsv, SONG_CSV_LIMIT } from './songbridge-import.js';
@@ -17,6 +18,9 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
  const el=h('div',{class:'view media-library-view'});
  const games=createGamesView({store,backups});
  const L=()=>LABELS[language()];
+ const covers=createCoverStorage(store);
+ const cleanupCover=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
+ const allRows=collection=>KINDS.flatMap(kind=>collection[kind]||[]);
  let active='games',data={books:[],films:[],albums:[],shelvesByKind:{books:[],films:[],albums:[]}},shelfMode=true,page=null,dirty=false,query='',statusFilter='all',sortBy='default',pendingSearch=null;
   const categoryUi=Object.fromEntries(KINDS.map(kind=>[kind,{page:null,query:'',statusFilter:'all',shelfMode:true,sortBy:'default'}]));
   const bookSpreads=new Map();
@@ -26,7 +30,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
  function warmArtwork(){
   if(typeof Image==='undefined')return;
   for(const kind of KINDS)for(const row of list(kind).slice(0,10)){
-   const src=[row.cover,...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])]
+   const src=[covers.source(row),...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])]
     .find(value=>typeof value==='string'&&/^(https:\/\/|data:image\/)/i.test(value));
    if(!src||warmedCovers.has(src))continue;
    const img=new Image();img.decoding='async';img.src=src;
@@ -51,7 +55,8 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
  }
  async function refreshCollection(){
   const next=normalizeData(await store.getSetting(KEY));
-  if(JSON.stringify(next)===JSON.stringify(data))return false;
+  const coverChanged=await covers.prime(allRows(next));
+  if(JSON.stringify(next)===JSON.stringify(data)&&!coverChanged)return false;
   data=next;cachedViews.clear();warmArtwork();return true;
  }
  const shelfNames=kind=>libraryShelfNames(data,kind);
@@ -65,6 +70,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    return draft;
   },{books:[],films:[],albums:[]});
   data=normalizeData(next);
+  await covers.prime(allRows(data));
   cachedViews.clear();warmArtwork();
   return data;
  }
@@ -114,7 +120,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   const kind=active==='books'?(row.mediaType==='comic'?'comic':'books'):active==='films'?(row.mediaType==='series'?'series':'films'):'albums';
   const fallback=()=>h('span',{class:'game-placeholder media-cover-placeholder','aria-hidden':'true'},
    mediaIcon(kind,row.title),h('span',{class:'media-cover-caption'},row.title));
-  const sources=[row.cover,...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])]
+  const sources=[covers.source(row),...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])]
    .filter(url=>typeof url==='string'&&/^(https:\/\/|data:image\/)/i.test(url));
   if(!sources.length)return fallback();
   let index=0;
@@ -260,6 +266,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
       void audioPlayer?.refreshCloud();
      }
      await commit(draft=>{draft[kind]=draft[kind].filter(x=>x.id!==row.id);});
+     await cleanupCover(row.coverRef);
      if(kind==='books'){
       await store.meta.delete(localPagesKey(row.id));
       await store.remove('settings',syncedPagesKey(row.id));
@@ -349,6 +356,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     error.textContent='HTTPS required';return;
    }
    saveButton.disabled=true;
+   let prepared;
    try{
     await ready;
     if(upload.files?.length){
@@ -361,9 +369,10 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
       reader.readAsDataURL(file);
      });
     }
+    prepared=await covers.prepare(row,image);
     const input={id:draftId,title:clamp(title.value,120).trim(),
      creator:clamp(creator.value,150).trim(),status:status.value,mediaType:mediaType.value,
-     shelf:shelf.value.trim()||'Collection',rating:parsed,cover:image,
+     shelf:shelf.value.trim()||'Collection',rating:parsed,...prepared,
      notes:clamp(notes.value,10000)};
     await commit(draft=>{
      const records=draft[kind],index=records.findIndex(item=>item.id===draftId);
@@ -372,6 +381,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
      if(!draft.shelvesByKind[kind].includes(input.shelf))
       draft.shelvesByKind[kind].push(input.shelf);
     });
+    if(row?.coverRef!==input.coverRef)await cleanupCover(row?.coverRef);
     if(kind==='books'){
      const synced=interiorPages.filter(item=>item.cloud).map(({cloud,...image})=>image);
      const local=interiorPages.filter(item=>!item.cloud).map(({cloud,...image})=>image);
@@ -385,6 +395,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
        saved.title!==input.title)throw Error('Saved entry could not be verified.');
     dirty=false;page={entry:saved,editing:false};render();toast(L().save);
    }catch(e){
+    if(prepared?.coverRef!==row?.coverRef)await cleanupCover(prepared?.coverRef);
     console.error('Could not persist media edits',e);
     error.textContent=(language()==='es'?'No se guardó. ':'Not saved. ')+(e.message||'Try again.');
    }finally{saveButton.disabled=false;}
@@ -570,6 +581,15 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    updateResults();replace(el,top,header,h('div',{class:'media-search-filters media-search-compact'},search,filter,more),results);
  }
  window.addEventListener('tracker-quick-capture-saved',async e=>{if(!['book','film','album'].includes(e.detail?.kind))return;const saved=await store.getSetting(KEY);if(!saved)return;for(const k of KINDS){const existing=new Set((data[k]||[]).map(x=>x.id));data[k]=[...(data[k]||[]),...(Array.isArray(saved[k])?saved[k]:[]).filter(x=>!existing.has(x.id))];}cachedViews.clear();warmArtwork();if(active!=='games'&&!page&&!el.hidden)render();});
+ store.subscribe(event=>{
+  if(event.type!=='change'||event.source!=='sync'||!event.tables?.includes('settings')||dirty||el.hidden||active==='games')return;
+  const kind=active;
+  void refreshCollection().then(changed=>{
+   if(!changed||dirty||el.hidden||kind!==active)return;
+   if(page?.entry?.id){const latest=list(kind).find(row=>row.id===page.entry.id);page=latest?{...page,entry:latest}:null;}
+   render();
+  }).catch(console.warn);
+ });
  return {el,mount:load,show:async()=>{
    if(pendingSearch&&dirty){pendingSearch=null;toast(language()==='es'?'Guarda o descarta el editor antes de abrir otro elemento.':'Save or discard your edits before opening another item.');return;}
    if(pendingSearch){
@@ -587,7 +607,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     }
     const latest=await store.getSetting(KEY);
     if(latest&&typeof latest==='object'){
-     data=normalizeData(latest);cachedViews.clear();warmArtwork();
+     data=normalizeData(latest);await covers.prime(allRows(data));cachedViews.clear();warmArtwork();
     }
     const row=data[kind]?.find(item=>item.id===id);
     if(row){active=kind;page={entry:row,editing:false};render();return;}
