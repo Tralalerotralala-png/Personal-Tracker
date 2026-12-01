@@ -19,7 +19,7 @@ import { openLayoutEditor } from './layout-editor.js';
 import { openWallpaperSettings } from './wallpaper-settings.js';
 import { skyLighting } from '../weather/environment.js';
 import {clockAppearance,analogClockSvg} from '../widgets/registry.js';
-import { readRuntimeConfig, saveRuntimeConfig, clearRuntimeConfig } from '../data/app-data.js';
+import { readRuntimeConfig, saveRuntimeConfig, clearRuntimeConfig, checkOwnerLock } from '../data/app-data.js';
 
 export async function openSettings({ ctx, syncStatus, weather, feed, proxySuggestion }) {
   const { store, auth, mode } = ctx;
@@ -33,7 +33,7 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
   const languageBlock = h('section', { class: 'set-block' },
     h('h3', {}, 'Language / Idioma'),
     h('label', {}, 'Language / Idioma'),
-    h('select', { 'aria-label': 'Language', onchange: e => { localStorage.setItem('tracker-language', e.target.value); location.reload(); } },
+    h('select', { 'aria-label': 'Language', onchange: e => { try{localStorage.setItem('tracker-language', e.target.value); location.reload();}catch{toast(t('Could not save device preference'));} } },
       h('option', { value: 'en', selected: language() === 'en' }, 'English'),
       h('option', { value: 'es', selected: language() === 'es' }, 'Español')));
 
@@ -47,6 +47,20 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
   const aiCheck=h('input',{type:'checkbox',checked:activeConfig.ENABLE_AI_ICONS===true});
   const feedCheck=h('input',{type:'checkbox',checked:activeConfig.ENABLE_FEED_PROXY===true});
   const esCloud=language()==='es';
+  const ownerText={
+    local:'Local mode — not applicable',
+    'signup-open':'New user sign-up is enabled in this app. Finish Section 8, disable public sign-ups in Supabase Auth, and set ALLOW_NEW_USER: false.',
+    offline:'Owner authorization was previously verified; reconnect to check the current lock.',
+    unverified:'Owner lock could not be verified. Check Section 8 and disable public sign-ups in Supabase Auth.',
+    verified:'Verified single-owner lock active (owner RPC). Confirm public sign-ups are disabled in Supabase Auth.'
+  };
+  const ownerLine=h('p',{class:'banner warn',role:'status'});
+  const ownerLabel=state=>t('Owner lock')+': '+t(ownerText[state]);
+  const showOwner=state=>{ownerLine.textContent=ownerLabel(state);ownerLine.className=state==='verified'?'hint':'banner warn';};
+  if(mode==='cloud'){
+    showOwner(activeConfig.ALLOW_NEW_USER===true?'signup-open':ctx.offlineAuthorized?'offline':'unverified');
+    void checkOwnerLock(ctx).then(showOwner);
+  }
   // Optional capabilities are opt-in per project, not inherited across origins.
   let previousOrigin;
   const origin=value=>{try{return new URL(value).origin;}catch{return null;}};
@@ -62,6 +76,7 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
       ? 'Running on this device only, with sample data. Connect your own Supabase project below (saved in this browser) or via config.local.js / config.js to sync across devices.'
       : `Signed in as ${session?.user?.email ?? 'unknown'}.`),
     mode === 'cloud' ? h('p', { class: 'prose' }, syncStatus()) : null,
+    mode==='cloud'?ownerLine:null,
     ctx.offlineAuthorized?h('p',{class:'hint',role:'status'},'Offline: this device is using the previously verified account cache. Reconnect to verify access and upload changes.'):null,
     mode === 'cloud' ? h('div', { class: 'inline-actions' },
       h('button', { class: 'btn small', type: 'button', onclick: () => { store.sync.syncNow(); toast('Syncing'); } }, 'Sync now'),
@@ -459,8 +474,8 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
       h('option', { value, selected: (localStorage.getItem('tracker-font-v1') || 'clean') === value }, label)));
   const sizeSelect = h('select', { 'aria-label': 'Text size' },
     [14, 15, 16, 17, 18, 19, 20, 21].map(value => h('option', { value: String(value), selected: Number(localStorage.getItem('tracker-font-size-v1') || 16) === value }, `${value}px`)));
-  fontSelect.addEventListener('change', () => { localStorage.setItem('tracker-font-v1', fontSelect.value); window.dispatchEvent(new Event('tracker-display-change')); });
-  sizeSelect.addEventListener('change', () => { localStorage.setItem('tracker-font-size-v1', sizeSelect.value); window.dispatchEvent(new Event('tracker-display-change')); });
+  fontSelect.addEventListener('change', () => { try{localStorage.setItem('tracker-font-v1', fontSelect.value); window.dispatchEvent(new Event('tracker-display-change'));}catch{toast(t('Could not save device preference'));} });
+  sizeSelect.addEventListener('change', () => { try{localStorage.setItem('tracker-font-size-v1', sizeSelect.value); window.dispatchEvent(new Event('tracker-display-change'));}catch{toast(t('Could not save device preference'));} });
   const typography = h('section', { class: 'set-block' }, h('h3', {}, 'Typography'),
     h('p', { class: 'hint' }, 'Choose a sharper font and a comfortable text size. Saved on this device.'),
     h('label', {}, 'Font'), fontSelect, h('label', {}, 'Text size'), sizeSelect);
@@ -596,8 +611,10 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
           }
         }catch{storage=es?'No se pudo comprobar':'Could not check';}
       }
+      const ownerState=await checkOwnerLock(ctx);
       const rows=[
         [es?'Conexión':'Connection',navigator.onLine===false?(es?'Sin conexión':'Offline'):(es?'En línea':'Online')],
+        [t('Owner lock'),t(ownerText[ownerState])],
         [es?'Almacenamiento local':'Local storage',store.adapter.kind==='memory'?(es?'Temporal: puede perderse':'Temporary: may be lost'):(es?'Persistente':'Persistent')],
         [es?'Uso de almacenamiento (origen)':'Storage usage (origin)',storageSize],
         [es?'Fotos guardadas en dispositivo':'Device photo cache',photoRows.length+' · '+mib(photoBytes)+' (est.)'],
@@ -642,7 +659,7 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
   }
   function show(id) {
     if (!panes.has(id)) id = 'general';
-    sessionStorage.setItem('tracker-settings-section', id);
+    try{sessionStorage.setItem('tracker-settings-section', id);}catch{}
     for (const [key, pane] of panes) {
       pane.hidden = key !== id;
       buttons.get(key).classList.toggle('active', key === id);

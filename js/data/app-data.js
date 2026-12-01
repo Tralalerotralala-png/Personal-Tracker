@@ -24,7 +24,7 @@ export function readRuntimeConfig() {
     const raw = localStorage.getItem(RUNTIME_CONFIG_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return isRealConfig(parsed) ? parsed : null;
+    return isRealConfig(parsed) ? {...parsed,ALLOW_NEW_USER:parsed.ALLOW_NEW_USER===true} : null;
   } catch {
     return null;
   }
@@ -172,7 +172,7 @@ export async function initData() {
   const client = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   });
-  const auth = createAuth(client, { allowNewUser: cfg.ALLOW_NEW_USER !== false });
+  const auth = createAuth(client, { allowNewUser: cfg.ALLOW_NEW_USER === true });
   const initial=await auth.getSession();
   const uid=initial?.user?.id||null;
   // No account cache is opened until the server confirms the owner.
@@ -203,4 +203,16 @@ export async function initData() {
 
 export function authorizedOfflineOwner({uid,previouslyVerified,online}){
  return Boolean(uid&&previouslyVerified===uid&&online===false);
+}
+
+// The owner RPC confirms current authorization, not the Supabase Auth signup toggle.
+export async function checkOwnerLock({mode,client,config,offlineAuthorized=false}){
+ if(mode!=='cloud')return 'local';
+ if(config?.ALLOW_NEW_USER===true)return 'signup-open';
+ if(offlineAuthorized||globalThis.navigator?.onLine===false)return 'offline';
+ if(!client)return 'unverified';
+ try{
+  const {data,error}=await client.rpc('tracker_account_allowed');
+  return !error&&data===true?'verified':'unverified';
+ }catch{return 'unverified';}
 }

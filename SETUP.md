@@ -119,3 +119,7 @@ Weather, ground mud modeling, UV index, and Calendar scheduling share one color-
 - **Offline-First Storage:** Browser IndexedDB holds structured records, outbox markers, and local media caches; a service worker (`sw.js`) precaches the application shell for offline boot.
 - **Optional Cloud Sync:** Supabase provides email-OTP authentication, single-owner restrictive Row Level Security (`tracker_account_allowed()`), private Storage buckets, and revocable read-only wallpaper snapshots (`wallpaper_snapshot`).
 - **Encryption Boundaries:** General IndexedDB data and JSON/TAR exports are not encrypted at rest. The private Logs journal encrypts individual entries client-side using AES-GCM with PBKDF2-derived keys (no passphrase recovery).
+
+### Verify both owner-lock controls
+
+Section 8 establishes the owner identity; rerun Section 7, disable public sign-ups in Supabase Authentication, and set `ALLOW_NEW_USER: false` in the app. The client flag does not change Supabase Auth. Check Settings → Account and sync → Owner lock and Diagnostics; a successful owner RPC does not prove the Auth signup toggle was disabled.

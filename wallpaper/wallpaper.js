@@ -2717,6 +2717,13 @@ __define("js/ui/language.js", function (__require, __exports) {
 const language = () => localStorage.getItem('tracker-language') === 'es' ? 'es' : 'en';
 const locale = () => language() === 'es' ? 'es-MX' : 'en-US';
 const pairs = [
+ ['Owner lock','Bloqueo de propietario'],
+ ['Local mode — not applicable','Modo local — no aplica'],
+ ['New user sign-up is enabled in this app. Finish Section 8, disable public sign-ups in Supabase Auth, and set ALLOW_NEW_USER: false.','El registro de usuarios está habilitado en esta app. Completa la sección 8, deshabilita los registros públicos en Supabase Auth y configura ALLOW_NEW_USER: false.'],
+ ['Owner authorization was previously verified; reconnect to check the current lock.','La autorización del propietario se verificó anteriormente; vuelve a conectarte para comprobar el bloqueo actual.'],
+ ['Owner lock could not be verified. Check Section 8 and disable public sign-ups in Supabase Auth.','No se pudo verificar el bloqueo de propietario. Revisa la sección 8 y deshabilita los registros públicos en Supabase Auth.'],
+ ['Verified single-owner lock active (owner RPC). Confirm public sign-ups are disabled in Supabase Auth.','Bloqueo de propietario único verificado (RPC). Confirma que los registros públicos estén deshabilitados en Supabase Auth.'],
+ ['Could not save device preference','No se pudo guardar la preferencia del dispositivo'],
  ['Could not open preview. Allow pop-ups and try again.','No se pudo abrir la vista previa. Permite las ventanas emergentes e inténtalo de nuevo.'],
  ['Preview in a browser','Vista previa en el navegador'],
  ['An older edit was kept only on this device — review in Sync','Se conservó una edición anterior solo en este dispositivo — revísala en Sincronización'],
