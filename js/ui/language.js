@@ -2,6 +2,8 @@
 export const language = () => localStorage.getItem('tracker-language') === 'es' ? 'es' : 'en';
 export const locale = () => language() === 'es' ? 'es-MX' : 'en-US';
 const pairs = [
+ ['Could not open preview. Allow pop-ups and try again.','No se pudo abrir la vista previa. Permite las ventanas emergentes e inténtalo de nuevo.'],
+ ['Preview in a browser','Vista previa en el navegador'],
  ['An older edit was kept only on this device — review in Sync','Se conservó una edición anterior solo en este dispositivo — revísala en Sincronización'],
  ['Review conflicts','Revisar conflictos'],['Dismiss','Descartar aviso'],['conflicts','conflictos'],
  ['Conflict details unavailable.','No se pudieron obtener los detalles de los conflictos.'],

@@ -12,7 +12,7 @@ import { createWeatherService } from '../weather/service.js';
 import { createFeedService } from '../feed/service.js';
 import { createSnapshotStore } from './store.js';
 import { fetchSnapshot, loadCachedSnapshot, saveCachedSnapshot, clearCachedSnapshot, validateSnapshot } from './snapshot.js';
-import { mergeConfig, fromProperties, fromAddress, loadSaved, saveConfig, clearSavedConfig, isConfigured, fingerprint } from './config.js';
+import { mergeConfig, fromProperties, fromAddress, loadSaved, saveConfig, clearSavedConfig, isConfigured, fingerprint, receivePreviewCredentials } from './config.js';
 
 // Wallpaper Engine looks for this at load time, so it is defined straight away, outside any event.
 const pending = [];
@@ -30,7 +30,9 @@ function start() {
   // Capture URL preview settings once, then erase credential-bearing parameters
   // from the address to avoid accidental sharing or browser history exposure.
   const addressSettings=fromAddress(location.search,location.hash);
-  let config=mergeConfig(loadSaved(),addressSettings);
+  const previewMode=new URLSearchParams(location.search).get('preview')==='1';
+  const legacyPreview=Boolean(addressSettings.anonKey||addressSettings.wallpaperKey);
+  let config=mergeConfig(previewMode?{}:loadSaved(),addressSettings,legacyPreview||previewMode?{rememberCredentials:false}:{});
   try{
     const clean=new URL(location.href);
     let changed=false;
@@ -94,10 +96,10 @@ function start() {
       message('Almost there', 'Open this wallpaper\'s settings in Wallpaper Engine and fill in your Supabase project address, the public (anon) key, and the wallpaper key from the app (Settings, Wallpaper).');
       return;
     }
-    saveConfig(config);
+    if(!previewMode)saveConfig(config);
 
     const fp = fingerprint(config);
-    if(!config.cacheSnapshot)clearCachedSnapshot();
+    if(!config.cacheSnapshot&&!previewMode)clearCachedSnapshot();
     const cached = config.cacheSnapshot ? loadCachedSnapshot(fp) : null;
     const store = createSnapshotStore(cached ? cached.snapshot : EMPTY);
     const weather = createWeatherService({ store });
@@ -148,7 +150,8 @@ function start() {
   // Wallpaper Engine properties arrive at load and whenever you change them.
   onProperties = (props) => {
     engineProps = { ...engineProps, ...fromProperties(props) };
-    config=mergeConfig(loadSaved(),addressSettings,engineProps);
+    if(previewMode)return;
+    config=mergeConfig(loadSaved(),addressSettings,legacyPreview?{rememberCredentials:false}:{},engineProps);
     if(props?.clearstoreddata?.value===true){
       clearCachedSnapshot();clearSavedConfig();config.cacheSnapshot=false;config.rememberCredentials=false;
       showStatus('Stored wallpaper data cleared. Turn off Clear stored data to allow offline caching again.');
@@ -158,10 +161,17 @@ function start() {
   pending.splice(0).forEach(onProperties);
 
   // In a plain browser no properties ever arrive, so start on our own after a moment.
-  setTimeout(() => { if (!session) begin(); }, 600);
+  if(previewMode){
+    message('Connecting preview','Waiting for the tracker app to securely send credentials…');
+    receivePreviewCredentials().then(credentials=>{
+      if(!credentials){message('Preview unavailable','Open Settings → Wallpaper in the tracker app and choose Preview in a browser again.');return;}
+      config=mergeConfig(credentials,{rememberCredentials:false,cacheSnapshot:false});
+      begin();
+    });
+  }else setTimeout(() => { if (!session) begin(); }, 600);
   window.__wallpaper = {
     reload: begin,
-    clearPrivateData:()=>{clearCachedSnapshot();clearSavedConfig();config.cacheSnapshot=false;config.rememberCredentials=false;},
+    clearPrivateData:()=>{clearCachedSnapshot();clearSavedConfig();config.cacheSnapshot=false;config.rememberCredentials=false;if(previewMode){stop();config=mergeConfig({cacheSnapshot:false});begin();}},
     getConfig:()=>({...config,anonKey:config.anonKey?'(set)':'',wallpaperKey:config.wallpaperKey?'(set)':''}),
   };
 }

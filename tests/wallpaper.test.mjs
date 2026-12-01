@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  normalizeUrl, colorToHex, fromProperties, fromAddress, mergeConfig, isConfigured, fingerprint, DEFAULTS,
+  normalizeUrl, colorToHex, fromProperties, fromAddress, mergeConfig, isConfigured, fingerprint, DEFAULTS, saveConfig, receivePreviewCredentials,
 } from '../js/wallpaper/config.js';
 import {
   snapshotRequest, fetchSnapshot, validateSnapshot, SnapshotError, loadCachedSnapshot, saveCachedSnapshot,
@@ -14,7 +14,7 @@ import {
 import { createSnapshotStore } from '../js/wallpaper/store.js';
 import { createWeatherService } from '../js/weather/service.js';
 import { createFeedService } from '../js/feed/service.js';
-import { createWallpaperAdmin } from '../js/ui/wallpaper-settings.js';
+import { createWallpaperAdmin, openWallpaperPreview } from '../js/ui/wallpaper-settings.js';
 import { bundle, transformModule, ENTRY } from '../scripts/build-wallpaper.mjs';
 import { cleanLayout } from '../js/widgets/store.js';
 import { DEFAULT_LAYOUTS } from '../js/data/defaults.js';
@@ -367,4 +367,50 @@ test('wallpaper folder is complete for Wallpaper Engine', () => {
   assert.match(html, /<script src="wallpaper\.js"><\/script>/, 'a classic script, not a module');
   assert.ok(!/type="module"/.test(html));
   assert.ok(!/(?:src|href)="\//.test(html.replace(/https?:\/\/[^"]+/g, '')), 'no root-relative paths (they break from a folder)');
+});
+
+test('preview: only the exact popup receives secrets, and acknowledgement ends the handoff',()=>{
+ const listeners=new Set(),sent=[];
+ const child={postMessage:(data,origin)=>sent.push({data,origin})};
+ let opened,timeout;
+ const host={location:{href:'https://example.test/index.html',origin:'https://example.test'},
+ open:(url)=>{opened=url;return child;},addEventListener:(_,fn)=>listeners.add(fn),
+ removeEventListener:(_,fn)=>listeners.delete(fn),setTimeout:fn=>{timeout=fn;return 1;},clearTimeout:()=>{}};
+ const credentials={url:'https://abc.supabase.co',anonKey:'ANON_TEST',wallpaperKey:'WP_TEST'};
+ assert.equal(openWallpaperPreview(credentials,host),true);
+ assert.equal(opened,'https://example.test/wallpaper/index.html?preview=1');
+ const fire=(origin,source,type)=>[...listeners].forEach(fn=>fn({origin,source,data:{type}}));
+ fire('https://evil.test',child,'tracker-wallpaper-ready');
+ fire(host.location.origin,{},'tracker-wallpaper-ready');
+ assert.equal(sent.length,0);
+ fire(host.location.origin,child,'tracker-wallpaper-ready');
+ assert.deepEqual(sent[0].data.credentials,credentials);
+ fire(host.location.origin,child,'tracker-wallpaper-ack');
+ fire(host.location.origin,child,'tracker-wallpaper-ready');
+ assert.equal(sent.length,1);
+ assert.equal(listeners.size,0);
+ assert.equal(openWallpaperPreview(credentials,host),true);
+ timeout();
+ assert.equal(listeners.size,0);
+});
+test('preview: receiver validates sender and does not remember keys by default',async()=>{
+ const listeners=new Set(),sent=[];
+ const opener={postMessage:(data,origin)=>sent.push({data,origin})};
+ const origin='https://example.test';
+ const host={opener,location:{origin},addEventListener:(_,fn)=>listeners.add(fn),removeEventListener:(_,fn)=>listeners.delete(fn),setTimeout:()=>1,clearTimeout:()=>{}};
+ const pending=receivePreviewCredentials(host);
+ const credentials={url:'https://abc.supabase.co',anonKey:'ANON_TEST',wallpaperKey:'WP_TEST'};
+ const fire=(source,senderOrigin)=>[...listeners].forEach(fn=>fn({source,origin:senderOrigin,data:{type:'tracker-wallpaper-credentials',credentials}}));
+ fire({},origin);fire(opener,'https://evil.test');
+ assert.equal(sent.length,1);
+ fire(opener,origin);
+ const result=await pending;
+ assert.equal(result.wallpaperKey,'WP_TEST');
+ assert.equal(result.rememberCredentials,false);
+ assert.equal(result.cacheSnapshot,false);
+ const storage=memStorage();saveConfig(result,storage);
+ assert.ok(!storage.getItem('wp:config').includes('WP_TEST'));
+ assert.ok(!storage.getItem('wp:config').includes('ANON_TEST'));
+ assert.equal(sent.at(-1).data.type,'tracker-wallpaper-ack');
+ assert.equal(listeners.size,0);
 });

@@ -2717,6 +2717,18 @@ __define("js/ui/language.js", function (__require, __exports) {
 const language = () => localStorage.getItem('tracker-language') === 'es' ? 'es' : 'en';
 const locale = () => language() === 'es' ? 'es-MX' : 'en-US';
 const pairs = [
+ ['Could not open preview. Allow pop-ups and try again.','No se pudo abrir la vista previa. Permite las ventanas emergentes e inténtalo de nuevo.'],
+ ['Preview in a browser','Vista previa en el navegador'],
+ ['An older edit was kept only on this device — review in Sync','Se conservó una edición anterior solo en este dispositivo — revísala en Sincronización'],
+ ['Review conflicts','Revisar conflictos'],['Dismiss','Descartar aviso'],['conflicts','conflictos'],
+ ['Conflict details unavailable.','No se pudieron obtener los detalles de los conflictos.'],
+ ['These device-only recovery copies are not synced. Export them before clearing if you need the old edits.','Estas copias de recuperación solo están en este dispositivo. Expórtalas antes de borrarlas si necesitas las ediciones anteriores.'],
+ ['Export conflicting edits','Exportar ediciones en conflicto'],['Could not export conflicting edits','No se pudieron exportar las ediciones en conflicto'],
+ ['Clear reviewed conflicts?','¿Borrar conflictos revisados?'],['Clear reviewed conflicts','Borrar conflictos revisados'],
+ ['This permanently deletes the displayed recovery copies on this device. Export them first if needed.','Esto borra permanentemente las copias de recuperación mostradas en este dispositivo. Expórtalas primero si es necesario.'],
+ ['Reviewed conflicts cleared','Conflictos revisados borrados'],['Could not clear conflicts','No se pudieron borrar los conflictos'],
+ ['Server kept a newer version','El servidor conservó una versión más reciente'],
+ ['Could not save navigation order','No se pudo guardar el orden de navegación'],
  ['Account and sync','Cuenta y sincronización'],['Supabase URL','URL de Supabase'],
  ['Publishable / anon key','Clave publicable / anónima'],['Save and reload','Guardar y recargar'],
  ['Clear saved connection','Borrar conexión guardada'],['Cloud connection (configured in this browser)','Conexión a la nube (configurada en este navegador)'],
@@ -3818,12 +3830,34 @@ function fromAddress(search = '', hash = '') {
   if (get('privacy')) out.privacyMode = get('privacy') === '1' || get('privacy') === 'true';
   return out;
 }
+function receivePreviewCredentials(host=window){
+  return new Promise(resolve=>{
+    const opener=host.opener,origin=host.location.origin;
+    if(!opener||origin==='null'){resolve(null);return;}
+    let timer;
+    const finish=value=>{host.removeEventListener('message',receive);host.clearTimeout(timer);resolve(value);};
+    function receive(event){
+      if(event.source!==opener||event.origin!==origin||event.data?.type!=='tracker-wallpaper-credentials')return;
+      const data=event.data.credentials;
+      if(!data||typeof data.url!=='string'||typeof data.anonKey!=='string'||typeof data.wallpaperKey!=='string')return;
+      const url=normalizeUrl(data.url);
+      if(!url||!data.anonKey||!data.wallpaperKey)return;
+      const result={url,anonKey:data.anonKey,wallpaperKey:data.wallpaperKey,rememberCredentials:false,cacheSnapshot:false};
+      opener.postMessage({type:'tracker-wallpaper-ack'},origin);
+      try{host.opener=null;}catch{}
+      finish(result);
+    }
+    host.addEventListener('message',receive);
+    timer=host.setTimeout(()=>finish(null),15000);
+    try{opener.postMessage({type:'tracker-wallpaper-ready'},origin);}catch{finish(null);}
+  });
+}
 function loadSaved(storage = globalThis.localStorage) {
   try { return JSON.parse(storage.getItem(SAVED_KEY)) ?? {}; } catch { return {}; }
 }
 function saveConfig(config, storage = globalThis.localStorage) {
   const saved={...config};
-  if(!config.rememberCredentials){delete saved.anonKey;delete saved.wallpaperKey;}
+  if(config.rememberCredentials!==true){delete saved.anonKey;delete saved.wallpaperKey;}
   try { storage.setItem(SAVED_KEY, JSON.stringify(saved)); } catch { /* ignore */ }
 }
 function clearSavedConfig(storage = globalThis.localStorage) {
@@ -3846,7 +3880,7 @@ function fingerprint(c) {
   for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
   return h.toString(36);
 }
-Object.assign(__exports, { DEFAULTS, normalizeUrl, colorToHex, fromProperties, fromAddress, loadSaved, saveConfig, clearSavedConfig, mergeConfig, isConfigured, fingerprint });
+Object.assign(__exports, { DEFAULTS, normalizeUrl, colorToHex, fromProperties, fromAddress, receivePreviewCredentials, loadSaved, saveConfig, clearSavedConfig, mergeConfig, isConfigured, fingerprint });
 });
 __define("js/wallpaper/main.js", function (__require, __exports) {
 "use strict";
@@ -3858,7 +3892,7 @@ const { createWeatherService } = __require("js/weather/service.js");
 const { createFeedService } = __require("js/feed/service.js");
 const { createSnapshotStore } = __require("js/wallpaper/store.js");
 const { fetchSnapshot, loadCachedSnapshot, saveCachedSnapshot, clearCachedSnapshot, validateSnapshot } = __require("js/wallpaper/snapshot.js");
-const { mergeConfig, fromProperties, fromAddress, loadSaved, saveConfig, clearSavedConfig, isConfigured, fingerprint } = __require("js/wallpaper/config.js");
+const { mergeConfig, fromProperties, fromAddress, loadSaved, saveConfig, clearSavedConfig, isConfigured, fingerprint, receivePreviewCredentials } = __require("js/wallpaper/config.js");
 const pending = [];
 let onProperties = (props) => pending.push(props);
 window.wallpaperPropertyListener = {
@@ -3870,7 +3904,9 @@ function start() {
   const root = document.getElementById('wallpaper');
   let engineProps = {};
   const addressSettings=fromAddress(location.search,location.hash);
-  let config=mergeConfig(loadSaved(),addressSettings);
+  const previewMode=new URLSearchParams(location.search).get('preview')==='1';
+  const legacyPreview=Boolean(addressSettings.anonKey||addressSettings.wallpaperKey);
+  let config=mergeConfig(previewMode?{}:loadSaved(),addressSettings,legacyPreview||previewMode?{rememberCredentials:false}:{});
   try{
     const clean=new URL(location.href);
     let changed=false;
@@ -3928,9 +3964,9 @@ function start() {
       message('Almost there', 'Open this wallpaper\'s settings in Wallpaper Engine and fill in your Supabase project address, the public (anon) key, and the wallpaper key from the app (Settings, Wallpaper).');
       return;
     }
-    saveConfig(config);
+    if(!previewMode)saveConfig(config);
     const fp = fingerprint(config);
-    if(!config.cacheSnapshot)clearCachedSnapshot();
+    if(!config.cacheSnapshot&&!previewMode)clearCachedSnapshot();
     const cached = config.cacheSnapshot ? loadCachedSnapshot(fp) : null;
     const store = createSnapshotStore(cached ? cached.snapshot : EMPTY);
     const weather = createWeatherService({ store });
@@ -3976,7 +4012,8 @@ function start() {
   }
   onProperties = (props) => {
     engineProps = { ...engineProps, ...fromProperties(props) };
-    config=mergeConfig(loadSaved(),addressSettings,engineProps);
+    if(previewMode)return;
+    config=mergeConfig(loadSaved(),addressSettings,legacyPreview?{rememberCredentials:false}:{},engineProps);
     if(props?.clearstoreddata?.value===true){
       clearCachedSnapshot();clearSavedConfig();config.cacheSnapshot=false;config.rememberCredentials=false;
       showStatus('Stored wallpaper data cleared. Turn off Clear stored data to allow offline caching again.');
@@ -3984,10 +4021,17 @@ function start() {
     begin();
   };
   pending.splice(0).forEach(onProperties);
-  setTimeout(() => { if (!session) begin(); }, 600);
+  if(previewMode){
+    message('Connecting preview','Waiting for the tracker app to securely send credentials…');
+    receivePreviewCredentials().then(credentials=>{
+      if(!credentials){message('Preview unavailable','Open Settings → Wallpaper in the tracker app and choose Preview in a browser again.');return;}
+      config=mergeConfig(credentials,{rememberCredentials:false,cacheSnapshot:false});
+      begin();
+    });
+  }else setTimeout(() => { if (!session) begin(); }, 600);
   window.__wallpaper = {
     reload: begin,
-    clearPrivateData:()=>{clearCachedSnapshot();clearSavedConfig();config.cacheSnapshot=false;config.rememberCredentials=false;},
+    clearPrivateData:()=>{clearCachedSnapshot();clearSavedConfig();config.cacheSnapshot=false;config.rememberCredentials=false;if(previewMode){stop();config=mergeConfig({cacheSnapshot:false});begin();}},
     getConfig:()=>({...config,anonKey:config.anonKey?'(set)':'',wallpaperKey:config.wallpaperKey?'(set)':''}),
   };
 }
