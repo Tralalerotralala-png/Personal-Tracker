@@ -10,3 +10,18 @@ export async function exportSyncConflicts(store){
  return {app:'personal-tracker',kind:'sync-conflict-recovery',version:1,exportedAt:new Date().toISOString(),
    warning:'Readable device-only copies of edits rejected in favor of newer server rows. Review before importing any values.',conflicts};
 }
+
+export function newConflictKeys(previous,conflicts){return conflicts.map(c=>c.key).filter(key=>!previous.has(key));}
+export function conflictLabel(conflict){
+  const row=conflict.local||{};
+  return String(row.title||row.name||row.value?.title||row.value?.name||row.key||conflict.id||'').slice(0,160);
+}
+export async function dismissSyncConflict(store,key){
+  if(typeof key!=='string'||!key.startsWith('sync-conflict:'))return false;
+  await store.adapter.del('meta',key);return true;
+}
+export async function clearSyncConflicts(store,keys){
+  let count=0;
+  for(const key of new Set(keys??(await getSyncConflicts(store)).map(c=>c.key)))if(await dismissSyncConflict(store,key))count++;
+  return count;
+}

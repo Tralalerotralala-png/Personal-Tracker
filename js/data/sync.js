@@ -81,6 +81,7 @@ export function createSync({ adapter, remote, emit, clock, autoKick = true }) {
           const key='sync-conflict:'+table+':'+g.entry.id+':'+Date.now()+':'+Math.random().toString(36).slice(2);
           await adapter.put('meta',{key,value:{table,id:g.entry.id,local:g.row,savedAt,reason:'Server kept a newer version'}});
         }
+        emit({type:'change',tables:[],source:'sync'});
         // Re-read this table even if its previous cursor is ahead of the
         // version that rejected the edit.
         await adapter.del('meta','cursor:'+table);

@@ -3,7 +3,7 @@ import { initData, readRuntimeConfig, saveRuntimeConfig } from './data/app-data.
 import { startTranslations, t, locale } from './ui/language.js';
 document.documentElement.lang = locale();
 import { createPhotos } from './photos.js';
-import { h, toast, openSheet, replace } from './ui/dom.js';
+import { h, toast, openSheet, replace, confirmDialog } from './ui/dom.js';
 import { glyphSvg, weatherGlyph, weatherIconSvg, navGlyphSvg, packAppearance, PACK_SHAPES, PACK_COLORS } from './ui/pixel-icon.js';
 import { normalizeIconStyle, currentIconStyle, kubaiIconSvg, installKubaiMotion } from './ui/kubai-icons.js';
 import { createInventoryView } from './ui/inventory.js';
@@ -27,7 +27,7 @@ import { createLogin } from './ui/login.js';
 import { openSettings, createAnalogClockSettings } from './ui/settings.js';
 import { openQuickCapture } from './ui/quick-capture.js';
 import { exportAll, downloadBackup } from './data/backup.js';
-import { getSyncConflicts, exportSyncConflicts } from './data/conflicts.js';
+import { getSyncConflicts, exportSyncConflicts, clearSyncConflicts, conflictLabel, newConflictKeys } from './data/conflicts.js';
 import { startParts } from './calendar/recurrence.js';
 
 // Shared recovery form for both startup failures and the signed-out screen.
@@ -134,12 +134,29 @@ window.addEventListener('tracker-clock-settings',async()=>{if(document.querySele
 
 // ---- sync indicator ----------------------------------------------------------------
 let photoStatus={pending:0,error:null},conflictCount=0,warningLoad=0;
+let knownConflictKeys=new Set(),acknowledgedConflictKeys=new Set();
+const conflictBanner=h('div',{class:'banner warn sync-conflict-banner',role:'status',hidden:true});
+function updateConflictBanner(conflicts){
+  const keys=new Set(conflicts.map(c=>c.key));
+  const fresh=newConflictKeys(knownConflictKeys,conflicts);
+  const unreviewed=newConflictKeys(acknowledgedConflictKeys,conflicts);
+  knownConflictKeys=keys;
+  acknowledgedConflictKeys=new Set([...acknowledgedConflictKeys].filter(key=>keys.has(key)));
+  if(fresh.length)toast(t('An older edit was kept only on this device — review in Sync'));
+  conflictBanner.hidden=!unreviewed.length;
+  if(!unreviewed.length)return;
+  replace(conflictBanner,h('span',{},t('An older edit was kept only on this device — review in Sync')),
+    h('div',{class:'inline-actions'},
+    h('button',{class:'btn small',type:'button',onclick:()=>{void showSyncInfo();}},t('Review conflicts')),
+    h('button',{class:'btn small ghost',type:'button',onclick:()=>{acknowledgedConflictKeys=new Set(keys);conflictBanner.hidden=true;}},t('Dismiss'))));
+}
 async function refreshPendingWarnings(){
   const version=++warningLoad;
   const [photosState,conflicts]=await Promise.all([photos.queueStatus(),getSyncConflicts(store)]);
   if(version!==warningLoad)return;
   photoStatus=photosState;
   conflictCount=conflicts.length;
+  updateConflictBanner(conflicts);
   renderPill(mode==='cloud'?store.sync.getStatus():{state:'local'});
 }
 photos.subscribe(()=>{void refreshPendingWarnings().catch(console.warn);});
@@ -175,9 +192,9 @@ function renderPill(s) {
     pill.className='pill s-error';
     pill.textContent=(s.pending?'Sync and photos pending':'Photos pending')+` (${photoStatus.pending})`;
   }
-  if(conflictCount){pill.className='pill s-error';pill.textContent+=` · ${conflictCount} conflicts`; }
+  if(conflictCount){pill.className='pill s-error';pill.textContent+=` · ${conflictCount} ${t('conflicts')}`; }
 }
-function showSyncInfo() {
+async function showSyncInfo() {
   if (store.adapter.kind === 'memory') {
     const body = h('p', { class: 'prose', role: 'alert' },
       'Browser storage is blocked or unavailable. This temporary session will disappear after a reload or closed tab. If online, some cloud writes may have synced, but pending writes may be lost. Download a structured backup now; photos, audio, and game backup files are not included.');
@@ -201,12 +218,26 @@ function showSyncInfo() {
   if(photoStatus.pending)body.push(h('p',{class:'prose',role:'status'},
     `${photoStatus.pending} photo upload(s) are still pending. Cloud records may be synced even when the images are not visible on other devices. `+
     (photoStatus.error?'Last upload error: '+photoStatus.error:'Keep this device online and retry before clearing browser storage.')));
-  if(conflictCount)body.push(
-    h('p',{class:'prose'},`${conflictCount} older edits from another device were preserved only in this device's recovery cache. Review or export them before clearing site storage.`),
-    h('button',{class:'btn small',type:'button',onclick:async()=>{
-      try{downloadBackup(await exportSyncConflicts(store),'personal-tracker-sync-conflicts.json');}
-      catch(error){toast('Could not export conflicting edits: '+error.message);}
-    }},'Export conflicting edits'));
+  let conflicts=[];
+  try{conflicts=await getSyncConflicts(store);}catch{body.push(h('p',{class:'hint'},t('Conflict details unavailable.')));}
+  if(conflicts.length){
+    const section=h('section',{},h('h3',{},t('Review conflicts')),
+      h('p',{class:'prose'},t('These device-only recovery copies are not synced. Export them before clearing if you need the old edits.')),
+      h('ul',{style:'overflow-wrap:anywhere'},...conflicts.map(item=>h('li',{},
+        h('strong',{},item.table+' / '+conflictLabel(item)),
+        h('p',{class:'hint'},new Date(item.savedAt).toLocaleString(locale())+' — '+t(item.reason||'Conflict'))))),
+      h('div',{class:'inline-actions'},
+        h('button',{class:'btn small',type:'button',onclick:async()=>{
+          try{downloadBackup(await exportSyncConflicts(store),'personal-tracker-sync-conflicts.json');}
+          catch{toast(t('Could not export conflicting edits'));}
+        }},t('Export conflicting edits')),
+        h('button',{class:'btn small danger',type:'button',onclick:async()=>{
+          if(!await confirmDialog({title:t('Clear reviewed conflicts?'),message:t('This permanently deletes the displayed recovery copies on this device. Export them first if needed.'),confirmLabel:t('Clear reviewed conflicts'),danger:true}))return;
+          try{await clearSyncConflicts(store,conflicts.map(item=>item.key));await refreshPendingWarnings();section.remove();toast(t('Reviewed conflicts cleared'));}
+          catch{toast(t('Could not clear conflicts'));}
+        }},t('Clear reviewed conflicts'))));
+    body.push(section);
+  }
   if (s.error) body.push(h('p', { class: 'prose' }, `Details: ${s.error}`));
   if (s.state === 'unreachable') {
     body.push(h('p', { class: 'prose' },
@@ -222,6 +253,8 @@ function showSyncInfo() {
         toast(photoStatus.pending?'Records checked; photos still waiting to upload':'Sync check complete');
       }catch(error){toast('Could not complete sync: '+error.message);}
     } }, 'Sync records and photos')] });
+  for(const item of conflicts)acknowledgedConflictKeys.add(item.key);
+  conflictBanner.hidden=[...knownConflictKeys].every(key=>acknowledgedConflictKeys.has(key));
 }
 renderPill(mode === 'cloud' ? store.sync.getStatus() : { state: 'local' });
 void refreshPendingWarnings().catch(console.warn);
@@ -669,7 +702,7 @@ const header = h('header', { class: 'top' },
 replace(root, h('a', { class: 'skip-link', href: '#main', onclick: e => { e.preventDefault(); main.focus(); } }, t('Skip to content')), header,
   store.adapter.kind==='memory'?h('div',{class:'temporary-storage-banner',role:'alert'},'Temporary device storage: changes may disappear after a refresh. Export a backup before leaving this page.'):null,
   ctx.offlineAuthorized?h('div',{class:'verified-offline-banner',role:'status'},'Offline device mode: previously verified account data is available. Uploads resume when you reconnect.'):null,
-  main,nav,audioPlayer.el);
+  conflictBanner,main,nav,audioPlayer.el);
 function refreshShellIconStyle(){
   applyNavIconChoices();refreshPackIcon();
   const style=currentIconStyle();

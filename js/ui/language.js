@@ -2,6 +2,15 @@
 export const language = () => localStorage.getItem('tracker-language') === 'es' ? 'es' : 'en';
 export const locale = () => language() === 'es' ? 'es-MX' : 'en-US';
 const pairs = [
+ ['An older edit was kept only on this device — review in Sync','Se conservó una edición anterior solo en este dispositivo — revísala en Sincronización'],
+ ['Review conflicts','Revisar conflictos'],['Dismiss','Descartar aviso'],['conflicts','conflictos'],
+ ['Conflict details unavailable.','No se pudieron obtener los detalles de los conflictos.'],
+ ['These device-only recovery copies are not synced. Export them before clearing if you need the old edits.','Estas copias de recuperación solo están en este dispositivo. Expórtalas antes de borrarlas si necesitas las ediciones anteriores.'],
+ ['Export conflicting edits','Exportar ediciones en conflicto'],['Could not export conflicting edits','No se pudieron exportar las ediciones en conflicto'],
+ ['Clear reviewed conflicts?','¿Borrar conflictos revisados?'],['Clear reviewed conflicts','Borrar conflictos revisados'],
+ ['This permanently deletes the displayed recovery copies on this device. Export them first if needed.','Esto borra permanentemente las copias de recuperación mostradas en este dispositivo. Expórtalas primero si es necesario.'],
+ ['Reviewed conflicts cleared','Conflictos revisados borrados'],['Could not clear conflicts','No se pudieron borrar los conflictos'],
+ ['Server kept a newer version','El servidor conservó una versión más reciente'],
  ['Could not save navigation order','No se pudo guardar el orden de navegación'],
  ['Account and sync','Cuenta y sincronización'],['Supabase URL','URL de Supabase'],
  ['Publishable / anon key','Clave publicable / anónima'],['Save and reload','Guardar y recargar'],
