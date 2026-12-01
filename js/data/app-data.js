@@ -209,7 +209,7 @@ export function authorizedOfflineOwner({uid,previouslyVerified,online}){
 export async function checkOwnerLock({mode,client,config,offlineAuthorized=false}){
  if(mode!=='cloud')return 'local';
  if(config?.ALLOW_NEW_USER===true)return 'signup-open';
- if(offlineAuthorized||globalThis.navigator?.onLine===false)return 'offline';
+ if(globalThis.navigator?.onLine===false||(offlineAuthorized&&globalThis.navigator?.onLine!==true))return 'offline';
  if(!client)return 'unverified';
  try{
   const {data,error}=await client.rpc('tracker_account_allowed');

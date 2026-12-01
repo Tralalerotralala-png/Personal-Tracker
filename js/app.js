@@ -1,6 +1,7 @@
 // App shell: header, navigation, sign-in gate, sync indicator, service worker.
 import { initData, readRuntimeConfig, saveRuntimeConfig } from './data/app-data.js';
 import { startTranslations, t, locale } from './ui/language.js';
+import {normalizeRoute,resolveRoute,orderedNavRoutes,readNavOrder,persistNavOrder,createViewMountController} from './ui/navigation.js';
 document.documentElement.lang = locale();
 import { createPhotos } from './photos.js';
 import { h, toast, openSheet, replace, confirmDialog } from './ui/dom.js';
@@ -293,26 +294,16 @@ const VIEWS = {
   hub: hubView,
   expenses: expensesView,
 };
-const NAV = [
-  ['overview', 'Overview', 'board'], ['inventory', 'Pack', 'pack'], ['mud', 'Weather', 'weather'], ['calendar', 'Calendar', 'calendar'], ['feed', 'Feed', 'feed'], ['diary', 'Logs', 'moon'], ['library', 'Library', 'games'], ['hub', 'Personal Hub', 'board'], ['expenses', 'Expenses', 'expenses'],
-];
+const NAV=orderedNavRoutes(readNavOrder());
 
 const main = h('main', { id: 'main', tabindex: '-1' });
 for (const [key, view] of Object.entries(VIEWS)) { view.el.hidden = true; view.el.dataset.view = key; main.append(view.el); }
 
-// Navigation preferences are device-local so they work even before sign-in.
-const NAV_KEY = 'tracker-nav-order-v1';
-const savedNav = (() => { try { return JSON.parse(localStorage.getItem(NAV_KEY) || 'null'); } catch { return null; } })();
-if (Array.isArray(savedNav)) {
-  // Preserve the user's old navigation order when a new tab is introduced.
-  // Library used to be stored under the route id "games".
-  const order=savedNav.map(k=>k==='games'?'library':k);
-  NAV.sort((a,b)=>{const ia=order.indexOf(a[0]),ib=order.indexOf(b[0]);return (ia<0?999:ia)-(ib<0?999:ib);});
-}
+main.prepend(conflictBanner);
 const fontChoices = { pixel: "'Pixelify Sans', ui-monospace, monospace", clean: "system-ui, 'Segoe UI', sans-serif", mono: "Consolas, 'Courier New', monospace" };
 function applyTypography() {
-  const font = localStorage.getItem('tracker-font-v1') || 'clean';
-  const size = Math.max(14, Math.min(21, Number(localStorage.getItem('tracker-font-size-v1')) || 16));
+  let font='clean',size=16;
+  try{font=localStorage.getItem('tracker-font-v1')||font;size=Math.max(14,Math.min(21,Number(localStorage.getItem('tracker-font-size-v1'))||16));}catch{}
   document.documentElement.style.setProperty('--font', fontChoices[font] || fontChoices.clean);
   document.documentElement.style.fontSize = `${size}px`;
 }
@@ -531,16 +522,10 @@ sidebarGrip.addEventListener('keydown', e => {
   try { localStorage.setItem(sidebarWidthKey, String(next)); } catch {}
 });
 function saveNavOrder() {
-  try {
-    localStorage.setItem(NAV_KEY, JSON.stringify([...nav.children].map(n => n.dataset.route)));
-  } catch {
-    // Translation normally reads localStorage too; handle blocked storage.
-    let message = document.documentElement.lang.startsWith('es') ? 'No se pudo guardar el orden de navegación' : 'Could not save navigation order';
-    try { message = t('Could not save navigation order'); } catch {}
-    toast(message);
-  }
+  if(!persistNavOrder([...nav.children].map(n=>n.dataset.route)))toast(t('Could not save navigation order'));
 }
 function moveNav(from, to) {
+  from=normalizeRoute(from);to=normalizeRoute(to);
   const items = [...nav.children];
   const source = items.find(n => n.dataset.route === from);
   const target = items.find(n => n.dataset.route === to);
@@ -702,7 +687,7 @@ const header = h('header', { class: 'top' },
 replace(root, h('a', { class: 'skip-link', href: '#main', onclick: e => { e.preventDefault(); main.focus(); } }, t('Skip to content')), header,
   store.adapter.kind==='memory'?h('div',{class:'temporary-storage-banner',role:'alert'},'Temporary device storage: changes may disappear after a refresh. Export a backup before leaving this page.'):null,
   ctx.offlineAuthorized?h('div',{class:'verified-offline-banner',role:'status'},'Offline device mode: previously verified account data is available. Uploads resume when you reconnect.'):null,
-  conflictBanner,main,nav,audioPlayer.el);
+  main,nav,audioPlayer.el);
 function refreshShellIconStyle(){
   applyNavIconChoices();refreshPackIcon();
   const style=currentIconStyle();
@@ -715,17 +700,13 @@ window.addEventListener('tracker-icon-style-change',refreshShellIconStyle);
 installKubaiMotion(document);
 startTranslations(document.body);
 
-const mountPromises = new Map();
+const mountController=createViewMountController(VIEWS);
 let navigationVersion = 0;
 async function route() {
   const version = ++navigationVersion;
-  let wanted = location.hash.replace(/^#\/?/, '');
-  // Old Library bookmarks used #games. Keep them working, but show #library.
-  if(wanted==='games'){
-    wanted='library';
-    if(location.hash!=='#library')history.replaceState(history.state,'',location.pathname+location.search+'#library');
-  }
-  const key = VIEWS[wanted] ? wanted : 'overview';
+  const key=resolveRoute(location.hash);
+  if(key==='library'&&location.hash!=='#library')
+    history.replaceState(history.state,'',location.pathname+location.search+'#library');
   for (const [k, view] of Object.entries(VIEWS)) {
     view.el.hidden = k !== key;
     // Lock sensitive views immediately when leaving, not after another tab's
@@ -735,22 +716,12 @@ async function route() {
   navButtons.forEach((a) => { const on = a.dataset.route === key; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if(matchMedia('(max-width: 899px)').matches)
     requestAnimationFrame(()=>nav.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'auto'}));
-  const firstMount = !mountPromises.has(key);
-  if(firstMount) mountPromises.set(key,Promise.resolve().then(()=>VIEWS[key].mount()));
-  const promise=mountPromises.get(key);
-  try { await promise; }
-  catch (error) {
-    // A failed first mount must be retryable instead of leaving a permanently
-    // mounted-but-broken tab on subsequent navigation.
-    if(mountPromises.get(key)===promise)mountPromises.delete(key);
+  try{
+    if(!await mountController.show(key,()=>version===navigationVersion))return;
+  }catch(error){
     if(version===navigationVersion)toast('Could not load this section: '+String(error?.message||error));
     return;
   }
-  // Only the most recent navigation may run its completion callbacks.
-  if(version!==navigationVersion)return;
-  if(!firstMount||(VIEWS[key].showAfterMount!==false&&VIEWS[key].mount!==VIEWS[key].show))
-    await VIEWS[key].show?.();
-  if(version!==navigationVersion)return;
   document.title = `${t(NAV.find((n) => n[0] === key)[1])} - Personal Tracker`;
 }
 window.addEventListener('hashchange', route);

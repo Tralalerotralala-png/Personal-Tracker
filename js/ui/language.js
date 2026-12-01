@@ -1,5 +1,5 @@
 // Interface language: Spanish uses Mexican vocabulary. No external translation service.
-export const language = () => localStorage.getItem('tracker-language') === 'es' ? 'es' : 'en';
+export const language = () => {try{return localStorage.getItem('tracker-language')==='es'?'es':'en';}catch{return globalThis.document?.documentElement?.lang?.startsWith('es')?'es':'en';}};
 export const locale = () => language() === 'es' ? 'es-MX' : 'en-US';
 const pairs = [
  ['Owner lock','Bloqueo de propietario'],

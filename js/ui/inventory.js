@@ -30,9 +30,10 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     lostOnly: false,
     placeId: null, // a place id, or 'none' for "no place"
     sort: 'newest',
-    display: localStorage.getItem('tracker-pack-display') || 'grid',
-    showMax: localStorage.getItem('tracker-pack-show-max') !== 'false',
+    display: readPreference('tracker-pack-display','grid'),
+    showMax: readPreference('tracker-pack-show-max','true') !== 'false',
   };
+  function readPreference(key,fallback){try{return localStorage.getItem(key)||fallback;}catch{return fallback;}}
   let data = { items: [], locations: [], categories: [], rarityLabels: DEFAULT_SETTINGS.rarity_labels, tracking: {}, categoryDefaults: {} };
 
   const el = h('div', { class: 'view inventory' });
@@ -698,7 +699,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
 
   const tabItems = h('button', { class: 'seg on', type: 'button', onclick: () => { state.pane = 'items'; renderPane(); } }, 'Items');
   const tabPlaces = h('button', { class: 'seg', type: 'button', onclick: () => { state.pane = 'places'; renderPane(); } }, 'Places');
-  const displaySelect = h('select', { class: 'sort-select', 'aria-label': 'Inventory view', onchange: e => { state.display = e.target.value; localStorage.setItem('tracker-pack-display', state.display); renderResults(); } },
+  const displaySelect = h('select', { class: 'sort-select', 'aria-label': 'Inventory view', onchange: e => { state.display = e.target.value; try{localStorage.setItem('tracker-pack-display', state.display);}catch{toast(t('Could not save device preference'));} renderResults(); } },
     ...[['grid','Grid view'],['list','List view']].map(([value,label]) => h('option', { value, selected: state.display === value }, label)));
   const sortSelect = h('select', { class: 'sort-select', 'aria-label': 'Sort items', onchange: (e) => { state.sort = e.target.value; renderResults(); } },
     [['newest', 'Newest'], ['name', 'Name'], ['rarity', 'Rarity'], ['place', 'Place']]
@@ -743,8 +744,8 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
 
   async function show() {
     await refresh(); renderPane();
-    const id=sessionStorage.getItem('tracker-open-item');
-    if(id){sessionStorage.removeItem('tracker-open-item');const item=data.items.find(i=>i.id===id);if(item)openItemSheet(item);}
+    let id;try{id=sessionStorage.getItem('tracker-open-item');if(id)sessionStorage.removeItem('tracker-open-item');}catch{}
+    if(id){const item=data.items.find(i=>i.id===id);if(item)openItemSheet(item);}
   }
   return {
     el,

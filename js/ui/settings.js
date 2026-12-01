@@ -3,6 +3,7 @@ import { h, replace, toast, openSheet, confirmDialog, promptDialog } from './dom
 import { normalizeIconStyle, kubaiIconSvg } from './kubai-icons.js';
 import { navGlyphSvg } from './pixel-icon.js';
 import { language, t, categoryLabel } from './language.js';
+import {NAV_ROUTES,orderedNavRoutes,readNavOrder} from './navigation.js';
 import { TRACK_FIELDS, TRACK_LABELS, categoryFields } from '../data/tracking.js';
 import { openPersonalHub } from './personal-hub.js';
 import { RARITIES } from '../data/schema.js';
@@ -469,21 +470,22 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
       h('option', { value: 'sun', selected: ui?.week_start === 'sun' }, 'Sunday')));
 
   // -- typography and navigation (saved on this device)
+  const devicePreference=(key,fallback)=>{try{return localStorage.getItem(key)||fallback;}catch{return fallback;}};
   const fontSelect = h('select', { 'aria-label': 'Interface font' },
     [['clean', 'Clean / sharper (recommended)'], ['pixel', 'Original pixel font'], ['mono', 'Monospace']].map(([value, label]) =>
-      h('option', { value, selected: (localStorage.getItem('tracker-font-v1') || 'clean') === value }, label)));
+      h('option', { value, selected: devicePreference('tracker-font-v1','clean') === value }, label)));
   const sizeSelect = h('select', { 'aria-label': 'Text size' },
-    [14, 15, 16, 17, 18, 19, 20, 21].map(value => h('option', { value: String(value), selected: Number(localStorage.getItem('tracker-font-size-v1') || 16) === value }, `${value}px`)));
+    [14, 15, 16, 17, 18, 19, 20, 21].map(value => h('option', { value: String(value), selected: Number(devicePreference('tracker-font-size-v1',16)) === value }, `${value}px`)));
   fontSelect.addEventListener('change', () => { try{localStorage.setItem('tracker-font-v1', fontSelect.value); window.dispatchEvent(new Event('tracker-display-change'));}catch{toast(t('Could not save device preference'));} });
   sizeSelect.addEventListener('change', () => { try{localStorage.setItem('tracker-font-size-v1', sizeSelect.value); window.dispatchEvent(new Event('tracker-display-change'));}catch{toast(t('Could not save device preference'));} });
   const typography = h('section', { class: 'set-block' }, h('h3', {}, 'Typography'),
     h('p', { class: 'hint' }, 'Choose a sharper font and a comfortable text size. Saved on this device.'),
     h('label', {}, 'Font'), fontSelect, h('label', {}, 'Text size'), sizeSelect);
-  const navNames = { overview: 'Overview', inventory: 'Pack', mud: 'Weather', calendar: 'Calendar', feed: 'Feed', diary: 'Logs', games: 'Library', hub: 'Personal Hub', expenses: 'Expenses' };
+  const navNames=Object.fromEntries(NAV_ROUTES.map(([key,label])=>[key,label]));
   const navOrder = h('div');
   function renderNavOrder() {
-    const order = (() => { try { return JSON.parse(localStorage.getItem('tracker-nav-order-v1') || 'null'); } catch { return null; } })();
-    const keys = Array.isArray(order) ? [...order.filter(k=>k in navNames),...Object.keys(navNames).filter(k=>!order.includes(k))] : Object.keys(navNames);
+    const live=[...document.querySelectorAll('.hotbar > .slot[data-route]')].map(node=>node.dataset.route);
+    const keys=live.length?live:orderedNavRoutes(readNavOrder()).map(route=>route[0]);
     navOrder.replaceChildren(...keys.map((key, i) => h('div', { class: 'nav-order-row' },
       h('span', {}, navNames[key]), h('div', { class: 'inline-actions' },
         h('button', { class: 'btn small', type: 'button', disabled: i === 0, 'aria-label': `Move ${navNames[key]} earlier`, onclick: () => { window.dispatchEvent(new CustomEvent('tracker-nav-change', { detail: { from: key, to: keys[i-1] } })); renderNavOrder(); } }, 'Up'),
@@ -646,7 +648,7 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
     ['data', 'Data & tools', [personalHub, backup, portable]],
     ['diagnostics', 'Diagnostics', [diagnostics]],
   ];
-  const selected = sessionStorage.getItem('tracker-settings-section') || 'general';
+  let selected='general';try{selected=sessionStorage.getItem('tracker-settings-section')||selected;}catch{}
   const tabs = h('nav', { class: 'settings-tabs', 'aria-label': t('Settings') });
   const panes = new Map();
   const buttons = new Map();
