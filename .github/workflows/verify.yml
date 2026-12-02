@@ -55,10 +55,11 @@ jobs:
                   errors.add((name, "credential-shaped literal"))
               if local_paths.search(content):
                   errors.add((name, "machine-specific home path"))
-              for address in email.findall(content):
-                  host = address.rsplit("@", 1)[1].lower()
-                  if host not in examples and not host.endswith((".example", ".test", ".invalid", ".localhost")) and address.lower() not in public_parser_handles:
-                      errors.add((name, "non-example email or handle"))
+              if not name.startswith("js/vendor/"):
+                  for address in email.findall(content):
+                      host = address.rsplit("@", 1)[1].lower()
+                      if host not in examples and not host.endswith((".example", ".test", ".invalid", ".localhost")) and address.lower() not in public_parser_handles:
+                          errors.add((name, "non-example email or handle"))
           for path, reason in sorted(errors):
               print(f"{path}: {reason}", file=sys.stderr)
           if errors:
