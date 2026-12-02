@@ -27,6 +27,7 @@ import * as _m24 from '../js/data/backup.js';
 import * as _m25 from '../js/data/purge-journal.js';
 import * as _m26 from '../js/weather/environment.js';
 import * as _m27 from '../js/ui/songbridge-import.js';
+import * as _m28 from '../js/ui/media-library.js';
 
 {
   // ==== expanded-release.test.mjs ====
@@ -605,6 +606,12 @@ const css=fs.readFileSync(new URL('../css/app.css',import.meta.url),'utf8');
 const overview=fs.readFileSync(new URL('../js/ui/overview.js',import.meta.url),'utf8');
 const games=fs.readFileSync(new URL('../js/ui/games.js',import.meta.url),'utf8');
 const media=fs.readFileSync(new URL('../js/ui/media-library.js',import.meta.url),'utf8');
+const {encodeInteriorCanvas}=_m28;
+test('Safari PNG response to a WebP request falls back to bounded JPEG',()=>{
+ const calls=[],canvas={toDataURL(type,quality){calls.push([type,quality]);return type==='image/webp'?'data:image/png;base64,PNG':'data:image/jpeg;base64,JPEG';}};
+ assert.equal(encodeInteriorCanvas(canvas),'data:image/jpeg;base64,JPEG');
+ assert.deepEqual(calls,[['image/webp',.76],['image/jpeg',.78]]);
+});
 test('mobile bottom navigation remains fixed and overview daily summary is removed',()=>{
   assert.match(css,/#app>\.hotbar\s*\{\s*position:fixed\s*!important/);
   assert.doesNotMatch(css,/\.desktop-summary/);

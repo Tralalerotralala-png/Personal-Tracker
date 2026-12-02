@@ -9,7 +9,7 @@ import { openPersonalHub } from './personal-hub.js';
 import { RARITIES } from '../data/schema.js';
 import { DEFAULT_SETTINGS } from '../data/defaults.js';
 import { exportAll, importAll, inspectBackup, downloadBackup } from '../data/backup.js';
-import {exportPortableArchive, inspectPortableTar, restorePortableArchive, downloadPortableArchive} from '../data/portable-archive.js';
+import {exportPortableArchive, compressPortableTar, inspectPortableTar, restorePortableArchive, downloadPortableArchive} from '../data/portable-archive.js';
 import {legacyCacheExists,exportUnverifiedLegacyCache} from '../data/legacy-recovery.js';
 import {getSyncConflicts,exportSyncConflicts} from '../data/conflicts.js';
 import {eraseLocalAudio,readLocalAudio} from './audio-player.js';
@@ -530,7 +530,7 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
   // A portable TAR is an explicit, separate path from legacy structured JSON.
   // Partial category exports say which media were included. All downloads are
   // readable local files, so do not store them in public cloud drives.
-  const portableFile=h('input',{type:'file',accept:'.tar,application/x-tar','aria-label':'Portable TAR archive'});
+  const portableFile=h('input',{type:'file',accept:'.tar,.gz,application/x-tar,application/gzip','aria-label':'Portable TAR archive'});
   const portableScope=h('select',{'aria-label':'Portable media categories'},[
     ['all','All records, photos, game saves and local audio'],
     ['photos','Records and photos only'],
@@ -548,8 +548,9 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
       const selected=portableScope.value;
       const include={photos:['all','photos'].includes(selected),games:['all','games'].includes(selected),audio:['all','audio'].includes(selected)};
       const result=await exportPortableArchive({store,photos:ctx.photos,gameBackups:ctx.gameBackups,include});
-      downloadPortableArchive(result.blob);
-      portableStatus.textContent='Archive ready: '+result.manifest.assets.length+' media files ('+Math.round(result.blob.size/1048576)+' MB). Keep it private.';
+      const packed=await compressPortableTar(result.blob);
+      downloadPortableArchive(packed.blob,packed.filename);
+      portableStatus.textContent='Archive ready: '+result.manifest.assets.length+' media files ('+Math.round(packed.blob.size/1048576)+' MB). Keep it private.';
     }catch(err){portableStatus.textContent='Portable backup failed: '+err.message;}
     finally{portableExport.disabled=false;}
   }},'Download portable TAR');

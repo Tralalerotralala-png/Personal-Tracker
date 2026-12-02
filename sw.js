@@ -3,10 +3,12 @@
 //  - Fonts and the Supabase script (CDN) are cached the same way.
 //  - Requests to Supabase itself are never touched (sync handles those).
 // Bump VERSION whenever you deploy, so installed copies notice the update.
-const VERSION = 'v159';
+const VERSION = 'v160';
 const SHELL = `tracker-shell-${VERSION}`;
 const RUNTIME = `tracker-runtime-${VERSION}`;
-const OWNED_CACHE_PREFIXES = ['tracker-shell-', 'tracker-runtime-'];
+const DEPS = `tracker-deps-${VERSION}`;
+const OWNED_CACHE_PREFIXES = ['tracker-shell-', 'tracker-runtime-', 'tracker-deps-'];
+const PINNED_DEPS = new Set(['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm']);
 
 const PRECACHE = [
   './',
@@ -90,6 +92,8 @@ const PRECACHE = [
   './js/ui/media-library.js',
   './js/ui/shelf-drag.js',
   './js/vendor/ola.js',
+  './js/vendor/ola.LICENSE',
+  './js/vendor/astronomy.browser.min.js',
   './js/ui/library-wiki.js',
   './js/ui/songbridge-import.js',
   './js/ui/media-art.js',
@@ -140,7 +144,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     for (const key of await caches.keys()) {
       // CacheStorage is origin-wide: never delete another app's caches.
-      if (OWNED_CACHE_PREFIXES.some(prefix => key.startsWith(prefix)) && key !== SHELL && key !== RUNTIME) {
+      if (OWNED_CACHE_PREFIXES.some(prefix => key.startsWith(prefix)) && key !== SHELL && key !== RUNTIME && key !== DEPS) {
         await caches.delete(key);
       }
     }
@@ -154,9 +158,25 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   const sameOrigin = url.origin === self.location.origin;
   if (!sameOrigin && !CDN_HOSTS.has(url.hostname)) return; // Supabase and everything else: untouched
+  if (PINNED_DEPS.has(url.href)) {
+    event.respondWith(pinnedDependency(event, req));
+    return;
+  }
   const critical = sameOrigin && (req.mode === 'navigate' || /\.(?:m?js|css|html)$/.test(url.pathname));
   event.respondWith(critical ? networkFirst(event, req) : staleWhileRevalidate(event, req, sameOrigin));
 });
+
+// Keep the lazy Supabase client outside the bounded CDN cache. It is fetched
+// only after cloud setup, then remains available offline for this app version.
+async function pinnedDependency(event, req) {
+  const cache=await caches.open(DEPS),cached=await cache.match(req);
+  const refresh=fetch(req).then(async response=>{
+    if(response?.ok)try{await cache.put(req,response.clone());}catch{}
+    return response;
+  }).catch(()=>null);
+  if(cached){event.waitUntil(refresh);return cached;}
+  return await refresh||Response.error();
+}
 
 // Bound external dependency cache only; never evict the offline shell.
 let runtimeWrites=Promise.resolve();

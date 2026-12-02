@@ -756,7 +756,7 @@ test('stopping sync prevents later scheduled or manual cloud requests during dev
   const test = _m0.default ?? _m0;
   const assert = _m1.default ?? _m1;
   const { webcrypto } = _m17;
-  const { createPortableTar, inspectPortableTar, restorePortableArchive, chunkHashes, exportPortableArchive } = _m18;
+  const { createPortableTar, compressPortableTar, inspectPortableTar, restorePortableArchive, chunkHashes, exportPortableArchive } = _m18;
   const { createStore } = _m4;
   const { createMemoryAdapter } = _m5;
   const { TABLE_NAMES } = _m6;
@@ -777,6 +777,18 @@ test('portable TAR round-trips structured records without external dependencies'
  assert.equal(result.index.size,1);
  assert.equal(result.inspection.counts.items,0);
  assert.deepEqual(result.manifest.backup,backup());
+});
+
+test('portable TAR compresses to gzip and restores through SHA-256 preflight',async()=>{
+ const b=backup();b.tables.settings.push({key:'compressible',value:'personal data '.repeat(12000)});
+ const {blob}=await createPortableTar({backup:b});
+ const packed=await compressPortableTar(blob);
+ if(typeof CompressionStream==='function'){
+  assert.equal(packed.compressed,true);assert.ok(packed.blob.size<blob.size);assert.match(packed.filename,/\.tar\.gz$/);
+  const parsed=await inspectPortableTar(packed.blob);assert.deepEqual(parsed.manifest.backup,b);
+  const bytes=new Uint8Array(await packed.blob.arrayBuffer());bytes[bytes.length-10]^=0xff;
+  await assert.rejects(inspectPortableTar(new Blob([bytes])));
+ }else{assert.equal(packed.compressed,false);assert.match(packed.filename,/\.tar$/);}
 });
 
 test('photo, game save and local audio are archived with checked binary data',async()=>{

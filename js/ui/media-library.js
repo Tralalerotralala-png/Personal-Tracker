@@ -14,6 +14,21 @@ const KINDS=['books','films','albums'];
 const LABELS={en:{games:'Games',books:'Books',films:'Films & TV',albums:'Albums',library:'Media Library',add:'Add',name:'Title',creator:'Author / Director / Artist',status:'Status',notes:'Notes',cover:'Cover URL (HTTPS)',save:'Save',cancel:'Back',edit:'Edit',delete:'Delete',journal:'Personal journal',entry:'Add note',shelf:'Shelf',view:'Toggle shelf/grid',rating:'Rating',grid:'Cover grid',shelves:'Bookshelves',replay:'Replay reveal',empty:'Build your collection',noResults:'No matching entries',items:'titles',newShelf:'New shelf'},es:{games:'Juegos',books:'Libros',films:'Películas y TV',albums:'Álbumes',library:'Biblioteca multimedia',add:'Agregar',name:'Título',creator:'Autor / Director / Artista',status:'Estado',notes:'Notas',cover:'URL de portada (HTTPS)',save:'Guardar',cancel:'Volver',edit:'Editar',delete:'Eliminar',journal:'Diario personal',entry:'Agregar nota',shelf:'Estante',view:'Cambiar estantes/cuadrícula',rating:'Calificación',grid:'Cuadrícula',shelves:'Estantes',replay:'Repetir apertura',empty:'Crea tu colección',noResults:'Sin resultados',items:'títulos',newShelf:'Nuevo estante'}};
 const names={books:{en:['To read','Reading','Finished'],es:['Por leer','Leyendo','Terminado']},films:{en:['To watch','Watching','Watched'],es:['Por ver','Viendo','Vista']},albums:{en:['To listen','Listening','Listened'],es:['Por escuchar','Escuchando','Escuchado']}};
 const clamp=(x,max)=>String(x??'').slice(0,max);
+export function encodeInteriorCanvas(canvas,maxLength=520000){
+ let src=canvas.toDataURL('image/webp',.76);
+ if(!src.startsWith('data:image/webp'))src=canvas.toDataURL('image/jpeg',.78);
+ if(src.length>maxLength){
+  let best=src;
+  for(const quality of [.68,.58,.48]){
+   const candidate=canvas.toDataURL('image/jpeg',quality);
+   if(candidate.startsWith('data:image/jpeg')&&candidate.length<best.length)best=candidate;
+   if(best.length<=maxLength)break;
+  }
+  src=best;
+ }
+ if(src.length>maxLength)throw Error('Image is too detailed; please use a smaller image.');
+ return src;
+}
 export function createMediaLibraryView({store,backups=null,music=null,audioPlayer=null}) {
  const el=h('div',{class:'view media-library-view'});
  const games=createGamesView({store,backups});
@@ -107,9 +122,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
      if(!ctx)throw Error('Image conversion unavailable.');
      ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
      ctx.drawImage(img,0,0,canvas.width,canvas.height);
-     let src=canvas.toDataURL('image/webp',.76);
-     if(src.length>520000)src=canvas.toDataURL('image/jpeg',.68);
-     if(src.length>520000)throw Error('Image is too detailed; please use a smaller image.');
+     const src=encodeInteriorCanvas(canvas);
      resolve({id:uuid(),src,caption:''});
     }catch(e){reject(e);}finally{release();}
    };

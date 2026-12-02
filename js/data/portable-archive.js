@@ -122,7 +122,36 @@ export async function createPortableTar({backup,assets=[],accountId=null,coverag
  return {blob,manifest};
 }
 
+async function transformArchive(blob,StreamType,limit=LIMIT){
+ const reader=blob.stream().pipeThrough(new StreamType('gzip')).getReader();
+ const chunks=[];let size=0;
+ try{
+  while(true){
+   const {done,value}=await reader.read();if(done)break;
+   size+=value.byteLength;if(size>limit){await reader.cancel();throw Error('Portable archive exceeds 512 MB.');}
+   chunks.push(value);
+  }
+ }finally{reader.releaseLock();}
+ return new Blob(chunks);
+}
+
+export async function compressPortableTar(blob){
+ if(!(blob instanceof Blob))throw Error('Invalid portable archive');
+ if(typeof CompressionStream!=='function')return {blob,compressed:false,filename:'personal-tracker-portable-'+new Date().toISOString().slice(0,10)+'.tar'};
+ try{
+  const compressed=await transformArchive(blob,CompressionStream);
+  if(compressed.size>=blob.size)return {blob,compressed:false,filename:'personal-tracker-portable-'+new Date().toISOString().slice(0,10)+'.tar'};
+  return {blob:compressed,compressed:true,filename:'personal-tracker-portable-'+new Date().toISOString().slice(0,10)+'.tar.gz'};
+ }catch{return {blob,compressed:false,filename:'personal-tracker-portable-'+new Date().toISOString().slice(0,10)+'.tar'};}
+}
+
 export async function inspectPortableTar(archive) {
+ if(!(archive instanceof Blob))throw Error('Archive size invalid or exceeds 512 MB.');
+ const magic=new Uint8Array(await archive.slice(0,2).arrayBuffer());
+ if(magic[0]===0x1f&&magic[1]===0x8b){
+  if(typeof DecompressionStream!=='function')throw Error('GZIP archives are not supported in this browser.');
+  archive=await transformArchive(archive,DecompressionStream);
+ }
  const index=await scanTar(archive);
  const manifestFile=index.get('manifest.json');
  if(manifestFile.size>50*1024*1024)throw Error('Manifest too large');
@@ -297,7 +326,7 @@ export async function restorePortableArchive({store,client,archive,inspected=nul
  }
 }
 
-export function downloadPortableArchive(blob,filename='personal-tracker-portable-'+new Date().toISOString().slice(0,10)+'.tar') {
+export function downloadPortableArchive(blob,filename='personal-tracker-portable-'+new Date().toISOString().slice(0,10)+(blob.type==='application/gzip'?'.tar.gz':'.tar')) {
  const url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(url),60000);

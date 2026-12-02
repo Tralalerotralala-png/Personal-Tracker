@@ -225,7 +225,7 @@ function serviceWorker({ cacheAdd = async () => {} } = {}) {
   const removed = [];
   const current = source.match(/const VERSION = '([^']+)'/)?.[1];
   assert.ok(current, 'service worker cache version is defined');
-  const known = ['tracker-shell-v90', 'tracker-runtime-v90', `tracker-shell-${current}`, `tracker-runtime-${current}`, 'unrelated-app-cache', 'workbox-precache-v5'];
+  const known = ['tracker-shell-v90', 'tracker-runtime-v90', 'tracker-deps-v90', `tracker-shell-${current}`, `tracker-runtime-${current}`, `tracker-deps-${current}`, 'unrelated-app-cache', 'workbox-precache-v5'];
   let skipped = false;
   let claimed = false;
   const context = {
@@ -255,7 +255,7 @@ function serviceWorker({ cacheAdd = async () => {} } = {}) {
 test('activation only removes obsolete tracker caches, not other apps on the same origin', async () => {
   const sw = serviceWorker();
   await sw.invoke('activate');
-  assert.deepEqual(sw.removed, ['tracker-shell-v90', 'tracker-runtime-v90']);
+  assert.deepEqual(sw.removed, ['tracker-shell-v90', 'tracker-runtime-v90', 'tracker-deps-v90']);
   assert.equal(sw.claimed(), true);
 });
 

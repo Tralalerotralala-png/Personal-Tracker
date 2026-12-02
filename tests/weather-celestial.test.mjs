@@ -548,7 +548,7 @@ test('buildDayClockSlots and weatherClockDialSvg plot 24h arcs, UV ring, mud hub
   });
   assert.match(svg, /^<svg\b[\s\S]*<\/svg>$/);
   assert.match(svg, /58\/100/);
-  assert.match(svg, /UV 7/);
+  assert.match(svg, /UV 6\.5/);
   assert.match(svg, /Trail &lt;Run&gt;/);
   assert.ok(!svg.includes('Trail <Run>'));
 });

@@ -16,7 +16,7 @@ export function loadAstronomy(){
  if(globalThis.Astronomy?.Equator)return Promise.resolve(globalThis.Astronomy);
  if(pending)return pending;
  pending=new Promise((resolve,reject)=>{
-   const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js';script.async=true;
+    const script=document.createElement('script');script.src='./js/vendor/astronomy.browser.min.js';script.async=true;
    const timer=setTimeout(()=>{script.remove();reject(Error('Sky calculations unavailable'));},12000);
    script.onload=()=>{clearTimeout(timer);globalThis.Astronomy?.Equator?resolve(globalThis.Astronomy):reject(Error('Astronomy library unavailable'));};
    script.onerror=()=>{clearTimeout(timer);script.remove();reject(Error('Astronomy library unavailable'));};document.head.append(script);
