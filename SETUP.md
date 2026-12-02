@@ -48,14 +48,16 @@ Complete this step **before entering personal data**:
 ## 5. Optional Components
 
 - **PWA Installation:** Open the hosted URL on mobile and select **Add to Home Screen** (iOS) or **Install app** (Android).
-- **Wallpaper Engine:**
+- **Wallpaper Engine & Lively Wallpaper:**
   1. In the app, open **Settings → Wallpaper → Wallpaper access** and create a revocable wallpaper key.
   2. Copy the `wallpaper/` directory to a permanent local path.
-  3. In Wallpaper Engine, open `wallpaper/project.json` and paste the project URL, publishable key, and wallpaper key into the wallpaper properties.
+  3. In Wallpaper Engine, open `wallpaper/project.json` (or load `wallpaper/index.html` in Lively Wallpaper via `livelyPropertyListener`) and paste the project URL, publishable key, and wallpaper key into the properties.
+- **Free Tier Operational Limits (Supabase):**
+  - Free projects include 1 GB Storage (`game-backups` capped 50 MB/file, `music-tracks` 25 MB/file, `item-photos` 1 MB/file), pause after 7 days without requests (prevented by `.github/workflows/keep-alive.yml` when secrets are set), and limit built-in Auth SMTP to 2 emails/hour (configure a custom SMTP provider in **Authentication → SMTP** for broader OTP usage).
 - **Private Game Backups & Music:** Already provisioned in [`supabase/schema.sql`](supabase/schema.sql) Section 5; verify the `game-backups` and `music-tracks` Storage buckets are **Private** with owner-scoped policies.
 - **Keep-Alive Workflow:** Add `SUPABASE_URL` and `SUPABASE_ANON_KEY` as GitHub Actions secrets to enable `.github/workflows/keep-alive.yml`.
 - **Optional Edge Functions (disabled by default):**
-  - `supabase/functions/feed-proxy`: Deploy and set `ENABLE_FEED_PROXY: true` in `config.js` to proxy RSS feeds.
+  - `supabase/functions/feed-proxy`: Deploy and set `ENABLE_FEED_PROXY: true` in `config.js` to proxy RSS feeds (forwards `If-None-Match` / `If-Modified-Since` for `304 Not Modified`).
   - `supabase/functions/pixel-icon-ai`: Deploy with `supabase functions deploy pixel-icon-ai --no-verify-jwt`, set `OPENAI_API_KEY` via `supabase secrets set`, and set `ENABLE_AI_ICONS: true` in `config.js`.
 
 ## 6. Updating
@@ -67,7 +69,8 @@ Complete this step **before entering personal data**:
 ## 7. Data Backup & Recovery
 
 - **JSON Export (Settings → Data & tools):** Exports structured records and settings (excludes photos, game saves, and audio).
-- **Portable TAR Export:** Bundles structured records with media and SHA-256 integrity manifests (bounds: 150 MB per file, 512 MB per archive). Restores are merge-only and bound to the originating account or storage mode.
+- **Portable TAR / TAR.GZ Export:** Uses native `CompressionStream('gzip')` (`.tar.gz`) when smaller and restores both uncompressed `.tar` and gzipped `.tar.gz` archives transparently with SHA-256 verification (150 MB per file, 512 MB per archive). Restores are merge-only and bound to the originating account or storage mode.
+- **Journal v4 Passphrase Encryption:** Uses a 256-bit AES-GCM DEK wrapped by a 600,000-iteration PBKDF2-HMAC-SHA256 KEK for $O(1)$ passphrase rotation while preserving backward compatibility with legacy v1/v2/v3 journals.
 - **Device Erasure:** Use **Settings → General → Erase account data from device** on shared machines after syncing pending changes.
 
 ### Reliability and diagnostics

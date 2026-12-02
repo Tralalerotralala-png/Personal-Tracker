@@ -574,6 +574,12 @@ function quickCommands() {
   const tr = (en, sp) => es ? sp : en;
   return [
     { type: tr('Action', 'Acción'), title: tr('Quick Capture (+)', 'Captura rápida (+)'), detail: 'add new task expense item book film album', run: () => openQuickCapture({ store }) },
+    { type: tr('Action', 'Acción'), title: tr('New event', 'Nuevo evento'), detail: 'calendar schedule appointment', run: () => { location.hash = '#calendar'; } },
+    { type: tr('Action', 'Acción'), title: tr('Log expense', 'Registrar gasto'), detail: 'money budget finance transaction', run: () => openQuickCapture({ store, initialKind: 'expense' }) },
+    { type: tr('Action', 'Acción'), title: tr('Add item', 'Agregar artículo'), detail: 'pack inventory stock gear', run: () => openQuickCapture({ store, initialKind: 'item' }) },
+    { type: tr('Action', 'Acción'), title: tr('Export backup', 'Exportar respaldo'), detail: 'download json tar archive restore', run: () => openSettings({ ctx: { ...ctx, photos, gameBackups, cloudMusic }, syncStatus, weather, feed, proxySuggestion }) },
+    { type: tr('Action', 'Acción'), title: tr('Open Medications & health', 'Abrir Medicamentos y salud'), detail: 'dose schedule reminders', run: () => { location.hash = '#hub'; } },
+    { type: tr('Action', 'Acción'), title: tr('Switch language', 'Cambiar idioma'), detail: 'english spanish idioma', run: () => { try { localStorage.setItem('tracker-language', es ? 'en' : 'es'); } catch {} location.reload(); } },
     { type: tr('Action', 'Acción'), title: tr('Open Settings', 'Abrir Configuración'), detail: 'theme palette backup sync preferences', run: () => openSettings({ ctx: { ...ctx, photos, gameBackups, cloudMusic }, syncStatus, weather, feed, proxySuggestion }) },
     { type: tr('Action', 'Acción'), title: tr('Toggle Scanlines', 'Alternar líneas retro'), detail: 'crt display visual', run: async () => { const cur = await store.getSetting('ui') || {}; await store.setSetting('ui', { ...cur, scanlines: !cur.scanlines }); window.dispatchEvent(new Event('tracker-theme-refresh')); } },
     { type: tr('Action', 'Acción'), title: tr('Sync Now', 'Sincronizar ahora'), detail: 'cloud refresh upload', run: () => showSyncInfo() },
@@ -720,7 +726,13 @@ const mountController=createViewMountController(VIEWS);
 let navigationVersion = 0;
 async function route() {
   const version = ++navigationVersion;
-  const key=resolveRoute(location.hash);
+  const rawHash = String(location.hash || '');
+  const placeMatch = rawHash.match(/^#inventory\?place=([^&]+)/);
+  if (placeMatch) {
+    try { sessionStorage.setItem('tracker-open-place', decodeURIComponent(placeMatch[1])); } catch {}
+  }
+  const baseHash = rawHash.split('?')[0];
+  const key = resolveRoute(baseHash);
   if(key==='library'&&location.hash!=='#library')
     history.replaceState(history.state,'',location.pathname+location.search+'#library');
   for (const [k, view] of Object.entries(VIEWS)) {
