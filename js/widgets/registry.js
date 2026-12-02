@@ -8,7 +8,7 @@ import {createCoverStorage} from '../data/media-covers.js';
 import { WIDGET_DEFS } from './defs.js';
 import {forecastAgendaDays,fitWidgetRows,observeWidgetFit} from './fit.js';
 import { mountCurrency } from './currency.js';
-import { uvMeter, mudBar, mudClass, dayShort, dayMonth, dayLong, summarySentence, localizedWeather, localizedMudLabel } from '../ui/mud-format-v2.js';
+import { uvMeter, aqiMeter, mudBar, mudClass, dayShort, dayMonth, dayLong, summarySentence, localizedWeather, localizedMudLabel } from '../ui/mud-format-v2.js';
 import { groupByDay, addDaysKey, todayKeyLocal } from '../calendar/recurrence.js';
 import { locationPath } from '../data/inventory-logic.js';
 import { timeAgo } from '../ui/format.js';
@@ -166,6 +166,7 @@ function mountMud(el, { weather, store, interactive }) {
           h('span', { class: 'w-mud-label' }, localizedMudLabel(sum.today.label)),
           h('span', { class: 'w-mud-num' }, `${sum.today.index}/100`)) : null,
         uvMeter(c?.uv_index, { stale: s.status === 'stale' }),
+        aqiMeter(s.airQuality, { compact: true }),
         h('div', { class: 'w-forecast-cards' }, days.map((r) => {
           const icon = weatherGlyph(r.raw?.weather_code);
           const temperature = Number.isFinite(r.raw?.tmax) ? `${Math.round(r.raw.tmax)}°` : '—';

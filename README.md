@@ -7,7 +7,7 @@ Offline-first, single-owner web dashboard built with vanilla JavaScript, CSS, an
 - **Dashboard:** Configurable widget grid, themes, per-module tab visibility toggles, and optional Classic pixel, Kubai layered, or minimal navigation and dashboard icons.
 - **Inventory & Media Library:** Track items, low-stock restock list, printable deep-linked box labels (`#inventory?place=<id>`), photos, games, books, films, albums, and optional cloud-backed audio or game saves.
 - **Calendar & Tracking:** Recurring events, ICS import, reminders, habit strength scoring, medication schedules, currency-isolated budgets & rules, notes, and a v4 passphrase-encrypted journal.
-- **Weather, Feed & Clock:** Color-coded 24h weather clock, AQI & NWP model selector, OPML 2.0 + conditional ETag feeds, and `.tar.gz` compressed portable backups.
+- **Weather, Feed & Clock:** Color-coded 24h weather clock, 5-segment EPA AQI meter (full view + Weather widget) & NWP model selector, OPML 2.0 + conditional ETag feeds, and `.tar.gz` compressed portable backups.
 - **Shortcuts & Command Palette:** `Ctrl/⌘+K` command palette & search, `Ctrl/⌘+Shift+K` quick capture, `Alt+1–9` opens a nav section, `j`/`k`/`m`/`s`/`v` feed triage, `?` lists shortcuts.
 - **Offline & Desktop:** Installable PWA with pinned offline dependencies; optional read-only Wallpaper Engine & Lively Wallpaper bundle.
 

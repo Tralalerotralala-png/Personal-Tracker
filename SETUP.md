@@ -109,6 +109,7 @@ Weather, ground mud modeling, UV index, and Calendar scheduling share one color-
 **Surfaces:**
 - **Calendar Month Grid:** Each forecast day renders a 24-segment horizontal ribbon (switchable across *Sky 24h*, *UV*, and *Rain/Mud* lenses), live current-hour marker on Today, mud dot, Peak UV pip, and daily high temperature.
 - **Overview & Wallpaper Widgets:** Both the Weather widget (`wd-mud`) and Calendar agenda widget (`wd-calendar`) render compact 24-hour ribbons; Calendar widget ribbons mark scheduled event hours. The Weather widget's analog clock (`analogClockSvg`) renders the next 12 color-coded hours as a high-contrast outer bezel aligned to the place's timezone, with an automatic daily summary fallback before hourly data arrives.
+- **Weather Widget Parity Rule:** The Weather widget (`wd-mud`, shared by Overview and Wallpaper Engine) must always reflect as much of the full Weather view's feature set as possible within reason—including current conditions, 12-hour color-coded analog clock bezel, Mud Index, UV meter, color-coded 5-segment Air Quality meter (`aqiMeter`), and 7-day forecast cards with 24h ribbons.
 - **7-Day Forecast & Day Sheets:** Each 7-day forecast card includes the 24-hour ribbon. Opening any day in Calendar or Weather displays an interactive **Radial 24-Hour Weather Clock** (sun-arc orientation: `12h` top, `00h` bottom) with outer weather ring, inner UV arc, center mud/UV readout, and timed Calendar events pinned to their start hour.
 
 ### Layout & Widget Grid

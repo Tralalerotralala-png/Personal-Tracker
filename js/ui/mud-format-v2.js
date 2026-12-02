@@ -70,3 +70,57 @@ export function uvMeter(value, { stale = false, peak = false } = {}) {
     h('span', { class: 'uv-scale', 'aria-hidden': 'true' },
       levels.map((_, i) => h('i', { class: i === band ? 'selected' : '' }))));
 }
+
+const AQI_BANDS = [
+  { max: 50, color: '#69b36b', en: 'Good', es: 'Buena', enTip: 'Clean air; great for outdoor activity.', esTip: 'Aire limpio; ideal para actividades al aire libre.' },
+  { max: 100, color: '#e6c24a', en: 'Moderate', es: 'Moderada', enTip: 'Acceptable air; sensitive groups may notice mild effects.', esTip: 'Aire aceptable; personas sensibles pueden notar molestias leves.' },
+  { max: 150, color: '#ef8b38', en: 'Sensitive', es: 'Dañina (sensibles)', enTip: 'Sensitive groups should limit prolonged outdoor effort.', esTip: 'Grupos sensibles: limita el esfuerzo prolongado al aire libre.' },
+  { max: 200, color: '#e05348', en: 'Unhealthy', es: 'Mala', enTip: 'Reduce strenuous outdoor exercise.', esTip: 'Reduce el ejercicio intenso al aire libre.' },
+  { max: 300, color: '#a855f7', en: 'Very unhealthy', es: 'Muy mala', enTip: 'Avoid prolonged outdoor exertion.', esTip: 'Evita el esfuerzo prolongado al aire libre.' },
+  { max: Infinity, color: '#b8324f', en: 'Hazardous', es: 'Peligrosa', enTip: 'Stay indoors and keep windows closed if possible.', esTip: 'Permanece en interiores si es posible.' },
+];
+
+export function classifyAqi(aq, es = false) {
+  if (!aq) return null;
+  const raw = Number.isFinite(aq.usAqi) ? aq.usAqi : (Number.isFinite(aq.europeanAqi) ? aq.europeanAqi * 1.5 : null);
+  if (raw === null || !Number.isFinite(raw) || raw < 0) return null;
+  const score = Math.round(raw);
+  const idx = AQI_BANDS.findIndex((b) => score <= b.max);
+  const band = AQI_BANDS[idx >= 0 ? idx : AQI_BANDS.length - 1];
+  const segments = Array.from({ length: 5 }, (_, i) => Math.max(0, Math.min(100, Math.round(((score - i * 50) / 50) * 100))));
+  return { score, band: idx, label: es ? band.es : band.en, meaning: es ? band.esTip : band.enTip, color: band.color, segments };
+}
+
+export function aqiMeter(aq, { compact = false } = {}) {
+  const es = language() === 'es';
+  const info = classifyAqi(aq, es);
+  if (!info) return null;
+  const details = `EU ${aq.europeanAqi ?? '—'} · PM2.5 ${aq.pm25 ?? '—'} · PM10 ${aq.pm10 ?? '—'} µg/m³`;
+  const bar = h('div', { class: 'aqi-bar', role: 'img', 'aria-label': `${info.score} US AQI` },
+    info.segments.map((pct) => h('span', { class: 'blk' }, h('span', { class: 'blk-fill', style: `width:${pct}%` }))));
+  if (compact) {
+    return h('div', {
+      class: 'wx-aqi-meter compact',
+      style: `--aqi-color:${info.color}`,
+      title: `${info.label} (US AQI ${info.score}) · ${info.meaning} (${details})`,
+      'aria-label': `${es ? 'Calidad del aire' : 'Air quality'}: ${info.label}, AQI ${info.score}`,
+    },
+    h('i', { class: 'wx-aqi-dot', 'aria-hidden': 'true' }),
+    h('span', { class: 'wx-aqi-compact-label' }, `AQI ${info.score} · ${info.label}`),
+    bar);
+  }
+  return h('div', {
+    class: 'wx-aqi-meter',
+    style: `--aqi-color:${info.color}`,
+    role: 'group',
+    'aria-label': `${es ? 'Calidad del aire' : 'Air quality'}: ${info.label}, US AQI ${info.score}. ${info.meaning}`,
+  },
+  h('div', { class: 'wx-aqi-head' },
+    h('span', { class: 'wx-aqi-title' },
+      h('i', { class: 'wx-aqi-dot', 'aria-hidden': 'true' }),
+      h('strong', {}, `${es ? 'Calidad del aire' : 'Air quality'} · ${info.label}`)),
+    h('span', { class: 'wx-aqi-badge' }, `US AQI ${info.score}`)),
+  bar,
+  h('p', { class: 'wx-aqi-meaning' }, info.meaning),
+  h('p', { class: 'wx-aqi-details' }, details));
+}

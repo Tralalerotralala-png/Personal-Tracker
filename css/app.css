@@ -3437,3 +3437,6 @@ html[data-day-phase='night'] #app {
 .aqi-bar .blk-fill{display:block;height:100%;background:var(--aqi-color,#69b36b);transition:width .25s ease}
 .wx-aqi-meaning{margin:0;font-size:.82rem;color:var(--ink);line-height:1.35}
 .wx-aqi-details{margin:0;font-size:.75rem;color:var(--ink-dim);font-variant-numeric:tabular-nums}
+.wx-aqi-meter.compact{display:inline-flex;align-items:center;gap:6px;margin:0;padding:3px 8px;width:max-content;max-width:100%}
+.wx-aqi-meter.compact .aqi-bar{width:68px;height:8px;gap:3px;flex:0 0 auto}
+.wx-aqi-compact-label{font-size:.76rem;font-weight:600;color:var(--ink);white-space:nowrap}
