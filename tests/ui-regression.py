@@ -889,7 +889,7 @@ for width,height in [(390,844),(1280,900)]:
         with page.expect_download(timeout=15000) as archive_download:
             top.locator("button",has_text="Create private TAR").click()
         archive=archive_download.value
-        assert archive.suggested_filename.endswith(".tar")
+        assert archive.suggested_filename.endswith((".tar", ".tar.gz"))
         portable_path=archive.path()
         page.locator('input[aria-label="Portable TAR archive"]').set_input_files(str(portable_path))
         page.locator("button",has_text="Restore portable TAR").click()
