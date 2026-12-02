@@ -569,6 +569,7 @@ const closeSearch = () => { searchWrap.dataset.open = 'false'; searchToggle.setA
 searchToggle.addEventListener('click', () => searchWrap.dataset.open === 'true' ? closeSearch() : openSearch());
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); } else if (e.key === 'Escape' && searchWrap.dataset.open === 'true') closeSearch(); });
 let searchSeq = 0;
+let pendingDeepLink = null;
 function quickCommands() {
   const es = locale().startsWith('es');
   const tr = (en, sp) => es ? sp : en;
@@ -603,6 +604,8 @@ async function renderGlobalSearch() {
     searchResults.hidden = false;
     return;
   }
+  searchResults.replaceChildren();
+  searchResults.hidden = true;
   const [items, events, places, hub, gameLibrary, otherMedia] = await Promise.all([
     store.list('items'),store.list('events'),store.list('locations'),loadHub(store),
     store.getSetting('game_library_v1'),store.getSetting('other_media_library_v1')
@@ -643,12 +646,10 @@ async function renderGlobalSearch() {
       if(location.hash==='#calendar')void calendar.show();
       else location.hash='#calendar';
     }else if(entry.deepLink){
-      // The existing view owns its editor and loads records itself. Queue a
-      // validated id-based selection without copying any private row into a
-      // global object or URL. Also handle searches within the current route.
+      pendingDeepLink = entry.deepLink;
       window.dispatchEvent(new CustomEvent('tracker-search-open',{detail:entry.deepLink}));
       const target='#'+entry.deepLink.target;
-      if(location.hash===target)void VIEWS[entry.deepLink.target].show?.();
+      if(location.hash===target){pendingDeepLink=null;void VIEWS[entry.deepLink.target].show?.();}
       else location.hash=target;
     }else if (entry.hub) openPersonalHub({ store });
     else location.hash = `#${entry.target}`;
@@ -746,6 +747,11 @@ async function route() {
     requestAnimationFrame(()=>nav.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'auto'}));
   try{
     if(!await mountController.show(key,()=>version===navigationVersion))return;
+    if(pendingDeepLink&&pendingDeepLink.target===key){
+      const detail=pendingDeepLink;pendingDeepLink=null;
+      window.dispatchEvent(new CustomEvent('tracker-search-open',{detail}));
+      await VIEWS[key].show?.();
+    }
   }catch(error){
     if(version===navigationVersion)toast('Could not load this section: '+String(error?.message||error));
     return;
