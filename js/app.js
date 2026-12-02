@@ -661,6 +661,7 @@ document.addEventListener('keydown', e=>{
     e.preventDefault();
     openSheet({title:locale().startsWith('es')?'Atajos de teclado':'Keyboard shortcuts',size:'small',body:h('div',{class:'prose'},
       h('p',{},'Ctrl/⌘ + K: ',locale().startsWith('es')?'Buscar':'Search'),
+      h('p',{},'Ctrl/⌘ + Shift + K: ',locale().startsWith('es')?'Captura rápida':'Quick Capture'),
       h('p',{},'Alt + 1–9: ',locale().startsWith('es')?'Abrir una sección de la barra lateral':'Open the corresponding navigation section'),
       h('p',{},'Esc: ',locale().startsWith('es')?'Cerrar búsqueda':'Close search'))});
   }

@@ -110,7 +110,7 @@ Weather, ground mud modeling, UV index, and Calendar scheduling share one color-
 
 ### Layout & Widget Grid
 
-- **Shell:** Adaptive layout with persistent desktop navigation rail (resizable/collapsible) and mobile bottom hotbar, sticky header with `Ctrl+K` command palette, Quick Capture (`+`), sync status pill, and Settings.
+- **Shell:** Adaptive layout with persistent desktop navigation rail (resizable/collapsible) and mobile bottom hotbar, sticky header with `Ctrl+K` search, Quick Capture (`Ctrl+Shift+K`), sync status pill, and Settings. Press `?` for the shortcut list.
 - **Overview Grid:** Independent desktop (12-column) and mobile widget layouts stored in `widget_layout`, with a live daily briefing strip above the grid.
 - **Wallpaper Engine Bundle:** `scripts/build-wallpaper.mjs` compiles `js/wallpaper/main.js` and its dependencies into a single classic script (`wallpaper/wallpaper.js`, capped under 375 KiB raw) with LF line endings and mirrors `css/app.css` to `wallpaper/app.css`.
 

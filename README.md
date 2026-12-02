@@ -8,6 +8,7 @@ Offline-first, single-owner web dashboard built with vanilla JavaScript, CSS, an
 - **Inventory & Media Library:** Track items, locations, photos, games, books, films, albums, and optional cloud-backed audio or game saves.
 - **Calendar & Tracking:** Recurring events, ICS import, reminders, medication schedules, expenses, notes, and a passphrase-encrypted journal.
 - **Weather & Calendar Clock:** Unified color-coded 24-hour weather clock linking hourly sky/rain, UV index, ground mud modeling, 7-day forecasts, and Calendar events across full views and widgets.
+- **Shortcuts:** `Ctrl/⌘+K` search, `Ctrl/⌘+Shift+K` quick capture, `Alt+1–9` opens a nav section, `?` lists shortcuts.
 - **Offline & Desktop:** Installable PWA with local storage; optional read-only Wallpaper Engine bundle.
 
 See [setup and design guide](SETUP.md#8-design-and-architecture) for the visual system, 24-hour weather clock grammar, and architecture specification.
