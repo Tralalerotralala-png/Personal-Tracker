@@ -345,4 +345,12 @@ test('successful network responses continue to update the cache',async()=>{
   assert.equal(entries.size,96);assert.equal(entries.has('asset-0'),false);assert.equal(entries.has('asset-1'),false);
   assert.ok(entries.has('new-a')&&entries.has('new-b'));
  });
+ test('off-screen views are imported only when their route is mounted',()=>{
+  const app=_m2.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+  for(const id of ['inventory','feed','dream-diary','media-library','expenses']){
+   assert.match(app,new RegExp(`import\\('./ui/${id}\\.js'\\)`));
+   assert.doesNotMatch(app,new RegExp(`^import .*['"]\\./ui/${id}\\.js['"]`,'m'));
+  }
+  assert.match(app,/function lazyView\(/);
+ });
 }

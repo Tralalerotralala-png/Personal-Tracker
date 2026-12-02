@@ -27,6 +27,7 @@ export function trackMeta(meta = {}) {
     purchase_date: meta.purchase_date || '', warranty_date: meta.warranty_date || '',
     maintenance_date: meta.maintenance_date || '', maintenance_notes: meta.maintenance_notes || '',
     currency: meta.currency || 'MXN',
+    photo_thumb: typeof meta.photo_thumb==='string'&&/^[0-9a-f]{6},[0-9a-f]{6}$/i.test(meta.photo_thumb)?meta.photo_thumb:null,
   };
 }
 export function attentionFor(item, meta, defaults, now = new Date()) {

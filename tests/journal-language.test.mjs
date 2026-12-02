@@ -17,6 +17,7 @@ import * as _m14 from '../js/ui/inventory-assets.js';
 import * as _m15 from 'node:crypto';
 import * as _m16 from '../js/ui/private-journal-crypto.js';
 import * as _m17 from '../js/ui/private-journal-v3.js';
+import * as _m18 from '../js/ui/private-journal-v4.js';
 
 {
   // ==== b2-daily-dialogues.test.mjs ====
@@ -268,7 +269,9 @@ test('history and expanded view show one selected language, including phrases an
  assert.match(source,/b2InlineSegments/);
  const css=read('css/app.css');
  assert.match(css,/\.phrase-b2-gloss-word/);
- assert.equal(read('wallpaper/app.css'),css);
+ const wallpaperCss=read('wallpaper/app.css');
+ assert.ok(wallpaperCss.length<css.length);
+ assert.match(wallpaperCss,/\.widget/);assert.match(wallpaperCss,/\.phrase-panel/);
  assert.match(read('wallpaper/wallpaper.js'),/B2_LITERAL_PINYIN/);
  assert.match(read('sw.js'),/const VERSION = 'v\d+'/);
 });
@@ -341,6 +344,7 @@ test('daily language lessons align Hanzi and German word glosses',()=>{
   const { createStore } = _m5;
   const { encryptJournal, JOURNAL_KEY } = _m16;
   const { JOURNAL_V3_HEADER, JOURNAL_V3_ENTRY, JOURNAL_V3_DRAFT, createJournalV3, unlockJournalV3, reloadJournalV3, saveJournalV3, changeJournalV3Passphrase, listJournalV3Conflicts } = _m17;
+  const {createJournalV4,unlockJournalV4,saveJournalV4,changeJournalV4Passphrase,upgradeJournalV3ToV4}=_m18;
 
 if(!globalThis.crypto)globalThis.crypto=webcrypto;
 const FIRST='a private long journal key',SECOND='another long journal passphrase';
@@ -371,6 +375,37 @@ test('new Logs format encrypts each entry and draft independently without plaint
  assert.equal(unlocked.data.vault[0].title,'Secret vault note');
  assert.equal(unlocked.data.drafts['moods:draft-mood-001'].body,'Not published');
  await assert.rejects(unlockJournalV3(store,SECOND),/Incorrect Logs passphrase/);
+});
+
+test('v4 DEK rotation changes only the wrapped header and preserves entry ciphertext',async()=>{
+ const store=makeStore(),session=await createJournalV4(store,FIRST);
+ assert.equal((await store.getSetting(JOURNAL_V3_HEADER)).v,4);
+ session.data.dreams.push(entry('entry-v4-001','Encrypted v4 dream'));
+ session.data.drafts['moods:draft-v4-001']={title:'Encrypted draft'};
+ assert.equal(await saveJournalV4(store,session,structuredClone(session.data)),2);
+ const oldRow=await store.getSetting(JOURNAL_V3_ENTRY+'entry-v4-001');
+ const oldDraft=await store.getSetting(JOURNAL_V3_DRAFT+'moods:draft-v4-001');
+ const oldHeader=await store.getSetting(JOURNAL_V3_HEADER);
+ await changeJournalV4Passphrase(store,session,FIRST,SECOND);
+ const newHeader=await store.getSetting(JOURNAL_V3_HEADER);
+ assert.equal(newHeader.v,4);assert.equal(newHeader.generation,oldHeader.generation);
+ assert.notDeepEqual(newHeader.wrapped,oldHeader.wrapped);
+ assert.deepEqual(await store.getSetting(JOURNAL_V3_ENTRY+'entry-v4-001'),oldRow);
+ assert.deepEqual(await store.getSetting(JOURNAL_V3_DRAFT+'moods:draft-v4-001'),oldDraft);
+ const unlocked=await unlockJournalV4(store,SECOND);
+ assert.equal(unlocked.data.dreams[0].title,'Encrypted v4 dream');
+ assert.equal(unlocked.data.drafts['moods:draft-v4-001'].title,'Encrypted draft');
+ await assert.rejects(unlockJournalV4(store,FIRST),/Incorrect Logs passphrase/);
+});
+
+test('rotating a legacy v3 journal upgrades all entries to readable v4 rows',async()=>{
+ const store=makeStore(),session=await createJournalV3(store,FIRST);
+ session.data.vault.push(entry('entry-upgrade-001','Legacy v3 entry'));
+ await saveJournalV3(store,session,structuredClone(session.data));
+ await upgradeJournalV3ToV4(store,session,SECOND);
+ assert.equal((await store.getSetting(JOURNAL_V3_HEADER)).v,4);
+ const row=await store.getSetting(JOURNAL_V3_ENTRY+'entry-upgrade-001');assert.equal(row.v,4);
+ assert.equal((await unlockJournalV4(store,SECOND)).data.vault[0].title,'Legacy v3 entry');
 });
 
 test('only touched Logs rows are updated; other entry ciphertext and outbox entries remain unchanged',async()=>{

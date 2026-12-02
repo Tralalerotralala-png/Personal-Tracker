@@ -7,29 +7,42 @@ import { createPhotos } from './photos.js';
 import { h, toast, openSheet, replace, confirmDialog } from './ui/dom.js';
 import { glyphSvg, weatherGlyph, weatherIconSvg, navGlyphSvg, packAppearance, PACK_SHAPES, PACK_COLORS } from './ui/pixel-icon.js';
 import { normalizeIconStyle, currentIconStyle, kubaiIconSvg, installKubaiMotion } from './ui/kubai-icons.js';
-import { createInventoryView } from './ui/inventory.js';
 import { createMudView } from './ui/mud.js';
 import { createCalendarView } from './ui/calendar.js';
 import { createWeatherService } from './weather/service.js';
 import { createFeedService } from './feed/service.js';
-import { createFeedView } from './ui/feed.js';
 import { createOverviewView } from './ui/overview.js';
 import { createAudioPlayer } from './ui/audio-player.js';
 import { createCloudMusicService } from './audio-cloud.js';
-import { createDreamDiaryView } from './ui/dream-diary.js';
-import { createMediaLibraryView } from './ui/media-library.js';
 import { moonPhaseSvg } from './weather/moon-phase.js';
 import { skyLighting } from './weather/environment.js';
 import { skyEventIconSvg } from './weather/sky-events.js';
 import { createGameBackupService } from './game-backups.js';
-import { loadHub, openPersonalHub, createPersonalHubView, startBrowserReminders } from './ui/personal-hub.js';
-import { createExpensesView } from './ui/expenses.js';
 import { createLogin } from './ui/login.js';
 import { openSettings, createAnalogClockSettings } from './ui/settings.js';
 import { openQuickCapture } from './ui/quick-capture.js';
 import { exportAll, downloadBackup } from './data/backup.js';
 import { getSyncConflicts, exportSyncConflicts, clearSyncConflicts, conflictLabel, newConflictKeys } from './data/conflicts.js';
 import { startParts } from './calendar/recurrence.js';
+
+const hubModule=()=>import('./ui/personal-hub.js');
+const loadHub=async store=>(await hubModule()).loadHub(store);
+const openPersonalHub=async options=>(await hubModule()).openPersonalHub(options);
+const startBrowserReminders=async store=>(await hubModule()).startBrowserReminders(store);
+
+function lazyView(load,create){
+ const placeholder=h('section',{class:'view lazy-view',hidden:true,'aria-busy':'true'});
+ let instance=null;
+ return {
+  get el(){return instance?.el||placeholder;},
+  async mount(){
+   if(!instance){instance=create(await load());instance.el.hidden=placeholder.hidden;instance.el.dataset.view=placeholder.dataset.view;placeholder.replaceWith(instance.el);}
+   await instance.mount?.();
+  },
+  show(...args){return instance?.show?.(...args);},
+  hide(...args){return instance?.hide?.(...args);},
+ };
+}
 
 // Shared recovery form for both startup failures and the signed-out screen.
 function cloudRecoveryForm(existing={}){
@@ -272,16 +285,16 @@ store.subscribe((e) => {
 window.addEventListener('online', () => { void photos.flushQueue().catch(console.warn); });
 
 // ---- views -----------------------------------------------------------------------------
-const inventory = createInventoryView({ store, photos, auth, config: ctx.config });
+const inventory = lazyView(()=>import('./ui/inventory.js'),mod=>mod.createInventoryView({ store, photos, auth, config: ctx.config }));
 const mud = createMudView({ store, weather });
 const calendar = createCalendarView({ store, weather });
-const feedView = createFeedView({ store, feed, proxySuggestion });
+const feedView = lazyView(()=>import('./ui/feed.js'),mod=>mod.createFeedView({ store, feed, proxySuggestion }));
 const audioPlayer = createAudioPlayer({ store, cloudMusic });
 const overview = createOverviewView({ store, ctx: { store, weather, feed, audioPlayer } });
-const diary = createDreamDiaryView({ store });
-const library = createMediaLibraryView({ store, backups:gameBackups, music:cloudMusic, audioPlayer });
-const hubView = createPersonalHubView({ store });
-const expensesView = createExpensesView({ store });
+const diary = lazyView(()=>import('./ui/dream-diary.js'),mod=>mod.createDreamDiaryView({ store }));
+const library = lazyView(()=>import('./ui/media-library.js'),mod=>mod.createMediaLibraryView({ store, backups:gameBackups, music:cloudMusic, audioPlayer }));
+const hubView = lazyView(hubModule,mod=>mod.createPersonalHubView({ store }));
+const expensesView = lazyView(()=>import('./ui/expenses.js'),mod=>mod.createExpensesView({ store }));
 
 const VIEWS = {
   inventory,

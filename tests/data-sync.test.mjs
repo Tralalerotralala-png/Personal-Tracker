@@ -756,6 +756,7 @@ test('stopping sync prevents later scheduled or manual cloud requests during dev
   const test = _m0.default ?? _m0;
   const assert = _m1.default ?? _m1;
   const { webcrypto } = _m17;
+  const {compactThumbFromPixels}=_m16;
   const { createPortableTar, compressPortableTar, inspectPortableTar, restorePortableArchive, chunkHashes, exportPortableArchive } = _m18;
   const { createStore } = _m4;
   const { createMemoryAdapter } = _m5;
@@ -777,6 +778,13 @@ test('portable TAR round-trips structured records without external dependencies'
  assert.equal(result.index.size,1);
  assert.equal(result.inspection.counts.items,0);
  assert.deepEqual(result.manifest.backup,backup());
+});
+
+test('compact inventory photo placeholder is deterministic and bounded',()=>{
+ const pixels=new Uint8ClampedArray(4*4*4);
+ for(let i=0;i<16;i++){pixels[i*4]=i<8?255:0;pixels[i*4+1]=0;pixels[i*4+2]=i<8?0:255;pixels[i*4+3]=255;}
+ assert.equal(compactThumbFromPixels(pixels,4,4),'ff0000,0000ff');
+ assert.equal(compactThumbFromPixels(new Uint8Array(2),4,4),null);
 });
 
 test('portable TAR compresses to gzip and restores through SHA-256 preflight',async()=>{

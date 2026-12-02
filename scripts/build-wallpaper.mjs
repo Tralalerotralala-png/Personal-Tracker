@@ -27,6 +27,52 @@ function resolveSpec(fromId, spec) {
 
 const normalizeEol = (text) => text.replace(/\r\n?/g, '\n');
 
+// A small recursive CSS rule reader keeps the wallpaper bundle lean without
+// changing the app stylesheet. It drops only rules whose selectors target
+// views that never appear in wallpaper/index.html.
+export function stripWallpaperViewStyles(css){
+ const excluded=/\.(?:inventory|expenses(?:-[\w-]+)?|dream-diary|private-journal(?:-[\w-]+)?|journal-[\w-]+|media-library(?:-[\w-]+)?|media-[\w-]+|settings(?:-[\w-]+)?|set-[\w-]+)(?![\w-])/;
+ const matchingBrace=(source,open)=>{
+  let depth=1,quote='',comment=false;
+  for(let i=open+1;i<source.length;i++){
+   const c=source[i],n=source[i+1];
+   if(comment){if(c==='*'&&n==='/'){comment=false;i++;}continue;}
+   if(quote){if(c==='\\'){i++;continue;}if(c===quote)quote='';continue;}
+   if(c==='/'&&n==='*'){comment=true;i++;continue;}
+   if(c==='"'||c==="'"){quote=c;continue;}
+   if(c==='{')depth++;else if(c==='}'&&!--depth)return i;
+  }
+  throw new Error('Unclosed CSS block in wallpaper stylesheet');
+ };
+ const transform=source=>{
+  let out='',cursor=0;
+  while(cursor<source.length){
+   const start=cursor;let quote='',comment=false,round=0,square=0,open=-1,end=-1;
+   for(let i=cursor;i<source.length;i++){
+    const c=source[i],n=source[i+1];
+    if(comment){if(c==='*'&&n==='/'){comment=false;i++;}continue;}
+    if(quote){if(c==='\\'){i++;continue;}if(c===quote)quote='';continue;}
+    if(c==='/'&&n==='*'){comment=true;i++;continue;}
+    if(c==='"'||c==="'"){quote=c;continue;}
+    if(c==='(')round++;else if(c===')')round--;
+    else if(c==='[')square++;else if(c===']')square--;
+    else if(round===0&&square===0&&c==='{'){open=i;break;}
+    else if(round===0&&square===0&&c===';'){end=i;break;}
+   }
+   if(open<0){const stop=end>=0?end+1:source.length;out+=source.slice(start,stop);cursor=stop;continue;}
+   const close=matchingBrace(source,open),head=source.slice(start,open),body=source.slice(open+1,close);
+   if(head.replace(/^(?:\s|\/\*[\s\S]*?\*\/)+/,'').startsWith('@'))out+=head+'{'+transform(body)+'}';
+   else{
+    const selectors=head.split(',').map(s=>s.trim()).filter(s=>s&&!excluded.test(s));
+    if(selectors.length)out+=selectors.join(',')+'{'+body+'}';
+   }
+   cursor=close+1;
+  }
+  return out;
+ };
+ return transform(normalizeEol(css));
+}
+
 export function transformModule(id, source) {
   const normalized = normalizeEol(source);
   const refuse = (what) => { throw new Error(`${id}: ${what} is not supported by the wallpaper bundler`); };
@@ -111,7 +157,8 @@ export function build({ root = ROOT } = {}) {
   fs.mkdirSync(out, { recursive: true });
   const { code, modules } = bundle({ root });
   fs.writeFileSync(path.join(out, 'wallpaper.js'), code);
-  fs.copyFileSync(path.join(root, 'css/app.css'), path.join(out, 'app.css'));
+  const css=fs.readFileSync(path.join(root,'css/app.css'),'utf8');
+  fs.writeFileSync(path.join(out,'app.css'),stripWallpaperViewStyles(css));
   return { bytes: code.length, modules };
 }
 

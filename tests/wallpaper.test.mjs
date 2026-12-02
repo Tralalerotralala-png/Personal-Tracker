@@ -15,7 +15,7 @@ import { createSnapshotStore } from '../js/wallpaper/store.js';
 import { createWeatherService } from '../js/weather/service.js';
 import { createFeedService } from '../js/feed/service.js';
 import { createWallpaperAdmin, openWallpaperPreview } from '../js/ui/wallpaper-settings.js';
-import { bundle, transformModule, ENTRY } from '../scripts/build-wallpaper.mjs';
+import { bundle, transformModule, stripWallpaperViewStyles, ENTRY } from '../scripts/build-wallpaper.mjs';
 import { cleanLayout } from '../js/widgets/store.js';
 import { DEFAULT_LAYOUTS } from '../js/data/defaults.js';
 
@@ -308,7 +308,9 @@ test('admin: calls the right functions and explains a missing schema', async () 
 test('bundle: the shipped wallpaper.js is up to date with the source', () => {
   const { code } = bundle({ root: ROOT });
   assert.equal(fs.readFileSync(path.join(ROOT, 'wallpaper/wallpaper.js'), 'utf8'), code, 'run: node scripts/build-wallpaper.mjs');
-  assert.equal(fs.readFileSync(path.join(ROOT, 'wallpaper/app.css'), 'utf8'), read('css/app.css'), 'wallpaper/app.css is stale: run node scripts/build-wallpaper.mjs');
+  const wallpaperCss=fs.readFileSync(path.join(ROOT,'wallpaper/app.css'),'utf8');
+  assert.equal(wallpaperCss,stripWallpaperViewStyles(read('css/app.css')),'wallpaper/app.css is stale: run node scripts/build-wallpaper.mjs');
+  assert.ok(wallpaperCss.length<read('css/app.css').length);
 });
 
 test('bundle: a classic script with no module syntax, and no interactive or sign-in code', () => {

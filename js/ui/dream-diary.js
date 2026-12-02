@@ -10,11 +10,12 @@ import { skyEventIconSvg } from '../weather/sky-events.js';
 import { baseDreamNight, loadDreamNight } from '../weather/dream-night.js';
 import { validNewJournalKey } from './private-journal-crypto.js';
 import { JOURNAL_V3_HEADER,createJournalV3,unlockJournalV3,reloadJournalV3,saveJournalV3,changeJournalV3Passphrase,listJournalV3Conflicts } from './private-journal-v3.js';
+import {createJournalV4,unlockJournalV4,reloadJournalV4,saveJournalV4,changeJournalV4Passphrase,upgradeJournalV3ToV4,listJournalV4Conflicts} from './private-journal-v4.js';
 const DURATION=40*60*1000;
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 const labels={
- en:{title:'Logs',intro:'Your dreams and private reflections are locked separately from the rest of Personal Tracker.',open:'Open private journal',warning:'Use a passphrase of 12 or more characters. Each entry is encrypted separately. There is no lost-key recovery.',pin:'Passphrase',again:'Confirm key',setup:'Create journal key',unlock:'Unlock',lock:'Lock now',wrong:'Incorrect passphrase or damaged journal.',wait:'Too many attempts. Try again later.',dreams:'Dreams',sleep:'Sleep',moods:'Mood',habits:'Habits',vault:'Private Vault',new:'New entry',empty:'No entries yet.',save:'Save',delete:'Delete',date:'Date',name:'Title',body:'Description',type:'Dream type',vivid:'Vividness',tags:'Tags (comma-separated)',quality:'Sleep quality',hours:'Hours slept',mood:'Mood',done:'Completed today',locked:'Your private entries never appear in global search or Wallpaper Engine.',change:'Change passphrase',old:'Current PIN',newPin:'New passphrase',repeat:'Repeat passphrase',forgot:'Lost passphrases cannot be recovered.',art:'Illustration (optional, max 100 KB)',night:'Dream illustration',none:'None',saveFailed:'Could not save private journal. Try again.',illustration:'Attach illustration'},
- es:{title:'Registros',intro:'Tus sueños y reflexiones privadas tienen un bloqueo separado del resto de Personal Tracker.',open:'Abrir diario privado',warning:'Usa una frase de acceso de 12 caracteres o más. Cada entrada se cifra por separado. Una clave perdida no se puede recuperar.',pin:'Frase de acceso',again:'Confirmar clave',setup:'Crear clave del diario',unlock:'Desbloquear',lock:'Bloquear ahora',wrong:'Frase de acceso incorrecta o diario dañado.',wait:'Demasiados intentos. Inténtalo más tarde.',dreams:'Sueños',sleep:'Sueño',moods:'Estado de ánimo',habits:'Hábitos',vault:'Bóveda privada',new:'Nueva entrada',empty:'Todavía no hay entradas.',save:'Guardar',delete:'Eliminar',date:'Fecha',name:'Título',body:'Descripción',type:'Tipo de sueño',vivid:'Intensidad del recuerdo',tags:'Etiquetas (separadas por comas)',quality:'Calidad del sueño',hours:'Horas dormidas',mood:'Estado de ánimo',done:'Completado hoy',locked:'Tus entradas privadas nunca aparecen en la búsqueda global ni en Wallpaper Engine.',change:'Cambiar frase de acceso',old:'PIN actual',newPin:'Nueva frase de acceso',repeat:'Repetir frase de acceso',forgot:'Una frase de acceso perdida no se puede recuperar.',art:'Ilustración (opcional, máximo 100 KB)',night:'Ilustración del sueño',none:'Ninguna',saveFailed:'No se pudo guardar el diario privado. Inténtalo de nuevo.',illustration:'Adjuntar ilustración'}
+ en:{title:'Logs',intro:'Your dreams and private reflections are locked separately from the rest of Personal Tracker.',open:'Open private journal',warning:'Use a passphrase of 12 or more characters. Each entry is encrypted separately. There is no lost-key recovery.',pin:'Passphrase',again:'Confirm key',setup:'Create journal key',unlock:'Unlock',lock:'Lock now',wrong:'Incorrect passphrase or damaged journal.',wait:'Too many attempts. Try again later.',dreams:'Dreams',sleep:'Sleep',moods:'Mood',habits:'Habits',vault:'Private Vault',new:'New entry',empty:'No entries yet.',save:'Save',delete:'Delete',date:'Date',name:'Title',body:'Description',type:'Dream type',vivid:'Vividness',tags:'Tags (comma-separated)',quality:'Sleep quality',hours:'Hours slept',mood:'Mood',done:'Completed today',locked:'Your private entries never appear in global search or Wallpaper Engine.',change:'Change passphrase',old:'Current passphrase',newPin:'New passphrase',repeat:'Repeat passphrase',forgot:'Lost passphrases cannot be recovered.',art:'Illustration (optional, max 100 KB)',night:'Dream illustration',none:'None',saveFailed:'Could not save private journal. Try again.',illustration:'Attach illustration'},
+ es:{title:'Registros',intro:'Tus sueños y reflexiones privadas tienen un bloqueo separado del resto de Personal Tracker.',open:'Abrir diario privado',warning:'Usa una frase de acceso de 12 caracteres o más. Cada entrada se cifra por separado. Una clave perdida no se puede recuperar.',pin:'Frase de acceso',again:'Confirmar clave',setup:'Crear clave del diario',unlock:'Desbloquear',lock:'Bloquear ahora',wrong:'Frase de acceso incorrecta o diario dañado.',wait:'Demasiados intentos. Inténtalo más tarde.',dreams:'Sueños',sleep:'Sueño',moods:'Estado de ánimo',habits:'Hábitos',vault:'Bóveda privada',new:'Nueva entrada',empty:'Todavía no hay entradas.',save:'Guardar',delete:'Eliminar',date:'Fecha',name:'Título',body:'Descripción',type:'Tipo de sueño',vivid:'Intensidad del recuerdo',tags:'Etiquetas (separadas por comas)',quality:'Calidad del sueño',hours:'Horas dormidas',mood:'Estado de ánimo',done:'Completado hoy',locked:'Tus entradas privadas nunca aparecen en la búsqueda global ni en Wallpaper Engine.',change:'Cambiar frase de acceso',old:'Frase actual',newPin:'Nueva frase de acceso',repeat:'Repetir frase de acceso',forgot:'Una frase de acceso perdida no se puede recuperar.',art:'Ilustración (opcional, máximo 100 KB)',night:'Ilustración del sueño',none:'Ninguna',saveFailed:'No se pudo guardar el diario privado. Inténtalo de nuevo.',illustration:'Adjuntar ilustración'}
 };
 
 const trNight=(en,es)=>language()==='es'?es:en;
@@ -117,7 +118,7 @@ export function createDreamDiaryView({store}) {
         throw Error('Another device already created Logs. Reopen Logs and unlock with that passphrase.');
       }
     }
-    const unlocked=first?await createJournalV3(store,pin.value):await unlockJournalV3(store,pin.value);
+    const unlocked=first?await createJournalV4(store,pin.value):header?.v===4?await unlockJournalV4(store,pin.value):await unlockJournalV3(store,pin.value);
     // Do not keep the raw passphrase in long-lived JavaScript session state.
     failures=0;session=unlocked;
     pin.value='';confirm.value='';
@@ -138,7 +139,7 @@ export function createDreamDiaryView({store}) {
   // Encrypt and commit only the changed entries or drafts. Each row has its
   // own cloud identity, so edits to two unrelated Logs never overwrite.
   pendingJournalWrites+=1;
-  writeChain=writeChain.catch(()=>{}).then(()=>saveJournalV3(store,current,snapshot));
+  writeChain=writeChain.catch(()=>{}).then(()=>current.version===4?saveJournalV4(store,current,snapshot):saveJournalV3(store,current,snapshot));
   try{await writeChain;if(session===current)touch();}
   finally{pendingJournalWrites-=1;}
  }
@@ -149,7 +150,7 @@ export function createDreamDiaryView({store}) {
   refreshing=true;const current=session;
   void writeChain.catch(()=>{}).then(async()=>{
     if(session!==current||editorOpen||editorDirty)return;
-    await reloadJournalV3(store,current);
+    await (current.version===4?reloadJournalV4(store,current):reloadJournalV3(store,current));
     if(session===current&&!editorOpen)openEntries();
   }).catch(err=>{
     if(session===current){toast(err.message||'Could not refresh encrypted Logs.');lock();}
@@ -297,17 +298,19 @@ export function createDreamDiaryView({store}) {
     entries.length?cards:h('p',{class:'hint'},L().empty));
   }
   const changePin=async()=>{
+   const oldPin=h('input',{type:'password',maxlength:128,autocomplete:'current-password'});
    const newPin=h('input',{type:'password',maxlength:128,autocomplete:'new-password'});
    const again=h('input',{type:'password',maxlength:128,autocomplete:'new-password'});
    const err=h('p',{class:'form-error'});
    const dialog=trackDialog(openSheet({title:L().change,size:'small',body:h('div',{class:'form'},
     h('p',{class:'hint'},trNight('Other devices will need the new passphrase. Finish syncing and close Logs on offline devices before changing it.',
-      'Los demás dispositivos necesitarán la nueva clave. Sincronízalos y cierra Registros antes de cambiarla.')),h('label',{},L().newPin),newPin,h('label',{},L().repeat),again,err),footer:[h('button',{class:'btn primary',onclick:async()=>{
+      'Los demás dispositivos necesitarán la nueva clave. Sincronízalos y cierra Registros antes de cambiarla.')),
+    session.version===4?h('label',{},L().old):null,session.version===4?oldPin:null,h('label',{},L().newPin),newPin,h('label',{},L().repeat),again,err),footer:[h('button',{class:'btn primary',onclick:async()=>{
     if(!validNewJournalKey(newPin.value)||newPin.value!==again.value){err.textContent=language()==='es'?'Usa una frase nueva de 12 caracteres o más y repítela exactamente.':'Use a new passphrase of at least 12 characters and repeat it exactly.';return;}
     try{
       await writeChain;
-      await changeJournalV3Passphrase(store,session,newPin.value);
-      newPin.value='';again.value='';
+      await (session.version===4?changeJournalV4Passphrase(store,session,oldPin.value,newPin.value):upgradeJournalV3ToV4(store,session,newPin.value));
+      oldPin.value='';newPin.value='';again.value='';
       dialog.close();touch();toast(L().save);
     }catch(e){err.textContent=e.message||L().saveFailed;}
    }},L().save)]}));
@@ -317,7 +320,7 @@ export function createDreamDiaryView({store}) {
     const unlocked=session;
     try{
       await writeChain;
-      const {readable,unreadable}=await listJournalV3Conflicts(store,unlocked);
+      const {readable,unreadable}=await (unlocked.version===4?listJournalV4Conflicts(store,unlocked):listJournalV3Conflicts(store,unlocked));
       if(!readable.length){
         toast(unreadable
           ?trNight('Older conflicts use another passphrase. Export them from Sync for recovery.',

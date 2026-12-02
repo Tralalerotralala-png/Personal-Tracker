@@ -398,7 +398,8 @@ test('overhaul assets, themes, and PWA cache stay synchronized', () => {
   for (const id of ['obsidian', 'matcha', 'slate', 'velvet']) {
     assert.match(settings, new RegExp(`\\b${id}:\\s*\\{`));
   }
-  assert.equal(read('wallpaper/app.css'), read('css/app.css'));
+  assert.ok(read('wallpaper/app.css').length<read('css/app.css').length);
+  assert.match(read('wallpaper/app.css'),/\.widget/);
 });
 }
 

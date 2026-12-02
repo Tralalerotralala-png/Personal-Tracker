@@ -549,11 +549,14 @@ test('pixel-stacked catalogue artwork is deterministic, safely generated and cat
  assert.doesNotMatch(mediaIconSvg('comic','<img onerror=alert(1)>'),/<img|onerror|script/i);
 });
 
-test('media assets retain required case animation and offline stylesheet parity',()=>{
+test('media animations remain available while wallpaper CSS omits main-only views',()=>{
  const css=read('css/app.css');
+ const wallpaper=read('wallpaper/app.css');
  for(const name of ['mediaTabTumble','mediaCoverTumble','mediaBookCover','mediaVinylReveal','mediaDvdCoverReveal','mediaOpticalDiscReveal'])assert.ok(css.includes('@keyframes '+name));
  assert.match(css,/prefers-reduced-motion:reduce/);
- assert.equal(css,read('wallpaper/app.css'));
+ assert.ok(wallpaper.length<css.length);
+ for(const selector of ['.widget','.phrase-panel','.w-mud'])assert.ok(wallpaper.includes(selector));
+ for(const view of ['inventory','expenses','dream-diary','media-library','settings'])assert.doesNotMatch(wallpaper,new RegExp(`\\.${view}(?![\\w-])`));
  assert.match(read('sw.js'),/\.\/js\/ui\/media-art\.js/);
 });
 
@@ -751,7 +754,9 @@ test('weather day navigation and responsive media animations are present and acc
  assert.match(css,/@keyframes ptVinylSlide/);
  assert.match(css,/prefers-reduced-motion:reduce/);
  assert.match(css,/button\.w-forecast-day:focus-visible/);
- assert.equal(source('wallpaper/app.css'),css);
+ const wallpaperCss=source('wallpaper/app.css');
+ assert.ok(wallpaperCss.length<css.length);
+ assert.match(wallpaperCss,/\.widget/);
 });
 test('code review lifecycle and privacy regressions are represented by safe teardown',()=>{
  const sync=source('js/data/sync.js');

@@ -10,6 +10,31 @@
 const MAX_DIM = 800;
 const MAX_PHOTO_BYTES = 1024 * 1024; // Matches the private Supabase Storage bucket
 const BUCKET = 'item-photos';
+const trackingKey=id=>`item_tracking:${id}`;
+
+export function compactThumbFromPixels(data,width,height){
+ if(!data||data.length<width*height*4||width<1||height<1)return null;
+ const bands=[[0,Math.max(1,Math.floor(height/2))],[Math.max(0,Math.floor(height/2)),height]];
+ return bands.map(([start,end])=>{
+  let r=0,g=0,b=0,n=0;
+  for(let y=start;y<end;y++)for(let x=0;x<width;x++){
+   const i=(y*width+x)*4,a=data[i+3]/255;r+=data[i]*a;g+=data[i+1]*a;b+=data[i+2]*a;n+=a;
+  }
+  const hex=[r,g,b].map(v=>Math.round(n?v/n:0).toString(16).padStart(2,'0')).join('');
+  return hex;
+ }).join(',');
+}
+
+async function compactPhotoThumb(blob){
+ let bmp;
+ try{
+  bmp=await loadBitmap(blob);
+  const canvas=document.createElement('canvas');canvas.width=8;canvas.height=8;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx)return null;
+  ctx.drawImage(bmp,0,0,8,8);
+  return compactThumbFromPixels(ctx.getImageData(0,0,8,8).data,8,8);
+ }catch{return null;}finally{bmp?.close?.();}
+}
 
 // Pure: the size to scale a w x h image down to so its longest side is <= max.
 export function fitWithin(w, h, max = MAX_DIM) {
@@ -258,6 +283,7 @@ export function createPhotos({ store, client }) {
       throw new Error('Save the item before adding a photo.');
     const blob = await downscaleImage(file);
     const dataUrl = await blobToDataUrl(blob);
+    const photo_thumb=await compactPhotoThumb(blob);
     return commitPhotoAction(itemId,version,async()=>{
       // Re-read after queued mutations: an earlier selection may have
       // finished while this image was decoding.
@@ -272,8 +298,10 @@ export function createPhotos({ store, client }) {
         if (!uid) throw new Error('Sign in first so the photo can be stored.');
         path = photoPath(uid, itemId, blob.type);
       }
+      const tracking=await store.getSetting(trackingKey(itemId),{});
       const changes=[
         {key:cacheKey(itemId),value:{path,dataUrl}},
+        {key:trackingKey(itemId),value:{...(tracking&&typeof tracking==='object'?tracking:{}),photo_thumb}},
         client?{key:queueKey(itemId),value:{path,replaces:previous}}:{key:queueKey(itemId),remove:true},
       ];
       await store.upsertWithMeta('items',{id:itemId,photo_path:path},changes);
@@ -292,6 +320,7 @@ export function createPhotos({ store, client }) {
       const old = item.photo_path;
       await store.upsertWithMeta('items',{id:itemId,photo_path:null},[
         {key:cacheKey(itemId),remove:true},
+        {key:trackingKey(itemId),value:{...(await store.getSetting(trackingKey(itemId),{})),photo_thumb:null}},
         {key:queueKey(itemId),remove:true},
       ]);
       signal();

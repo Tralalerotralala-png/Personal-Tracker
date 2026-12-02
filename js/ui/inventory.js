@@ -100,6 +100,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     const cat = catById().get(item.category_id);
     const meta = metaOf(item);
     const box = h('span', { class: cls, html: itemAsset(item.name,cat,meta) || pixelIconSvg(item.icon_seed || item.id, { color: cat?.color || FALLBACK_COLOR, style:spriteStyle() }) });
+    if(meta.photo_thumb){const [a,b]=meta.photo_thumb.split(',');box.style.background=`linear-gradient(145deg,#${a},#${b})`;}
     if (item.photo_path && inventoryPreset(meta.icon_preset) === 'auto') {
       photos.urlFor(item).then((url) => {
         if (url && box.isConnected !== false) box.replaceChildren(h('img', { src: url, alt: '', loading: 'lazy' }));
