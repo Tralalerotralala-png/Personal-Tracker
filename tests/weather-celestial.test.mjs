@@ -1091,5 +1091,10 @@ test('offline or no location retains lunar context without invented weather',asy
   assert.match(mudFmt, /Coarse particles/);
   const regSrc = _m8.readFileSync(new URL('../js/widgets/registry.js', import.meta.url), 'utf8');
   assert.match(regSrc, /w-weather-meters/);
+  const mudSrc = _m8.readFileSync(new URL('../js/ui/mud.js', import.meta.url), 'utf8');
+  assert.match(mudSrc, /details.*wx-trend-details/);
+  const ovSrc = _m8.readFileSync(new URL('../js/ui/overview.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(ovSrc, /panel-head/);
+  assert.match(ovSrc, /ov-edit-layout/);
  });
 }

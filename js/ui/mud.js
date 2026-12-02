@@ -235,13 +235,14 @@ export function createMudView({ store, weather }) {
           uvMeter(d.raw.uvMax, { peak: true }),
           slots.length ? createClockRibbon(slots, { currentHour: nowHour, compact: true }) : null);
       })),
-      days.length >= 2 ? h('div', { class: 'tracker-chart-card wx-sparkline-card' },
-        h('div', { class: 'tracker-chart-head' },
-          h('h4', {}, language() === 'es' ? 'Tendencia de 7 días (máx./mín. y lluvia)' : '7-day temperature & rain trend'),
-          h('div', { class: 'tracker-chart-legend' },
-            h('span', { class: 'tracker-legend-item' }, h('i', { class: 'tracker-legend-dot', style: 'background:var(--warn)' }), language() === 'es' ? 'Máx.' : 'High'),
-            h('span', { class: 'tracker-legend-item' }, h('i', { class: 'tracker-legend-dot', style: 'background:var(--accent)' }), language() === 'es' ? 'Mín. / Lluvia' : 'Low / Rain'))),
-        h('div', { html: weatherSparklineSvg(days, { labelFn: (d) => d.phase === 'today' ? (language() === 'es' ? 'Hoy' : 'Today') : dayShort(d.date) }) })) : null);
+      days.length >= 2 ? h('details', { class: 'wx-trend-details' },
+        h('summary', {}, language() === 'es' ? 'Tendencia de 7 días (máx./mín. y lluvia)' : '7-day temperature & rain trend'),
+        h('div', { class: 'tracker-chart-card wx-sparkline-card' },
+          h('div', { class: 'tracker-chart-head' },
+            h('div', { class: 'tracker-chart-legend' },
+              h('span', { class: 'tracker-legend-item' }, h('i', { class: 'tracker-legend-dot', style: 'background:var(--warn)' }), language() === 'es' ? 'Máx.' : 'High'),
+              h('span', { class: 'tracker-legend-item' }, h('i', { class: 'tracker-legend-dot', style: 'background:var(--accent)' }), language() === 'es' ? 'Mín. / Lluvia' : 'Low / Rain'))),
+          h('div', { html: weatherSparklineSvg(days, { labelFn: (d) => d.phase === 'today' ? (language() === 'es' ? 'Hoy' : 'Today') : dayShort(d.date) }) }))) : null);
 
   }
 
