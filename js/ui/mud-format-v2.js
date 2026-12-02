@@ -95,7 +95,10 @@ export function aqiMeter(aq, { compact = false } = {}) {
   const es = language() === 'es';
   const info = classifyAqi(aq, es);
   if (!info) return null;
-  const details = `EU ${aq.europeanAqi ?? '—'} · PM2.5 ${aq.pm25 ?? '—'} · PM10 ${aq.pm10 ?? '—'} µg/m³`;
+  const euVal = aq.europeanAqi ?? '—';
+  const pm25Val = aq.pm25 ?? '—';
+  const pm10Val = aq.pm10 ?? '—';
+  const details = `EU ${euVal} · PM2.5 ${pm25Val} · PM10 ${pm10Val} µg/m³`;
   const bar = h('div', { class: 'aqi-bar', role: 'img', 'aria-label': `${info.score} US AQI` },
     info.segments.map((pct) => h('span', { class: 'blk' }, h('span', { class: 'blk-fill', style: `width:${pct}%` }))));
   if (compact) {
@@ -109,6 +112,31 @@ export function aqiMeter(aq, { compact = false } = {}) {
     h('span', { class: 'wx-aqi-compact-label' }, `AQI ${info.score} · ${info.label}`),
     bar);
   }
+  const terms = [
+    [
+      `EU ${euVal}`,
+      es
+        ? 'ICA Europeo (0–100+): índice de la Agencia Europea de Medio Ambiente; más bajo indica aire más limpio.'
+        : 'European AQI (0–100+): European Environment Agency index; lower means cleaner air.',
+    ],
+    [
+      `PM2.5 ${pm25Val}`,
+      es
+        ? 'Partículas finas (≤2.5 µm) que penetran profundo en los pulmones; guía OMS 24 h: 15 µg/m³.'
+        : 'Fine particles (≤2.5 µm) that penetrate deep into the lungs; WHO 24h guideline is 15 µg/m³.',
+    ],
+    [
+      `PM10 ${pm10Val} µg/m³`,
+      es
+        ? 'Partículas gruesas (≤10 µm) como polvo y polen en el aire; guía OMS 24 h: 45 µg/m³.'
+        : 'Coarse particles (≤10 µm) such as dust and pollen; WHO 24h guideline is 45 µg/m³.',
+    ],
+  ];
+  const detailNodes = [];
+  terms.forEach(([label, tip], i) => {
+    if (i > 0) detailNodes.push(' · ');
+    detailNodes.push(h('span', { class: 'wx-aqi-term', tabindex: '0', title: tip, 'aria-label': `${label}: ${tip}` }, label));
+  });
   return h('div', {
     class: 'wx-aqi-meter',
     style: `--aqi-color:${info.color}`,
@@ -122,5 +150,5 @@ export function aqiMeter(aq, { compact = false } = {}) {
     h('span', { class: 'wx-aqi-badge' }, `US AQI ${info.score}`)),
   bar,
   h('p', { class: 'wx-aqi-meaning' }, info.meaning),
-  h('p', { class: 'wx-aqi-details' }, details));
+  h('p', { class: 'wx-aqi-details' }, ...detailNodes));
 }

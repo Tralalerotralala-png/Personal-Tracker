@@ -1084,5 +1084,12 @@ test('offline or no location retains lunar context without invented weather',asy
   assert.equal(goodEs.label, 'Buena');
   assert.deepEqual(goodEs.segments, [50, 0, 0, 0, 0]);
   assert.equal(classifyAqi(null), null);
+  const mudFmt = _m8.readFileSync(new URL('../js/ui/mud-format-v2.js', import.meta.url), 'utf8');
+  assert.match(mudFmt, /wx-aqi-term/);
+  assert.match(mudFmt, /European AQI/);
+  assert.match(mudFmt, /Fine particles/);
+  assert.match(mudFmt, /Coarse particles/);
+  const regSrc = _m8.readFileSync(new URL('../js/widgets/registry.js', import.meta.url), 'utf8');
+  assert.match(regSrc, /w-weather-meters/);
  });
 }

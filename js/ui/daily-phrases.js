@@ -135,6 +135,50 @@ export function b2InlineSegments(text,glosses){
  plain(position,source.length);
  return segments;
 }
+function speechLocale(lang){
+ return lang==='zh-Hans'||lang==='zh'||lang==='zh-CN'?'zh-CN':'de-DE';
+}
+export function speakPhraseWord(text,lang){
+ const spoken=String(text||'').trim();
+ if(!spoken||typeof window==='undefined'||!('speechSynthesis' in window)||typeof SpeechSynthesisUtterance==='undefined')return false;
+ const synth=window.speechSynthesis;
+ if(typeof synth.speak!=='function')return false;
+ const locale=speechLocale(lang);
+ const prefix=locale.split('-')[0];
+ const voices=typeof synth.getVoices==='function'?synth.getVoices():[];
+ const voice=voices.find(v=>v.lang===locale)||voices.find(v=>String(v.lang||'').toLowerCase().startsWith(prefix));
+ synth.cancel?.();
+ const utterance=new SpeechSynthesisUtterance(spoken);
+ utterance.lang=locale;
+ utterance.rate=0.9;
+ if(voice)utterance.voice=voice;
+ synth.speak(utterance);
+ return true;
+}
+export function tokenizePlainSegment(text,lang){
+ const source=String(text||'');
+ if(!source)return [];
+ if(typeof Intl!=='undefined'&&typeof Intl.Segmenter==='function'){
+  const seg=new Intl.Segmenter(speechLocale(lang),{granularity:'word'});
+  return Array.from(seg.segment(source),item=>({text:item.segment,isWord:Boolean(item.isWordLike)}));
+ }
+ const out=[];
+ const re=/[A-Za-zÀ-ÖØ-öø-ÿß0-9-]+|[\u3400-\u9fff]+/g;
+ let last=0,match;
+ while((match=re.exec(source))){
+  if(match.index>last)out.push({text:source.slice(last,match.index),isWord:false});
+  out.push({text:match[0],isWord:true});
+  last=match.index+match[0].length;
+ }
+ if(last<source.length)out.push({text:source.slice(last),isWord:false});
+ return out;
+}
+function showGlossNote(button,message){
+ const panel=button.closest('.phrase-b2-panel');
+ const note=button.closest('.phrase-b2-answer')?.querySelector('.phrase-b2-gloss-line')
+  || panel?.querySelector('.phrase-b2-main-gloss');
+ if(note){note.textContent=message;note.classList.add('is-active');}
+}
 function createB2Literal(lesson,part,es){
  const turn=part==='a'?lesson:lesson.reply;
  const lexicon=lesson.literal?.[part]||{};
@@ -142,21 +186,30 @@ function createB2Literal(lesson,part,es){
   const mandarin=lang==='zh-Hans';
   const text=mandarin?turn.zh:turn.de;
   const pieces=b2InlineSegments(text,mandarin?lexicon.zh:lexicon.de);
-  return h('p',{class:'phrase-b2-utterance phrase-b2-annotated'},
-   ...pieces.map(({text,gloss})=>{
-    if(!gloss)return text;
+  const nodes=[];
+  for(const {text:chunk,gloss} of pieces){
+   if(gloss){
     const explanation=b2GlossDetail(gloss,{mandarin,spanish:es});
-    const show=e=>{
-     const button=e.currentTarget;
-     const panel=button.closest('.phrase-b2-panel');
-     const note=button.closest('.phrase-b2-answer')?.querySelector('.phrase-b2-gloss-line')
-      || panel?.querySelector('.phrase-b2-main-gloss');
-     if(note){note.textContent=explanation;note.classList.add('is-active');}
-    };
-    return h('button',{type:'button',class:'phrase-b2-gloss-word',
-     title:explanation,'aria-label':explanation,'data-gloss':explanation,
-     onclick:show,onmouseenter:show,onfocus:show},text);
-   }));
+    const speakHint=es?'Clic para escuchar':'Click to pronounce';
+    const title=`${explanation} · ${speakHint}`;
+    const show=e=>showGlossNote(e.currentTarget,explanation);
+    nodes.push(h('button',{type:'button',class:'phrase-b2-gloss-word',
+     title,'aria-label':title,'data-gloss':explanation,
+     onclick:e=>{show(e);speakPhraseWord(chunk,lang);},onmouseenter:show,onfocus:show},chunk));
+    continue;
+   }
+   for(const token of tokenizePlainSegment(chunk,lang)){
+    if(!token.isWord){nodes.push(token.text);continue;}
+    const noteText=es
+     ?`${token.text} — Clic para escuchar pronunciación`
+     :`${token.text} — Click to hear pronunciation`;
+    const show=e=>showGlossNote(e.currentTarget,noteText);
+    nodes.push(h('button',{type:'button',class:'phrase-b2-word',
+     title:noteText,'aria-label':noteText,
+     onclick:e=>{show(e);speakPhraseWord(token.text,lang);},onmouseenter:show,onfocus:show},token.text));
+   }
+  }
+  return h('p',{class:'phrase-b2-utterance phrase-b2-annotated'},...nodes);
  };
  return {zh:column('zh-Hans'),de:column('de')};
 }
@@ -180,7 +233,7 @@ function createB2Dialogue({lesson,date,onHistory,expanded=false}){
    h('div',{class:'phrase-b2-language',lang:'de'},h('small',{},es?'ALEMÁN':'GERMAN'),
     replyWords.de)),
   b2Meaning(reply,{es}),
-  h('p',{class:'phrase-b2-gloss-line','aria-live':'polite'},es?'Pasa el cursor o toca las palabras subrayadas.':'Hover or tap underlined words for their meaning.'),
+  h('p',{class:'phrase-b2-gloss-line','aria-live':'polite'},es?'Pasa el cursor sobre cualquier palabra o haz clic para escucharla.':'Hover any word for details or click to hear it.'),
   h('div',{class:'phrase-b2-pattern'},h('small',{},es?'PATRÓN DE CONVERSACIÓN':'SPEECH PATTERN'),
    h('span',{},lesson.pattern)),
   h('div',{class:'phrase-b2-tip'},
@@ -225,7 +278,7 @@ function createB2Dialogue({lesson,date,onHistory,expanded=false}){
     promptWords.de)),
   b2Meaning(prompt,{es}),
   h('p',{class:'phrase-b2-gloss-line phrase-b2-main-gloss','aria-live':'polite'},
-   es?'Pasa el cursor o toca las palabras subrayadas.':'Hover or tap underlined words for their meaning.'),
+   es?'Pasa el cursor sobre cualquier palabra o haz clic para escucharla.':'Hover any word for details or click to hear it.'),
   h('div',{class:'phrase-b2-actions'},toggle),
   response);
 }
@@ -233,14 +286,14 @@ export function createPhraseOfDay({ date=new Date(), onHistory=null }={}) {
  const lesson=lessonForDate(date); const es=language()==='es';
  if(lesson.level==='B2')return createB2Dialogue({lesson,date,onHistory});
  const line=h('div',{class:'phrase-hanzi','aria-label':lesson.zh},Array.from(lesson.zh).map((char,i)=>
-   h('button',{class:'phrase-char',type:'button',title:`${char} (${lesson.charPy[i]}): ${lesson.chars[i]}`,'aria-label':`${char} (${lesson.charPy[i]}): ${lesson.chars[i]}`,onclick:e=>{const note=e.currentTarget.closest('.phrase-panel').querySelector('.phrase-gloss');note.textContent=`${char} (${lesson.charPy[i]}) — ${lesson.chars[i]}`;},onmouseenter:e=>{e.currentTarget.closest('.phrase-panel').querySelector('.phrase-gloss').textContent=`${char} (${lesson.charPy[i]}) — ${lesson.chars[i]}`;},onfocus:e=>{e.currentTarget.closest('.phrase-panel').querySelector('.phrase-gloss').textContent=`${char} (${lesson.charPy[i]}) — ${lesson.chars[i]}`;}},char)));
- const german=h('div',{class:'phrase-german'},lesson.de.split(' ').map((word,i)=>h('button',{class:'phrase-word',type:'button',title:`${word}: ${lesson.words[i]}`,'aria-label':`${word}: ${lesson.words[i]}`,onclick:e=>{const note=e.currentTarget.closest('.phrase-panel').querySelector('.phrase-gloss');note.textContent=`${word} — ${lesson.words[i]}`;},onmouseenter:e=>{e.currentTarget.closest('.phrase-panel').querySelector('.phrase-gloss').textContent=`${word} — ${lesson.words[i]}`;},onfocus:e=>{e.currentTarget.closest('.phrase-panel').querySelector('.phrase-gloss').textContent=`${word} — ${lesson.words[i]}`;}},word+' ')));
+   h('button',{class:'phrase-char',type:'button',title:`${char} (${lesson.charPy[i]}): ${lesson.chars[i]}`,'aria-label':`${char} (${lesson.charPy[i]}): ${lesson.chars[i]}`,onclick:e=>{const note=e.currentTarget.closest('.phrase-panel').querySelector('.phrase-gloss');note.textContent=`${char} (${lesson.charPy[i]}) — ${lesson.chars[i]}`;speakPhraseWord(char,'zh-Hans');},onmouseenter:e=>{e.currentTarget.closest('.phrase-panel').querySelector('.phrase-gloss').textContent=`${char} (${lesson.charPy[i]}) — ${lesson.chars[i]}`;},onfocus:e=>{e.currentTarget.closest('.phrase-panel').querySelector('.phrase-gloss').textContent=`${char} (${lesson.charPy[i]}) — ${lesson.chars[i]}`;}},char)));
+ const german=h('div',{class:'phrase-german'},lesson.de.split(' ').map((word,i)=>h('button',{class:'phrase-word',type:'button',title:`${word}: ${lesson.words[i]}`,'aria-label':`${word}: ${lesson.words[i]}`,onclick:e=>{const note=e.currentTarget.closest('.phrase-panel').querySelector('.phrase-gloss');note.textContent=`${word} — ${lesson.words[i]}`;speakPhraseWord(word,'de');},onmouseenter:e=>{e.currentTarget.closest('.phrase-panel').querySelector('.phrase-gloss').textContent=`${word} — ${lesson.words[i]}`;},onfocus:e=>{e.currentTarget.closest('.phrase-panel').querySelector('.phrase-gloss').textContent=`${word} — ${lesson.words[i]}`;}},word+' ')));
  return h('section',{class:'phrase-panel','aria-label':'Daily language phrase'},
    h('div',{class:'phrase-heading'},h('span',{class:'phrase-day'},phraseDateKey(date)),onHistory?h('button',{class:'btn small',type:'button',onclick:onHistory},es?'Historial':'History'):null),
    h('div',{class:'phrase-grid'},
      h('div',{},h('small',{},es?'MANDARÍN':'MANDARIN'),line,h('div',{class:'phrase-pronunciation'},lesson.py)),
      h('div',{},h('small',{},es?'ALEMÁN':'GERMAN'),german,h('div',{class:'phrase-pronunciation'},`IPA: ${lesson.ipa}`))),
-   h('div',{class:'phrase-gloss','aria-live':'polite'},es?'Toca un carácter chino o una palabra alemana para ver su significado.':'Hover or tap for literal meanings.'),
+   h('div',{class:'phrase-gloss','aria-live':'polite'},es?'Toca o haz clic en un carácter o palabra para ver su significado y oírla.':'Hover for meanings or click any word to hear it.'),
    h('div',{class:'phrase-meaning'},`${es?'Significado':'Meaning'}: ${es?lesson.es:lesson.en}`));
 }
 export function openPhraseHistory() {

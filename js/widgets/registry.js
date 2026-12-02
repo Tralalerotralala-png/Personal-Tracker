@@ -162,11 +162,12 @@ function mountMud(el, { weather, store, interactive }) {
       const sum = s.summary;
       const days = s.rows.filter(r => r.phase !== 'past').slice(0, 7);
       return h('div', { class: 'w-mud-compact' },
-        sum ? h('div', { class: `w-mud-now ${mudClass(sum.today.label)}` },
-          h('span', { class: 'w-mud-label' }, localizedMudLabel(sum.today.label)),
-          h('span', { class: 'w-mud-num' }, `${sum.today.index}/100`)) : null,
-        uvMeter(c?.uv_index, { stale: s.status === 'stale' }),
-        aqiMeter(s.airQuality, { compact: true }),
+        h('div', { class: 'w-weather-meters' },
+          sum ? h('div', { class: `w-mud-now ${mudClass(sum.today.label)}` },
+            h('span', { class: 'w-mud-label' }, localizedMudLabel(sum.today.label)),
+            h('span', { class: 'w-mud-num' }, `${sum.today.index}/100`)) : null,
+          uvMeter(c?.uv_index, { stale: s.status === 'stale' }),
+          aqiMeter(s.airQuality, { compact: true })),
         h('div', { class: 'w-forecast-cards' }, days.map((r) => {
           const icon = weatherGlyph(r.raw?.weather_code);
           const temperature = Number.isFinite(r.raw?.tmax) ? `${Math.round(r.raw.tmax)}°` : '—';

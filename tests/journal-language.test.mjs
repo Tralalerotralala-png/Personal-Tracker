@@ -633,8 +633,20 @@ test('phrase history renders Mandarin, German and English/Spanish meanings',()=>
  assert.match(src,/lesson\.es/);
  assert.match(src,/createB2Literal\(lesson,'a',es\)/);
  assert.match(src,/createB2Literal\(lesson,'b',es\)/);
+ assert.match(src,/phrase-b2-word/);
+ assert.match(src,/speakPhraseWord/);
  assert.match(css,/white-space:nowrap!important/);
  assert.match(css,/phrase-b2-gloss-word/);
+ assert.match(css,/\.phrase-b2-word/);
+});
+
+test('tokenizePlainSegment and speakPhraseWord support all-word hover and safe TTS fallback',()=>{
+ const { tokenizePlainSegment, speakPhraseWord } = _m3;
+ const zhTokens = tokenizePlainSegment('我在开会。', 'zh-Hans').filter(t => t.isWord).map(t => t.text);
+ assert.ok(zhTokens.length >= 2 && zhTokens.join('') === '我在开会');
+ const deTokens = tokenizePlainSegment('Ich bin gleich da.', 'de').filter(t => t.isWord).map(t => t.text);
+ assert.deepEqual(deTokens, ['Ich', 'bin', 'gleich', 'da']);
+ assert.equal(speakPhraseWord('Hallo', 'de'), false);
 });
 
 test('original app icon remains the only active browser and PWA icon',()=>{
