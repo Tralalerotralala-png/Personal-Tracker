@@ -1073,4 +1073,16 @@ test('offline or no location retains lunar context without invented weather',asy
   const afterMiss = habitStrength([{ status: 'done' }, { status: 'done' }, { status: 'missed' }], 7);
   assert.ok(afterMiss > 0 && afterMiss < habitStrength([{ status: 'done' }, { status: 'done' }], 7));
  });
+
+ test('classifyAqi maps AQI score into color-coded 5-segment fills and plain guidance', async () => {
+  const { classifyAqi } = await import('../js/ui/mud.js');
+  const mod = classifyAqi({ usAqi: 88, europeanAqi: 49, pm25: 30.6, pm10: 31.2 }, false);
+  assert.equal(mod.label, 'Moderate');
+  assert.deepEqual(mod.segments, [100, 76, 0, 0, 0]);
+  assert.equal(mod.color, '#e6c24a');
+  const goodEs = classifyAqi({ usAqi: 25 }, true);
+  assert.equal(goodEs.label, 'Buena');
+  assert.deepEqual(goodEs.segments, [50, 0, 0, 0, 0]);
+  assert.equal(classifyAqi(null), null);
+ });
 }
