@@ -20,6 +20,8 @@ export const DAILY_VARS = [
   'snowfall_sum', 'et0_fao_evapotranspiration', 'wind_speed_10m_max', 'sunrise', 'sunset', 'uv_index_max',
 ];
 export const SOIL_VARS = ['soil_moisture_0_to_1cm', 'soil_moisture_1_to_3cm', 'soil_moisture_3_to_9cm'];
+export const FORECAST_MODELS=['auto','ecmwf_ifs025','gfs_seamless','icon_seamless'];
+const AIR_URL='https://air-quality-api.open-meteo.com/v1/air-quality';
 
 export class WeatherError extends Error {
   // kind: 'network' (could not reach the service) | 'api' (the service said no)
@@ -28,7 +30,7 @@ export class WeatherError extends Error {
 
 const round = (n, d) => (n === null || n === undefined ? n : Math.round(n * 10 ** d) / 10 ** d);
 
-export function buildForecastUrl({ lat, lon }, kind) {
+export function buildForecastUrl({ lat, lon }, kind, {model='auto'}={}) {
   const p = new URLSearchParams({
     latitude: String(round(lat, 4)),
     longitude: String(round(lon, 4)),
@@ -46,7 +48,17 @@ export function buildForecastUrl({ lat, lon }, kind) {
     p.set('daily', DAILY_VARS.join(','));
     p.set('current', 'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,cloud_cover,uv_index');
   }
+  if(model!=='auto'&&FORECAST_MODELS.includes(model))p.set('models',model);
   return `${FORECAST_URL}?${p}`;
+}
+
+export function buildAirQualityUrl({lat,lon}){
+ return `${AIR_URL}?${new URLSearchParams({latitude:String(round(lat,4)),longitude:String(round(lon,4)),timezone:'auto',current:'us_aqi,european_aqi,pm2_5,pm10'})}`;
+}
+export function parseAirQuality(json){
+ const c=json?.current||{},pick=(...keys)=>{for(const key of keys)if(Number.isFinite(c[key]))return c[key];return null;};
+ const result={usAqi:pick('us_aqi'),europeanAqi:pick('european_aqi'),pm25:pick('pm2_5'),pm10:pick('pm10')};
+ return Object.values(result).some(Number.isFinite)?result:null;
 }
 
 export function buildGeocodeUrl(query, { count = 8, language = 'en' } = {}) {
@@ -151,19 +163,21 @@ export function parseSoil(json) {
 }
 
 export async function fetchRainHours(place, opts = {}) {
- return parseHourly(await getJson(buildForecastUrl(place, 'rain'), opts));
+ return parseHourly(await getJson(buildForecastUrl(place, 'rain',{model:opts.model||'auto'}), opts));
 }
 
 // Fetch everything for a place. Soil data is optional.
 export async function fetchWeather({ lat, lon }, opts = {}) {
+  const model=opts.model||'auto';
   const [dailyRes, soilRes] = await Promise.allSettled([
-    getJson(buildForecastUrl({ lat, lon }, 'daily'), opts),
-    getJson(buildForecastUrl({ lat, lon }, 'soil'), opts),
+    getJson(buildForecastUrl({ lat, lon }, 'daily',{model}), opts),
+    getJson(buildForecastUrl({ lat, lon }, 'soil',{model}), opts),
   ]);
   if (dailyRes.status === 'rejected') throw dailyRes.reason;
 
   const days = parseDaily(dailyRes.value);
   const soil = soilRes.status === 'fulfilled' ? parseSoil(soilRes.value) : new Map();
+  const airQuality=await getJson(buildAirQualityUrl({lat,lon}),{...opts,timeoutMs:5000}).then(parseAirQuality).catch(()=>null);
   for (const day of days) day.soil_moisture = soil.get(day.date) ?? null;
 
   return {
@@ -171,6 +185,7 @@ export async function fetchWeather({ lat, lon }, opts = {}) {
     elevation_m: typeof dailyRes.value.elevation === 'number' ? dailyRes.value.elevation : null,
     soilAvailable: days.some((d) => d.soil_moisture !== null),
     current: dailyRes.value.current ?? null,
+    airQuality,model,
     hourly: parseHourly(dailyRes.value),
     days,
     fetchedAt: new Date().toISOString(),

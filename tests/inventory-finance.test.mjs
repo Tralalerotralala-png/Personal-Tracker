@@ -18,6 +18,7 @@ import * as _m15 from '../js/ui/language.js';
 import * as _m16 from '../js/ui/pharmacy-icons.js';
 import * as _m17 from '../js/ui/inventory-assets.js';
 import * as _m18 from '../js/photos.js';
+import * as _m19 from '../js/ui/habit-strength.js';
 
 {
   // ==== box-stock.test.mjs ====
@@ -48,6 +49,19 @@ test('extensionless and arbitrary backup files are accepted as opaque binary dat
  assert.equal(validateBackupFile({name:'save.custom123',size:123}),'custom123');
 });
 test('expense icon differs from the pack',()=>assert.notEqual(glyphSvg('expenses'),glyphSvg('pack')));
+}
+
+{
+ const test=_m0.default??_m0,assert=_m1.default??_m1;
+ const {habitStrength,habitFrequency}=_m19;
+ test('habit strength uses exponential smoothing and explicit skips preserve momentum',()=>{
+  const m=Math.pow(.5,Math.sqrt(7)/13);
+  const one=habitStrength([{status:'done'}],7);
+  assert.ok(Math.abs(one-(1-m))<1e-12);
+  assert.equal(habitStrength([{status:'done'},{status:'skip'}],7),one);
+  assert.ok(habitStrength([{status:'done'},{status:'missed'}],7)<one);
+  assert.equal(habitFrequency('weekly'),1);assert.equal(habitFrequency('daily'),7);
+ });
 }
 
 {

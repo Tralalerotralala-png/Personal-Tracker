@@ -8,13 +8,15 @@ import * as _m5 from '../js/data/store.js';
 import * as _m6 from '../js/data/adapters.js';
 import * as _m7 from '../js/feed/reading.js';
 import * as _m8 from 'node:fs';
+import * as _m9 from '../js/feed/opml.js';
 
 {
   // ==== feed.test.mjs ====
   const test = _m0.default ?? _m0;
   const assert = _m1.default ?? _m1;
-  const { parseFeed, stripHtml, decodeEntities, safeUrl, parseDateToIso } = _m2;
-  const { fetchSource, fetchText, FeedError, normalizeBlueskyInput, normalizeMastodonInput, ADAPTERS, ADDABLE_KINDS } = _m3;
+  const { parseFeed, stripHtml, decodeEntities, safeUrl, cleanArticleUrl, parseDateToIso } = _m2;
+  const { fetchSource, fetchSourceResult, fetchText, FeedError, normalizeBlueskyInput, normalizeMastodonInput, ADAPTERS, ADDABLE_KINDS } = _m3;
+  const {parseOpml,serializeOpml}=_m9;
   const { createFeedService, mergeItems, matchKeywords, parseKeywordText } = _m4;
   const { createStore } = _m5;
   const { createMemoryAdapter } = _m6;
@@ -168,6 +170,30 @@ test('rss adapter: items carry their source, bad addresses are refused', async (
   assert.equal(ADAPTERS.atom, ADAPTERS.rss);
 });
 
+test('article links drop common tracking parameters while retaining safe URLs',()=>{
+ assert.equal(cleanArticleUrl('https://news.example/story?utm_source=mail&FBCLID=x&keep=2&mc_eid=z'),'https://news.example/story?keep=2');
+ assert.equal(cleanArticleUrl('javascript:alert(1)'),null);
+ const item=parseFeed('<rss><channel><item><title>News</title><link>https://news.example/a?utm_campaign=x&amp;ok=1</link></item></channel></rss>').items[0];
+ assert.equal(item.link,'https://news.example/a?ok=1');
+});
+
+test('OPML 2.0 import and export round-trip safe RSS and Atom subscriptions',()=>{
+ const subscriptions=[{kind:'rss',name:'Rain & Roads',url:'https://feeds.example/rss?x=1&y=2'},{kind:'atom',name:'Updates',url:'https://blog.example/atom'}];
+ const text=serializeOpml(subscriptions,'My Feed');
+ assert.match(text,/version="2\.0"/);assert.deepEqual(parseOpml(text),subscriptions);
+ assert.deepEqual(parseOpml('<opml version="2.0"><body><outline xmlUrl="javascript:alert(1)"/><outline xmlUrl="https://feeds.example/rss" text="One"/><outline xmlUrl="https://feeds.example/rss" text="Duplicate"/></body></opml>'),[{kind:'rss',name:'One',url:'https://feeds.example/rss'}]);
+});
+
+test('RSS conditional requests send validators and preserve 304 metadata',async()=>{
+ let init;
+ const result=await fetchSourceResult({id:'s1',name:'Valley',kind:'rss',url:'https://valley.example/feed.xml'}, {
+  fetchImpl:async(_url,options)=>{init=options;return new Response(null,{status:304,headers:{ETag:'"v2"','Last-Modified':'Wed, 21 Oct 2015 07:28:00 GMT'}});},
+  validators:{etag:'"v1"',lastModified:'Tue, 20 Oct 2015 07:28:00 GMT'}
+ });
+ assert.equal(init.headers['If-None-Match'],'"v1"');assert.equal(init.headers['If-Modified-Since'],'Tue, 20 Oct 2015 07:28:00 GMT');
+ assert.equal(result.notModified,true);assert.equal(result.etag,'"v2"');assert.deepEqual(result.items,[]);
+});
+
 test('bluesky: handle forms, own posts only, links and dates', async () => {
   assert.equal(normalizeBlueskyInput('@Name.Bsky.Social'), 'name.bsky.social');
   assert.equal(normalizeBlueskyInput('https://bsky.app/profile/nbcnews.com'), 'nbcnews.com');
@@ -279,6 +305,23 @@ test('service: merges sources, caches, and refetches only when old or forced', a
   clock.ms += 16 * 60_000; // older than the 15 minute default
   await svc.refresh();
   assert.equal(impl.calls.length, 6);
+});
+
+test('service: stores validators and reuses cached items after a 304',async()=>{
+ let calls=0,clockMs=Date.parse('2026-10-08T12:00:00Z'),conditional=null;
+ const fetchImpl=async(_url,options={})=>{
+  calls++;
+  if(calls===1)return new Response(RSS,{status:200,headers:{ETag:'"feed-1"','Last-Modified':'Wed, 21 Oct 2015 07:28:00 GMT'}});
+  conditional=options.headers;
+  return new Response(null,{status:304,headers:{ETag:'"feed-1"'}});
+ };
+ const {svc,store,clock}=fixture({fetchImpl,nowMs:clockMs});await addSource(store);
+ const first=await svc.refresh();clock.ms+=60_000;
+ const second=await svc.refresh({force:true});
+ assert.equal(calls,2);assert.equal(conditional['If-None-Match'],'"feed-1"');
+ assert.equal(second.items.length,first.items.length);assert.equal(second.items[0].title,first.items[0].title);
+ const cached=await store.meta.get('feed:'+(await store.list('news_sources'))[0].id);
+ assert.equal(cached.etag,'"feed-1"');assert.equal(cached.fetchedAt,'2026-10-08T12:01:00.000Z');
 });
 
 test('service: one broken source does not hide the others, and says why', async () => {

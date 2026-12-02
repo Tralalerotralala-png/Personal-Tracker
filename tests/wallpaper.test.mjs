@@ -371,6 +371,12 @@ test('wallpaper folder is complete for Wallpaper Engine', () => {
   assert.ok(!/(?:src|href)="\//.test(html.replace(/https?:\/\/[^"]+/g, '')), 'no root-relative paths (they break from a folder)');
 });
 
+test('lively wallpaper shim routes single-property updates into onProperties pipeline', () => {
+  const src = read('js/wallpaper/main.js');
+  assert.match(src, /window\.livelyPropertyListener\s*=\s*\(name,\s*val\)/);
+  assert.match(src, /onProperties\(\{\s*\[name\]:\s*\{\s*value:\s*val\s*\}\s*\}\)/);
+});
+
 test('preview: only the exact popup receives secrets, and acknowledgement ends the handoff',()=>{
  const listeners=new Set(),sent=[];
  const child={postMessage:(data,origin)=>sent.push({data,origin})};

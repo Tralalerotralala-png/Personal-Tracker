@@ -6,10 +6,13 @@ import { uuid } from '../data/util.js';
 import { t, locale, language } from './language.js';
 import { loadHub } from './personal-hub.js';
 import { CHART_PALETTE, shiftMonthKey, cashflowSeries, cashflowBarChartSvg, categoryDonutSvg } from './charts.js';
+import {applyFinanceRules,normalizeFinanceRule,budgetProgress} from './finance-rules.js';
 
 const CURRENCIES = ['MXN', 'USD', 'EUR', 'GBP', 'CAD', 'JPY', 'BRL'];
 const CATEGORIES = ['Food', 'Groceries', 'Housing', 'Transport', 'Health', 'Shopping', 'Entertainment', 'Subscriptions', 'Education', 'Travel', 'Bills', 'Other'];
-const KEY_BUDGETS = 'hub_finance_budgets';
+const KEY_BUDGETS = 'finance_budgets_v1';
+const LEGACY_BUDGETS='hub_finance_budgets';
+const KEY_RULES='finance_rules_v1';
 const KEY_PREFS = 'hub_finance_preferences';
 const stamp = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`; };
 export const monthOf = date => /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date.slice(0,7) : '';
@@ -177,7 +180,7 @@ export async function saveImportedTransactionsBatch(store,entries) {
 
 export function createExpensesView({store}) {
   const el=h('section',{class:'view expense-view'});
-  let entries=[],budgets={},currency='MXN',month=stamp().slice(0,7),search='',typeFilter='all',panel='transactions',editing=null,editorDirty=false,ready=false,showOnlyMonth=true,pendingSearchId=null;
+  let entries=[],budgets={},rules=[],currency='MXN',month=stamp().slice(0,7),search='',typeFilter='all',panel='transactions',editing=null,editorDirty=false,ready=false,showOnlyMonth=true,pendingSearchId=null;
   window.addEventListener('tracker-search-open',event=>{
     if(event.detail?.target==='expenses'&&event.detail.kind==='expense')pendingSearchId=event.detail.id;
   });
@@ -187,7 +190,7 @@ export function createExpensesView({store}) {
   const number=(value='',attrs={})=>h('input',{type:'number',min:0,step:'.01',value,...attrs});
   const select=(choices,value,change)=>h('select',{onchange:change},choices.map(([v,l])=>h('option',{value:v,selected:v===value},l)));
   const currSelect=(value,change)=>select(CURRENCIES.map(x=>[x,x]),value,change);
-  async function load(){ const [hub,b,p]=await Promise.all([loadHub(store),store.getSetting(KEY_BUDGETS,{}),store.getSetting(KEY_PREFS,{})]);entries=hub.expense.map(normalizeTransaction);budgets=b||{};currency=p?.currency&&CURRENCIES.includes(p.currency)?p.currency:currency;ready=true;render(); }
+  async function load(){ const [hub,b,legacy,p,storedRules]=await Promise.all([loadHub(store),store.getSetting(KEY_BUDGETS,null),store.getSetting(LEGACY_BUDGETS,{}),store.getSetting(KEY_PREFS,{}),store.getSetting(KEY_RULES,[])]);entries=hub.expense.map(normalizeTransaction);budgets=b||legacy||{};rules=Array.isArray(storedRules)?storedRules.map(normalizeFinanceRule).filter(Boolean):[];currency=p?.currency&&CURRENCIES.includes(p.currency)?p.currency:currency;ready=true;render(); }
   function sectionHeading(title,extra){return h('div',{class:'hub-heading expense-heading'},h('h3',{},title),extra||null);}
   const activeRows=()=>entries.filter(x=>x.currency===currency&&(!showOnlyMonth||monthOf(x.due)===month)&&(typeFilter==='all'||x.type===typeFilter)&&(!search||`${x.title} ${x.category} ${x.body||''} ${x.account}`.toLowerCase().includes(search.toLowerCase()))).sort((a,b)=>b.due.localeCompare(a.due)||a.title.localeCompare(b.title));
   const makeStat=(title,value,extra=null)=>h('div',{class:'hub-stat'},h('span',{},title),h('b',{},value),extra);

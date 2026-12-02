@@ -208,6 +208,8 @@ export function createMudView({ store, weather }) {
         stat('Humidity', number(current?.relative_humidity_2m, '%')),
         stat('Wind', number(current?.wind_speed_10m ?? raw.wind_max, ' km/h')),
         stat('Rain today', raw.precip === null ? '—' : `${fmt(raw.precip)} mm`)),
+      state.airQuality?h('p',{class:'wx-aqi-chip',title:'Open-Meteo air-quality model estimates'},
+        `${language()==='es'?'Calidad del aire':'Air quality'} · US AQI ${state.airQuality.usAqi??'—'} · EU ${state.airQuality.europeanAqi??'—'} · PM2.5 ${state.airQuality.pm25??'—'} · PM10 ${state.airQuality.pm10??'—'} µg/m³`):null,
       uvMeter(current?.uv_index, { stale: state.status === 'stale' }),
       h('p', { class:'wx-confidence', role:'note' },
         h('strong', {}, language()==='es'?'Confianza de la estimación: ':'Estimate confidence: ',

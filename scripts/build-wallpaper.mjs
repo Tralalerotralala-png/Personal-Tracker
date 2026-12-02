@@ -143,7 +143,7 @@ export function bundle({ root = ROOT, entry = ENTRY, read = (p) => fs.readFileSy
     '}',
   ];
   for (const [id, t] of [...modules].sort(([a], [b]) => a.localeCompare(b))) {
-    const compact = t.code.replace(/^[ \t]*\/\/[^\n]*\n?/gm, '').replace(/\n{2,}/g, '\n').trimEnd();
+    const compact = t.code.replace(/^[ \t]*\/\/[^\n]*\n?/gm, '').replace(/^[ \t]+|[ \t]+$/gm, '').replace(/\n{2,}/g, '\n').trimEnd();
     parts.push(`__define(${JSON.stringify(id)}, function (__require, __exports) {`, '"use strict";', compact);
     if (t.exported.length) parts.push(`Object.assign(__exports, { ${t.exported.join(', ')} });`);
     parts.push('});');

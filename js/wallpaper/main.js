@@ -21,6 +21,10 @@ window.wallpaperPropertyListener = {
   applyUserProperties(props) { onProperties(props); },
   applyGeneralProperties() { /* frame-rate limits are not needed: nothing here animates continuously */ },
 };
+// Lively Wallpaper sends individual property change events; forward them into the same pipeline.
+window.livelyPropertyListener = (name, val) => {
+  if (name) onProperties({ [name]: { value: val } });
+};
 
 const EMPTY = validateSnapshot({});
 

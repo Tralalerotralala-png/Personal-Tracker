@@ -23,7 +23,7 @@ import * as _m17 from '../js/weather/dream-night.js';
   const test = _m0.default ?? _m0;
   const assert = _m1.default ?? _m1;
   const { computeMud, displayWindow, summarize, labelFor, explain, describeModel, DEFAULT_MUD_PARAMS, DEFAULT_MUD_WEIGHTS } = _m2;
-  const { buildForecastUrl, buildGeocodeUrl, parseDaily, parseSoil, searchPlaces, fetchWeather, todayInTimezone, WeatherError, PAST_DAYS, FORECAST_DAYS, DAILY_VARS, SOIL_VARS } = _m3;
+  const { buildForecastUrl, buildAirQualityUrl, parseAirQuality, buildGeocodeUrl, parseDaily, parseSoil, searchPlaces, fetchWeather, todayInTimezone, WeatherError, PAST_DAYS, FORECAST_DAYS, DAILY_VARS, SOIL_VARS } = _m3;
   const { createWeatherService } = _m4;
   const { moonPhaseSvg } = _m5;
   const { createStore } = _m6;
@@ -234,6 +234,15 @@ test('open-meteo: request URLs use the documented variables', () => {
   assert.equal(g.origin, 'https://geocoding-api.open-meteo.com');
 });
 
+test('forecast model selection and optional AQI parsing are validated',()=>{
+ const model=new URL(buildForecastUrl({lat:19.4,lon:-99.1},'daily',{model:'ecmwf_ifs025'}));
+ assert.equal(model.searchParams.get('models'),'ecmwf_ifs025');
+ assert.equal(new URL(buildForecastUrl({lat:1,lon:2},'daily')).searchParams.has('models'),false);
+ const aqiUrl=new URL(buildAirQualityUrl({lat:19.4,lon:-99.1}));assert.equal(aqiUrl.searchParams.get('current'),'us_aqi,european_aqi,pm2_5,pm10');
+ assert.deepEqual(parseAirQuality({current:{us_aqi:42,european_aqi:21,pm2_5:8.2,pm10:12}}),{usAqi:42,europeanAqi:21,pm25:8.2,pm10:12});
+ assert.equal(parseAirQuality({current:{}}),null);
+});
+
 const fakeJson = (body, status = 200) => async () => ({ ok: status < 400, status, json: async () => body });
 
 test('open-meteo: place search returns readable labels and elevation in meters', async () => {
@@ -349,14 +358,14 @@ test('service: fresh data is cached (no repeat fetch) until forced or stale', as
   const { svc } = serviceFixture({ fetchImpl, now: () => new Date(nowMs) });
   await svc.setPlace(berlin);
   const afterFirst = fetchImpl.calls.length;
-  assert.equal(afterFirst, 2); // daily + soil
+  assert.equal(afterFirst, 3); // daily + soil + air-quality
   await svc.refresh();
   assert.equal(fetchImpl.calls.length, afterFirst);
   await svc.refresh({ force: true });
-  assert.equal(fetchImpl.calls.length, afterFirst + 2);
+  assert.equal(fetchImpl.calls.length, afterFirst + 3);
   nowMs += 61 * 60_000; // older than the 60-minute interval
   await svc.refresh();
-  assert.equal(fetchImpl.calls.length, afterFirst + 4);
+  assert.equal(fetchImpl.calls.length, afterFirst + 6);
 });
 
 test('service: local date rollover refreshes even within the hourly cache and compares saved predictions', async () => {
@@ -369,7 +378,7 @@ test('service: local date rollover refreshes even within the hourly cache and co
  const firstCalls=fetchImpl.calls.length;
  nowMs+=20*60_000; // Berlin local time: next day 00:10, less than one-hour TTL.
  const next=await svc.refresh();
- assert.equal(fetchImpl.calls.length,firstCalls+2,'A new local date must invalidate the fresh cache');
+ assert.equal(fetchImpl.calls.length,firstCalls+3,'A new local date must invalidate the fresh cache');
  assert.equal(next.forecastReview,null,'Target dates cannot be compared before they have ended');
  nowMs+=48*60*60_000; // The first saved future day now has finished.
  const compared=await svc.refresh();
@@ -419,7 +428,7 @@ test('service: changing the place fetches again', async () => {
   await svc.setPlace(berlin);
   const n = fetchImpl.calls.length;
   await svc.setPlace({ ...berlin, name: 'Hamburg', label: 'Hamburg, Germany', lat: 53.55, lon: 9.99 });
-  assert.equal(fetchImpl.calls.length, n + 2);
+  assert.equal(fetchImpl.calls.length, n + 3);
 });
 
 test('service: switching location during an in-flight request ignores the old result', async () => {
@@ -446,7 +455,7 @@ test('service: switching location during an in-flight request ignores the old re
   assert.equal((await store.getSetting('location')).name, 'Hamburg');
   assert.equal(svc.getState().status, 'ok');
   assert.equal(svc.getState().rows.length, 11);
-  assert.equal(base.calls.filter(url => url.includes('latitude=53.55')).length, 2);
+  assert.equal(base.calls.filter(url => url.includes('latitude=53.55')).length, 3);
 });
 
 test('service: hourly requests are coalesced and cache is isolated per location', async () => {
@@ -1051,5 +1060,17 @@ test('offline or no location retains lunar context without invented weather',asy
   assert.ok(merged.some(e=>e.kind==='opposition'));
   assert.match(skyEventInformation(rows.find(e=>e.kind==='opposition')).what,/opposite/i);
   assert.deepEqual(possiblePlanetOccultations(engine,null,date),[]);
+ });
+
+ test('habitStrength uses exponential smoothing and ignores skip days', async () => {
+  const { habitStrength, habitFrequency } = await import('../js/ui/habit-strength.js');
+  assert.equal(habitFrequency('daily'), 7);
+  assert.equal(habitFrequency('weekly'), 1);
+  const doneOnly = habitStrength([{ status: 'done' }, { status: 'done' }, { status: 'done' }], 7);
+  const withSkip = habitStrength([{ status: 'done' }, { status: 'skip' }, { status: 'done' }, { status: 'done' }], 7);
+  assert.ok(doneOnly > 0 && doneOnly < 1);
+  assert.equal(withSkip, doneOnly, 'skip days must preserve prior momentum');
+  const afterMiss = habitStrength([{ status: 'done' }, { status: 'done' }, { status: 'missed' }], 7);
+  assert.ok(afterMiss > 0 && afterMiss < habitStrength([{ status: 'done' }, { status: 'done' }], 7));
  });
 }

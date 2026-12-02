@@ -53,9 +53,17 @@ function firstOf(block, names) {
 export function safeUrl(u, base) {
   if (!u) return null;
   try {
-    const url = new URL(String(u).trim(), base);
+    const url = new URL(decodeEntities(String(u).trim()), base);
     return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
   } catch { return null; }
+}
+
+export function cleanArticleUrl(u,base){
+ const safe=safeUrl(u,base);if(!safe)return null;
+ const url=new URL(safe);
+ for(const key of [...url.searchParams.keys()])
+  if(/^utm_/i.test(key)||['fbclid','gclid','mc_cid','mc_eid'].includes(key.toLowerCase()))url.searchParams.delete(key);
+ return url.href;
 }
 
 export function parseDateToIso(value) {
@@ -91,7 +99,7 @@ export function parseFeed(text, { baseUrl, maxItems = 40, summaryLength = 300 } 
     const title = stripHtml(firstOf(block, ['title']) ?? '');
     let link = isAtom ? atomLink(block) : (firstOf(block, ['link']) ?? null);
     if (!link) { const g = tagText(block, 'guid'); if (g && /^https?:/i.test(g.trim())) link = g.trim(); }
-    link = safeUrl(link, baseUrl);
+    link = cleanArticleUrl(link, baseUrl);
     const published = parseDateToIso(firstOf(block, ['pubDate', 'dc:date', 'published', 'updated', 'dcterms:issued']));
     const summary = truncate(stripHtml(firstOf(block, ['description', 'summary', 'content:encoded', 'content']) ?? ''), summaryLength);
     const author = stripHtml(firstOf(block, ['dc:creator', 'author']) ?? '') || null;

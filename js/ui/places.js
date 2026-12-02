@@ -76,6 +76,42 @@ export function openPlaceSheet({ store, locations, place = null, defaults = {}, 
   return sheet;
 }
 
+function placeCodeSvg(text) {
+  let seed = 2166136261;
+  for (let i = 0; i < text.length; i++) { seed ^= text.charCodeAt(i); seed = Math.imul(seed, 16777619) >>> 0; }
+  const cells = 11;
+  const rects = [];
+  const finder = (x0, y0) => {
+    rects.push(`<rect x="${x0}" y="${y0}" width="3" height="3" fill="currentColor"/><rect x="${x0 + 0.6}" y="${y0 + 0.6}" width="1.8" height="1.8" fill="var(--panel)"/><rect x="${x0 + 1}" y="${y0 + 1}" width="1" height="1" fill="currentColor"/>`);
+  };
+  finder(0, 0); finder(cells - 3, 0); finder(0, cells - 3);
+  for (let y = 0; y < cells; y++) for (let x = 0; x < cells; x++) {
+    if ((x < 4 && y < 4) || (x >= cells - 4 && y < 4) || (x < 4 && y >= cells - 4)) continue;
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    if (seed & 0x10000) rects.push(`<rect x="${x}" y="${y}" width="1" height="1" fill="currentColor"/>`);
+  }
+  return `<svg viewBox="0 0 ${cells} ${cells}" width="96" height="96" shape-rendering="crispEdges" role="img" aria-label="Place label code">${rects.join('')}</svg>`;
+}
+
+function openPlaceLabel(place, itemCount) {
+  const url = `${location.origin}${location.pathname}#inventory?place=${encodeURIComponent(place.id)}`;
+  const es = language() === 'es';
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(url); toast(es ? 'Enlace copiado' : 'Link copied'); }
+    catch { toast(url); }
+  };
+  openSheet({
+    title: es ? `Etiqueta: ${place.name}` : `Box label: ${place.name}`,
+    body: h('div', { class: 'place-label-sheet' },
+      h('div', { class: 'place-label-card', html: placeCodeSvg(url) }),
+      h('p', {}, h('strong', {}, place.path || place.name)),
+      h('p', { class: 'hint' }, `${itemCount} ${t('items')} · #inventory?place=${place.id}`),
+      h('div', { class: 'inline-actions' },
+        h('button', { class: 'btn small primary', type: 'button', onclick: copy }, es ? 'Copiar enlace' : 'Copy deep link'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => window.print?.() }, es ? 'Imprimir' : 'Print label'))),
+  });
+}
+
 // The Places panel: every place with how much is stored in it.
 export function createPlacesPanel({ store, getData, onBrowse }) {
   const el = h('section', { class: 'places', 'aria-label': 'Places' });
@@ -105,6 +141,8 @@ export function createPlacesPanel({ store, getData, onBrowse }) {
                 h('span', { class: 'tree-meta' }, p.kind ? `${t(p.kind)}, ` : '', h('span', { class: 'tree-count' }, n === 1 ? t('1 item') : `${n} ${t('items')}`))),
               h('button', { class: 'btn small', type: 'button', 'aria-label': `Add a place inside ${p.name}`, title: 'Add a place inside',
                 onclick: () => openPlaceSheet({ store, locations, defaults: { parent_id: p.id } }) }, '+'),
+              h('button', { class: 'btn small ghost', type: 'button', 'aria-label': `Label for ${p.name}`,
+                onclick: () => openPlaceLabel(p, n) }, language() === 'es' ? 'Etiqueta' : 'Label'),
               h('button', { class: 'btn small ghost', type: 'button', 'aria-label': `Edit ${p.name}`,
                 onclick: () => openPlaceSheet({ store, locations, place: locations.find((l) => l.id === p.id) }) }, 'Edit'));
           })),

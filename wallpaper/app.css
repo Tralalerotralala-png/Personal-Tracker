@@ -1012,4 +1012,4 @@ html[data-day-phase='dawn'] #app{
   }
 }.reduce-animations .clock-wx-now,.reduce-animations .brand-emblem,.reduce-animations .gear .gear-icon svg,.reduce-animations .w-analog-clock,.reduce-animations .slot .slot-icon,.reduce-animations .wx-day,.reduce-animations .w-forecast-day,.reduce-animations .hub-stat,.reduce-animations .tile-frame{
   animation: none !important; transition: none !important; transform: none !important;
-}
+}.wx-aqi-chip{display:inline-flex;flex-wrap:wrap;gap:4px 8px;align-items:center;width:max-content;max-width:100%;margin:8px 0;padding:6px 10px;border:1px solid var(--edge);border-radius:999px;background:var(--panel-2);font-size:.82rem;color:var(--ink-dim)}

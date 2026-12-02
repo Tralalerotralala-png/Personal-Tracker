@@ -459,6 +459,8 @@ const skyBadge=h('button',{class:'sky-today-badge',type:'button',hidden:true,'ar
 async function refreshEnvironmentalLight(){
   try {
     currentUi=await store.getSetting('ui')||{};
+    const hiddenTabs = new Set(Array.isArray(currentUi.hidden_tabs) ? currentUi.hidden_tabs : []);
+    for (const a of navButtons) a.hidden = hiddenTabs.has(a.dataset.route);
     const sky=skyLighting(weather.getState(),currentUi,new Date());
     const rootStyle=document.documentElement.style;
     document.documentElement.dataset.skyLight=sky.mode==='off'?'off':'on';

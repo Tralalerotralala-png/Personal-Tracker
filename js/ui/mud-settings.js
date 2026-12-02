@@ -24,6 +24,10 @@ const PARAM_FIELDS = [
 export async function openMudSettings({ store, weather }) {
   const params = resolveParams(await store.getSetting('mud_params'));
   const weights = resolveWeights(await store.getSetting('mud_weights'));
+  const selectedModel=(await store.getSetting('weather_forecast_model','auto'))||'auto';
+  const modelSelect=h('select',{id:'weather-forecast-model'},[
+    ['auto','Automatic (recommended)'],['ecmwf_ifs025','ECMWF IFS'],['gfs_seamless','GFS'],['icon_seamless','ICON']
+  ].map(([value,label])=>h('option',{value,selected:selectedModel===value},label)));
 
   const preview = h('div', { class: 'tune-preview', 'aria-label': 'Preview of the next eleven days' });
   const previewNote = h('p', { class: 'hint' });
@@ -104,7 +108,9 @@ export async function openMudSettings({ store, weather }) {
     if (list.length) { problems.textContent = list.join(' '); return; }
     await store.setSetting('mud_weights', form.weights);
     await store.setSetting('mud_params', form.params);
+    await store.setSetting('weather_forecast_model',modelSelect.value);
     await weather.recompute();
+    await weather.refresh({force:true});
     toast('Mud model saved');
     sheet.close();
   }
@@ -115,6 +121,7 @@ export async function openMudSettings({ store, weather }) {
     for (const k of COMPONENTS) weightInputs[k].input.value = Math.round(DEFAULT_MUD_WEIGHTS[k] * 100);
     for (const [key, { input, scale }] of Object.entries(paramInputs)) input.value = Math.round(DEFAULT_MUD_PARAMS[key] * scale * 100) / 100;
     for (const k of Object.keys(thresholdInputs)) thresholdInputs[k].value = DEFAULT_MUD_PARAMS.thresholds[k];
+    modelSelect.value='auto';
     refresh();
   }
 
@@ -122,6 +129,7 @@ export async function openMudSettings({ store, weather }) {
     title: 'Tune the mud model',
     body: h('div', { class: 'tune' },
       h('p', { class: 'prose' }, 'Changes show in the preview straight away and are only kept when you save.'),
+      h('div',{class:'tune-row'},h('label',{for:'weather-forecast-model'},'Forecast model'),modelSelect,h('p',{class:'hint'},'Automatic uses Open-Meteo’s best available model.')),
       preview, previewNote,
       h('h3', { class: 'detail-h' }, 'What matters most'),
       weightBlock,

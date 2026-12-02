@@ -26,23 +26,30 @@ async function request(url, { fetchImpl, headers, timeoutMs = 15000 }) {
 // Direct first. Most news sites do not allow browsers to read their feeds
 // (no CORS headers), so a failure there falls back to the proxy address from
 // Settings, if one is set.
-export async function fetchText(url, { fetchImpl = globalThis.fetch, proxy = '', proxyHeaders } = {}) {
+export async function fetchFeedResponse(url, { fetchImpl = globalThis.fetch, proxy = '', proxyHeaders, validators = {} } = {}) {
+  const condition={};
+  if(validators.etag)condition['If-None-Match']=validators.etag;
+  if(validators.lastModified)condition['If-Modified-Since']=validators.lastModified;
   let res;
   try {
-    res = await request(url, { fetchImpl });
+    res = await request(url, { fetchImpl, headers:condition });
   } catch {
     if (!proxy) {
       throw new FeedError('This site does not let a web page read its feed directly. Add a feed proxy in the Feed settings, or use a Bluesky or Mastodon source.', 'blocked');
     }
     try {
-      res = await request(proxy.replace('{url}', encodeURIComponent(url)), { fetchImpl, headers: proxyHeaders ? await proxyHeaders() : undefined });
+      const target=new URL(proxy.replace('{url}', encodeURIComponent(url)));
+      for(const [k,v] of Object.entries(condition))target.searchParams.set(k,v);
+      res = await request(target.href, { fetchImpl, headers: { ...(proxyHeaders ? await proxyHeaders() : {}), ...condition } });
     } catch {
       throw new FeedError('Could not reach the feed, or the feed proxy.', 'network');
     }
   }
+  if(res.status===304)return {notModified:true,etag:res.headers?.get?.('ETag')||validators.etag||null,lastModified:res.headers?.get?.('Last-Modified')||validators.lastModified||null,text:''};
   if (!res.ok) throw new FeedError(`The feed answered with an error (${res.status}).`, 'api');
-  return res.text();
+  return {notModified:false,etag:res.headers?.get?.('ETag')||null,lastModified:res.headers?.get?.('Last-Modified')||null,text:await res.text()};
 }
+export async function fetchText(url,options={}){return (await fetchFeedResponse(url,options)).text;}
 
 async function fetchJson(url, ctx) {
   let res;
@@ -179,8 +186,18 @@ export const ADAPTERS = { rss, atom: rss, bluesky, mastodon, x };
 export const ADDABLE_KINDS = ['rss', 'bluesky', 'mastodon'];
 
 export async function fetchSource(source, ctx = {}) {
+  return (await fetchSourceResult(source,ctx)).items;
+}
+
+export async function fetchSourceResult(source, ctx = {}) {
   const adapter = ADAPTERS[source.kind];
   if (!adapter) throw new FeedError(`Unknown source type: ${source.kind}`, 'input');
-  const items = await adapter.fetch(source, { fetchImpl: globalThis.fetch, ...ctx });
-  return items.map((it) => ({ ...it, source_id: source.id ?? null, source_name: source.name, kind: source.kind }));
+  let items,metadata={};
+  if(['rss','atom'].includes(source.kind)){
+    const url=rss.validate(source.url),response=await fetchFeedResponse(url,{fetchImpl:globalThis.fetch,...ctx});
+    metadata={etag:response.etag,lastModified:response.lastModified,notModified:response.notModified};
+    if(!response.notModified){try{items=parseFeed(response.text,{baseUrl:url}).items;}catch(e){throw new FeedError(e.message,'format');}}
+    else items=[];
+  }else items=await adapter.fetch(source,{fetchImpl:globalThis.fetch,...ctx});
+  return {items:items.map((it)=>({...it,source_id:source.id??null,source_name:source.name,kind:source.kind})),...metadata};
 }

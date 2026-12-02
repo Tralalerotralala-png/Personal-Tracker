@@ -451,10 +451,27 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
     h('div',{class:'theme-preview-controls'},previewPalette,previewScene),
     previewCard,applyThemePreview);
 
+  const optionalSections = [
+    ['hub', 'Hub'], ['feed', 'Feed'], ['expenses', 'Expenses'], ['diary', 'Logs'], ['library', 'Library'],
+  ];
+  const hiddenSet = new Set(Array.isArray(ui?.hidden_tabs) ? ui.hidden_tabs : []);
+  const sectionsControl = h('div', { class: 'feature-flags-group' },
+    h('h4', {}, language() === 'es' ? 'Secciones visibles' : 'Visible sections'),
+    h('p', { class: 'hint' }, language() === 'es' ? 'Oculta pestañas opcionales sin borrar tus datos.' : 'Hide optional navigation tabs without deleting any data.'),
+    h('div', { class: 'cat-field-controls' }, optionalSections.map(([routeKey, label]) => h('label', { class: 'check' },
+      h('input', { type: 'checkbox', checked: !hiddenSet.has(routeKey), onchange: async (e) => {
+        const cur = await store.getSetting('ui') || {};
+        const nextHidden = new Set(Array.isArray(cur.hidden_tabs) ? cur.hidden_tabs : []);
+        if (e.target.checked) nextHidden.delete(routeKey); else nextHidden.add(routeKey);
+        await store.setSetting('ui', { ...cur, hidden_tabs: [...nextHidden] });
+        window.dispatchEvent(new Event('tracker-theme-refresh'));
+      } }),
+      t(label)))));
+
   const display = h('section', { class: 'set-block' },
     h('h3', {}, 'Display'),
     h('label', {}, t('Theme presets')), presetChoices, presetName, previewBlock, h('h4',{},language()==='es'?'Mis temas':'My saved themes'),savedThemes,saveTheme,
-    h('label', {}, 'Desktop layout width'), layoutWidth,skyControls,
+    h('label', {}, 'Desktop layout width'), layoutWidth,skyControls,sectionsControl,
     h('label', {}, 'Accent color'), accentColor,
     h('p', { class: 'hint' }, 'Customize each part of the palette. Changes sync with your account.'), ...customColors,
     h('label', {}, 'Panel opacity'), panelOpacity,

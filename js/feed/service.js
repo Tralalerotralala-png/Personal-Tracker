@@ -1,7 +1,7 @@
 // Gathers every enabled source into one headline list. Each source is cached
 // on this device, so the feed shows instantly and works offline, and one
 // broken source never hides the others.
-import { fetchSource } from './sources.js';
+import { fetchSource, fetchSourceResult } from './sources.js';
 
 const MAX_ITEMS = 150;
 const MAX_PER_SOURCE = 40;
@@ -93,9 +93,15 @@ export function createFeedService({ store, fetchImpl = globalThis.fetch, now = (
           const s = queue.shift();
           const info = infos.get(s.id);
           try {
-            const items = (await fetchSource(s, { fetchImpl, proxy: cfg.proxy, proxyHeaders })).slice(0, MAX_PER_SOURCE);
+            let fetched=await fetchSourceResult(s,{fetchImpl,proxy:cfg.proxy,proxyHeaders,
+              validators:{etag:cached.get(s.id)?.etag,lastModified:cached.get(s.id)?.lastModified}});
+            if(fetched.notModified&&!cached.has(s.id))fetched=await fetchSourceResult(s,{fetchImpl,proxy:cfg.proxy,proxyHeaders});
+            if(fetched.notModified&&!cached.has(s.id))throw new Error('The feed returned 304 without a saved copy.');
+            const items=(fetched.notModified?cached.get(s.id).items:fetched.items).slice(0,MAX_PER_SOURCE);
             const fetchedAt = now().toISOString();
-            await store.meta.set(cacheKey(s.id), { url: s.url, kind: s.kind, items, fetchedAt });
+            await store.meta.set(cacheKey(s.id), { url:s.url,kind:s.kind,items,fetchedAt,
+              etag:fetched.etag||cached.get(s.id)?.etag||null,
+              lastModified:fetched.lastModified||cached.get(s.id)?.lastModified||null });
             lists.set(s.id, items);
             Object.assign(info, { state: 'ok', error: null, count: items.length, fetchedAt });
           } catch (err) {
@@ -145,8 +151,7 @@ export function createFeedService({ store, fetchImpl = globalThis.fetch, now = (
   // "Check" button: try a source that is not saved yet.
   async function testSource(draft) {
     const cfg = await settings();
-    const items = await fetchSource({ ...draft, id: null }, { fetchImpl, proxy: cfg.proxy, proxyHeaders });
-    return items;
+    return fetchSource({ ...draft, id: null }, { fetchImpl, proxy: cfg.proxy, proxyHeaders });
   }
 
   // Settings changes (keywords, proxy) or source edits re-score from saved data.
