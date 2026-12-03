@@ -50,6 +50,10 @@ See [Animation toolkit](docs/animation-toolkit.md) and [agent instructions](AGEN
 - The encrypted journal uses client-side AES-GCM with PBKDF2; forgotten passphrases cannot be recovered.
 - Cloud deployments must configure Row Level Security and single-owner policies as described in [SETUP.md](SETUP.md).
 
+## Support
+
+If you find my open-source tools and projects useful, you can support ongoing development on [Ko-fi](https://ko-fi.com/jukenews). Donations are completely optional and never required.
+
 ## License
 
 MIT. See [LICENSE](LICENSE). The locally bundled [Kubai Icons](https://github.com/kubai087/kubai-icons) subset retains its separate MIT copyright and permission notice in [`js/ui/kubai-icons.js`](js/ui/kubai-icons.js). Previously distributed versions remain subject to their original license.
