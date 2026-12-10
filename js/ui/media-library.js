@@ -144,9 +144,11 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     else e.currentTarget.replaceWith(fallback());
    }});
  }
- async function back(){if(dirty&&!await confirmDialog({title:language()==='es'?'¿Descartar cambios?':'Discard changes?',message:language()==='es'?'Los cambios no guardados se perderán.':'Unsaved changes will be lost.',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true}))return;dirty=false;page=null;render();}
- function show(entry=null,editing=false){page={entry,editing};render();}
- function edit(entry){page={entry,editing:true};render();}
+ async function closePageFromHistory(){if(dirty&&!await confirmDialog({title:language()==='es'?'¿Descartar cambios?':'Discard changes?',message:language()==='es'?'Los cambios no guardados se perderán.':'Unsaved changes will be lost.',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true})){history.pushState({...history.state,trackerLibraryPage:'media'},'');return;}dirty=false;page=null;render();}
+ window.addEventListener('popstate',event=>{if(page&&event.state?.trackerLibraryPage!=='media')void closePageFromHistory();});
+ async function back(){if(history.state?.trackerLibraryPage==='media'){history.back();return;}await closePageFromHistory();}
+ function show(entry=null,editing=false){if(!page)history.pushState({...history.state,trackerLibraryPage:'media'},'');page={entry,editing};render();}
+ function edit(entry){if(!page)history.pushState({...history.state,trackerLibraryPage:'media'},'');page={entry,editing:true};render();}
  function caseArt(row){
   const book=active==='books',vinyl=active==='albums',comic=book&&row.mediaType==='comic';
   const media=book?h('div',{class:'media-book-pages',role:'group','aria-label':row.title+' interior preview'},
