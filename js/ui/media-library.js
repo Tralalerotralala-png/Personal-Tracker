@@ -95,7 +95,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   (/^data:image\/(?:webp|png|jpeg);base64,/.test(page.src)&&page.src.length<=520000)||
   (/^https:\/\//i.test(page.src)&&page.src.length<=2048)
  );
- const pagesFor=async id=>{
+ const pagesFor=async (id,maxPages=8)=>{
   if(!id)return [];
   // Explicitly synced pages coexist with older device-only image uploads.
   // Never silently upload previously local pages.
@@ -105,7 +105,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   return [
    ...(Array.isArray(synced)?synced.filter(validPage).map(page=>({...page,cloud:true})):[]),
    ...(Array.isArray(local)?local.filter(validPage).map(page=>({...page,cloud:false})):[])
-  ].slice(0,8);
+  ].slice(0,maxPages);
  };
  async function convertInteriorImage(file){
   if(!['image/jpeg','image/png','image/webp'].includes(file?.type)||file.size>8*1024*1024)
@@ -254,7 +254,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    previous.addEventListener('click',()=>{index=Math.max(0,index-2);draw();});
    next.addEventListener('click',()=>{index=Math.min(Math.max(0,pages.length-1),index+2);draw();});
    draw();
-   pagesFor(row.id).then(saved=>{
+   pagesFor(row.id,['comic','manga'].includes(row.mediaType)?2:8).then(saved=>{
     const current=active==='books'&&page?.entry?.id===row.id&&stage.isConnected;
     const preserved=cachedViews.get('books')?.contains(stage)&&categoryUi.books?.page?.entry?.id===row.id;
     if(!current&&!preserved)return;
@@ -316,7 +316,8 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    field(L().rating,rating.el),field(L().cover,coverUrl),
    field(language()==='es'?'Subir portada':'Upload cover',upload)];
   let interiorPages=[],originalSyncedPages=[];
-  const ready=kind==='books'?pagesFor(row?.id).then(saved=>{
+  const maxInteriorPages=()=>['comic','manga'].includes(mediaType.value)?2:8;
+  const ready=kind==='books'?pagesFor(row?.id,maxInteriorPages()).then(saved=>{
    interiorPages=saved;originalSyncedPages=saved.filter(item=>item.cloud).map(({cloud,...page})=>page);
    drawPages();
   }):Promise.resolve();
@@ -342,8 +343,8 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
      error.textContent='';
      try{
       await ready;
-      if(interiorPages.length+chosen.length>8)
-       throw Error(language()==='es'?'Máximo 8 imágenes.':'Maximum 8 interior images.');
+      if(interiorPages.length+chosen.length>maxInteriorPages())
+       throw Error(language()==='es'?`Máximo ${maxInteriorPages()} imágenes.`:`Maximum ${maxInteriorPages()} interior images.`);
       const images=await Promise.all(chosen.map(convertInteriorImage));
       interiorPages.push(...images);dirty=true;drawPages();
      }catch(e){error.textContent=e.message||'Could not add pages.';}
@@ -352,8 +353,8 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    fields.push(h('section',{class:'media-interior-editor'},
     h('h3',{},language()==='es'?'Páginas interiores':'Interior pages'),
     h('p',{class:'media-inner-privacy'},language()==='es'?
-      'Adjunta hasta 8 imágenes. Las cargas nuevas permanecen solo en este dispositivo.':
-      'Attach up to 8 images. New uploads stay on this device; synced pages are marked below.'),
+      'Adjunta hasta 2 imágenes por cómic o manga. Las cargas nuevas permanecen solo en este dispositivo.':
+      'Attach up to 2 images per comic or manga. New uploads stay on this device; synced pages are marked below.'),
     interiorUpload,preview));
   }
   fields.push(field(L().notes,notes),error);
@@ -400,6 +401,8 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     });
     if(row?.coverRef!==input.coverRef)await cleanupCover(row?.coverRef);
     if(kind==='books'){
+     const pageLimit=['comic','manga'].includes(mediaType.value)?2:8;
+     interiorPages=interiorPages.slice(0,pageLimit);
      const synced=interiorPages.filter(item=>item.cloud).map(({cloud,...image})=>image);
      const local=interiorPages.filter(item=>!item.cloud).map(({cloud,...image})=>image);
      if(JSON.stringify(synced)!==JSON.stringify(originalSyncedPages))
