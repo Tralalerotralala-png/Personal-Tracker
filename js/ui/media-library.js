@@ -91,8 +91,10 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
  }
  const localPagesKey=id=>'media-inner-pages:v1:'+id;
  const syncedPagesKey=id=>'media-inner-pages:cloud:v1:'+id;
- const validPage=page=>page&&typeof page.src==='string'&&
-  /^data:image\/(?:webp|png|jpeg);base64,/.test(page.src)&&page.src.length<=520000;
+ const validPage=page=>page&&typeof page.src==='string'&&(
+  (/^data:image\/(?:webp|png|jpeg);base64,/.test(page.src)&&page.src.length<=520000)||
+  (/^https:\/\//i.test(page.src)&&page.src.length<=2048)
+ );
  const pagesFor=async id=>{
   if(!id)return [];
   // Explicitly synced pages coexist with older device-only image uploads.
