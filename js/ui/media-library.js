@@ -29,13 +29,65 @@ export function encodeInteriorCanvas(canvas,maxLength=520000){
  if(src.length>maxLength)throw Error('Image is too detailed; please use a smaller image.');
  return src;
 }
-export function createMediaLibraryView({store,backups=null,music=null,audioPlayer=null}) {
+export function createMediaLibraryView({store,backups=null,music=null,audioPlayer=null,client=null}) {
  const el=h('div',{class:'view media-library-view'});
  const games=createGamesView({store,backups});
  const L=()=>LABELS[language()];
  const covers=createCoverStorage(store);
  const cleanupCover=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
  const allRows=collection=>KINDS.flatMap(kind=>collection[kind]||[]);
+ const COVER_LIMIT=120*1024;
+ async function compactCover(payload){
+  if(!payload?.base64||!['image/jpeg','image/png','image/webp'].includes(payload.mime))throw Error('Downloaded file is not a supported image.');
+  const binary=atob(payload.base64),bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  const bitmap=await createImageBitmap(new Blob([bytes],{type:payload.mime}));
+  try{
+   let scale=Math.min(1,1400/Math.max(bitmap.width,bitmap.height));
+   for(let attempt=0;attempt<9;attempt++){
+    const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image conversion is unavailable.');
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',Math.max(.38,.88-attempt*.07)));
+    if(blob&&blob.size<=COVER_LIMIT)return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
+    scale*=.82;
+   }
+   throw Error('Could not compress this cover below 120 KB.');
+  }finally{bitmap.close?.();}
+ }
+ let coverImportRunning=false;
+ async function migrateCovers(statusNode){
+  if(coverImportRunning)return;
+  if(!client){statusNode.textContent='Connect and sign in to Supabase before importing covers.';return;}
+  coverImportRunning=true;
+  const button=statusNode.previousElementSibling;if(button)button.disabled=true;
+  let saved=0,failed=0,skipped=0;
+  const tasks=[],gamesSetting=await store.getSetting('game_library_v1'),mediaSetting=await store.getSetting(KEY);
+  for(const row of gamesSetting?.games||[])tasks.push({key:'game_library_v1',field:'games',row});
+  for(const field of KINDS)for(const row of mediaSetting?.[field]||[])tasks.push({key:KEY,field,row});
+  const candidates=tasks.filter(task=>!task.row.coverRef&&/^https:\/\//i.test(task.row.cover||''));skipped=tasks.length-candidates.length;
+  try{
+   for(let i=0;i<candidates.length;i++){
+    const task=candidates[i];statusNode.textContent='Downloading and saving covers: '+(i+1)+'/'+candidates.length+' — '+(task.row.title||'Untitled');
+    try{
+     const result=await client.functions.invoke('cover-import',{body:{url:task.row.cover}});if(result.error)throw result.error;
+     const image=await compactCover(result.data);const prepared=await covers.prepare(task.row,image);
+     const updated=await store.updateSetting(task.key,raw=>{
+      const draft=raw&&typeof raw==='object'?{...raw}:{};const rows=Array.isArray(draft[task.field])?[...draft[task.field]]:[];
+      const index=rows.findIndex(row=>row.id===task.row.id);
+      if(index<0||rows[index].cover!==task.row.cover||rows[index].coverRef)return draft;
+      rows[index]={...rows[index],...prepared};draft[task.field]=rows;return draft;
+     },task.key==='game_library_v1'?{games:[]}:{books:[],films:[],albums:[]});
+     const current=updated?.[task.field]?.find(row=>row.id===task.row.id);
+     if(current?.coverRef===prepared.coverRef)saved++;else{await cleanupCover(prepared.coverRef);skipped++;}
+    }catch(error){failed++;console.warn('Cover import failed for '+task.row.title,error);}
+   }
+  }finally{
+   await Promise.all([games.mount(),refreshCollection()]);coverImportRunning=false;if(button)button.disabled=false;
+   statusNode.textContent='Cover import finished: '+saved+' saved in Supabase, '+failed+' failed, '+skipped+' skipped. Failed sources remain unchanged.';
+   if(active!=='games'&&!page)render();
+  }
+ }
  let active='games',data={books:[],films:[],albums:[],shelvesByKind:{books:[],films:[],albums:[]}},shelfMode=true,page=null,dirty=false,query='',statusFilter='all',sortBy='default',pendingSearch=null;
   const categoryUi=Object.fromEntries(KINDS.map(kind=>[kind,{page:null,query:'',statusFilter:'all',shelfMode:true,sortBy:'default'}]));
   const bookSpreads=new Map();
@@ -509,7 +561,9 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
         }}catch(error){console.warn('Could not refresh media library',error);}
        }
      }},mediaIcon(k),h('span',{},L()[k]))));
-   const top=h('div',{class:'panel-head media-library-header'},h('h2',{},L().library),tabs);
+   const importStatus=h('p',{class:'hint cover-import-status','aria-live':'polite'});
+   const importButton=h('button',{class:'btn small',type:'button',onclick:()=>void migrateCovers(importStatus)},language()==='es'?'Guardar portadas en la base de datos':'Download covers to database');
+   const top=h('div',{class:'panel-head media-library-header'},h('h2',{},L().library),tabs,importButton,importStatus);
    games.el.hidden=active!=='games';
    if(reuse&&mountedKind===active&&headerNode?.parentNode===el){
     headerNode.replaceWith(top);headerNode=top;return;
