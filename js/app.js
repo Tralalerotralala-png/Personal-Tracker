@@ -292,7 +292,7 @@ const feedView = lazyView(()=>import('./ui/feed.js'),mod=>mod.createFeedView({ s
 const audioPlayer = createAudioPlayer({ store, cloudMusic });
 const overview = createOverviewView({ store, ctx: { store, weather, feed, audioPlayer } });
 const diary = lazyView(()=>import('./ui/dream-diary.js'),mod=>mod.createDreamDiaryView({ store }));
-const library = lazyView(()=>import('./ui/media-library.js'),mod=>mod.createMediaLibraryView({ store, backups:gameBackups, music:cloudMusic, audioPlayer }));
+const library = lazyView(()=>import('./ui/media-library.js'),mod=>mod.createMediaLibraryView({ store, backups:gameBackups, music:cloudMusic, audioPlayer, client }));
 const hubView = lazyView(hubModule,mod=>mod.createPersonalHubView({ store }));
 const expensesView = lazyView(()=>import('./ui/expenses.js'),mod=>mod.createExpensesView({ store }));
 
