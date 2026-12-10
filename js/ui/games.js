@@ -21,8 +21,11 @@ export function createGamesView({store,backups=null}){
  async function load(){page=null;const saved=await store.getSetting(KEY);if(saved&&typeof saved==='object')state={...saved,games:Array.isArray(saved.games)?saved.games:[],shelves:Array.isArray(saved.shelves)?saved.shelves:baseShelves,customShelves:Array.isArray(saved.customShelves)?saved.customShelves:[],mode:saved.mode==='grid'?'grid':'shelf'};await covers.prime(state.games);render();}
  async function save(next=state){await store.setSetting(KEY,next);state=next;render();}
  function cover(game){const src=covers.source(game);return src?h('img',{src,alt:game.title,loading:'lazy',referrerpolicy:'no-referrer'}):h('span',{class:'game-placeholder media-cover-placeholder','aria-hidden':'true'},mediaIcon('games',game.title));}
- async function goBack(){if(dirty&&!await confirmDialog({title:L().cancel,message:language()==='es'?'Se perderán los cambios no guardados.':'Discard unsaved changes?',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true}))return;dirty=false;page=null;render();}
+ async function closePageFromHistory(){if(dirty&&!await confirmDialog({title:L().cancel,message:language()==='es'?'Se perderán los cambios no guardados.':'Discard unsaved changes?',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true})){history.pushState({...history.state,trackerLibraryPage:'games'},'');return;}dirty=false;page=null;render();}
+ window.addEventListener('popstate',event=>{if(page&&event.state?.trackerLibraryPage!=='games')void closePageFromHistory();});
+ async function goBack(){if(history.state?.trackerLibraryPage==='games'){history.back();return;}await closePageFromHistory();}
  function showPage(body,title,editing=false){
+  if(!page)history.pushState({...history.state,trackerLibraryPage:'games'},'');
   const back=h('button',{class:'btn small',type:'button',onclick:goBack},L().cancel);
   function renderPage(){replace(el,h('div',{class:'game-page-head'},back,h('h2',{},title)),h('section',{class:'game-page-body'},body));}
   page={render:renderPage,editing};renderPage();
