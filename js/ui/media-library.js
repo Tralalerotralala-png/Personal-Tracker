@@ -55,7 +55,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    throw Error('Could not compress this cover below 120 KB.');
   }finally{bitmap.close?.();}
  }
- let coverImportRunning=false;
+ let coverImportRunning=false,coverImportStatusNode=null;
  async function migrateCovers(statusNode){
   if(coverImportRunning)return;
   if(!client){statusNode.textContent='Connect and sign in to Supabase before importing covers.';return;}
@@ -127,7 +127,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   data=next;cachedViews.clear();warmArtwork();return true;
  }
  const shelfNames=kind=>libraryShelfNames(data,kind);
- async function load(){await refreshCollection();await games.mount();render();}
+ async function load(){await refreshCollection();await games.mount();render();if(client)void migrateCovers(coverImportStatusNode);}
  // Read and update the latest settings value INSIDE the store's serialized write.
  // This prevents an old screen snapshot overwriting a fresh rating, journal or shelf.
  async function commit(mutator){
@@ -561,7 +561,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
         }}catch(error){console.warn('Could not refresh media library',error);}
        }
      }},mediaIcon(k),h('span',{},L()[k]))));
-   const importStatus=h('p',{class:'hint cover-import-status','aria-live':'polite'});
+   const importStatus=h('p',{class:'hint cover-import-status','aria-live':'polite'});coverImportStatusNode=importStatus;
    const importButton=h('button',{class:'btn small',type:'button',onclick:()=>void migrateCovers(importStatus)},language()==='es'?'Guardar portadas en la base de datos':'Download covers to database');
    const top=h('div',{class:'panel-head media-library-header'},h('h2',{},L().library),tabs,importButton,importStatus);
    games.el.hidden=active!=='games';
