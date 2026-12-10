@@ -11,6 +11,11 @@ import { createGameBackupPanel } from './game-backup-panel.js';
 const KEY='game_library_v1';
 const TEXT={en:{title:'Game Library',add:'Add game',empty:'Your shelves are empty. Add a game to begin.',shelf:'Shelf',notes:'Notes',status:'Status',platform:'Platform',cover:'Cover URL (HTTPS)',upload:'Or upload a cover (up to 120 KB)',save:'Save',delete:'Delete',lookup:'Look up cover',grid:'Cover grid',wood:'Bookshelves',edit:'Edit',rating:'Rating (optional)',newShelf:'New shelf',name:'Title',cancel:'Cancel'},es:{title:'Biblioteca de juegos',add:'Agregar juego',empty:'Tus estantes están vacíos. Agrega un juego para empezar.',shelf:'Estante',notes:'Notas',status:'Estado',platform:'Plataforma',cover:'URL de portada (HTTPS)',upload:'O subir portada (máximo 120 KB)',save:'Guardar',delete:'Eliminar',lookup:'Buscar portada',grid:'Cuadrícula',wood:'Estantes',edit:'Editar',rating:'Calificación (opcional)',newShelf:'Nuevo estante',name:'Título',cancel:'Cancelar'}};
 const baseShelves=['Favorites','Playing','Backlog','Completed'];
+const legacyPlatformLabels=value=>{
+ const text=String(value||'').toLowerCase();
+ const aliases=[['PS5',['playstation 5','ps5']],['PS4',['playstation 4','ps4']],['PS3',['playstation 3','ps3']],['PS2',['playstation 2','ps2']],['PS Vita',['ps vita','playstation vita']],['PSP',['psp','playstation portable']],['Xbox Series X|S',['xbox series']],['Xbox One',['xbox one']],['Xbox 360',['xbox 360']],['Xbox',['xbox']],['Nintendo Switch 2',['switch 2']],['Nintendo Switch',['nintendo switch','switch']],['Wii U',['wii u']],['Wii',['wii']],['GameCube',['gamecube']],['Nintendo 64',['nintendo 64','n64']],['Game Boy Advance',['game boy advance','gba']],['Nintendo DS',['nintendo ds','nds']],['Nintendo 3DS',['nintendo 3ds','3ds']],['Arcade',['arcade','neo geo']],['PC',['windows','pc','steam']]];
+ return aliases.filter(([,terms])=>terms.some(term=>text.includes(term))).map(([label])=>label);
+};
 const GAME_PLATFORMS=['PC','Steam Deck','Xbox','Xbox 360','Xbox One','Xbox Series X|S','PlayStation','PS2','PS3','PS4','PS5','Nintendo Switch','Nintendo Switch 2','Wii','Wii U','GameCube','Nintendo 64','Game Boy','Game Boy Advance','Nintendo DS','Nintendo 3DS','NES','SNES','Sega Genesis / Mega Drive','Sega Saturn','Dreamcast','PS Vita','PSP','iOS','Android','Arcade'];
 export function createGamesView({store,backups=null}){
  const el=h('div',{class:'view games-view'});let state={games:[],shelves:baseShelves,customShelves:[],mode:'shelf'};let page=null;let dirty=false;let query='',gameFilter='all';
@@ -24,7 +29,7 @@ export function createGamesView({store,backups=null}){
  function cover(game){
   const src=covers.source(game);
   const art=src?h('img',{src,alt:game.title,loading:'lazy',referrerpolicy:'no-referrer'}):h('span',{class:'game-placeholder media-cover-placeholder','aria-hidden':'true'},mediaIcon('games',game.title));
-  const labels=Array.isArray(game.platformLabels)?game.platformLabels:(GAME_PLATFORMS.includes(game.platform)?[game.platform]:[]);
+  const labels=Array.isArray(game.platformLabels)?game.platformLabels:legacyPlatformLabels(game.platform);
   return h('div',{class:'game-cover-art',style:'position:relative;width:100%;height:100%;'},
     art,labels.length?h('div',{class:'game-platform-overlay',style:'position:absolute;left:6px;right:6px;bottom:6px;display:flex;flex-wrap:wrap;gap:3px;pointer-events:none;'},labels.map(label=>h('span',{class:'game-platform-tag',style:'background:rgba(12,16,24,.88);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:3px;padding:2px 5px;font-size:10px;font-weight:700;line-height:1.2;'},label))):null);
  }
@@ -70,7 +75,7 @@ export function createGamesView({store,backups=null}){
   showPage(h('section',{class:'media-detail game-detail'},caseArt(game),h('div',{class:'media-detail-info'},h('h2',{},game.title),h('p',{},`${L().platform}: ${game.platform||'—'}`),h('p',{},`${L().status}: ${game.status||'—'}`),h('div',{class:'media-rating-detail'},h('span',{},L().rating),mediaStarRating(game.rating,{label:L().rating}).el),createLibraryWiki({store,kind:'games',row:game,language}),formatNotes(game.notes||'—'),journalPanel,createGameBackupPanel({backups,gameId:game.id}),h('div',{class:'inline-actions'},edit,remove))),game.title);page.entryId=game.id;
  }
  async function editor(existing=null){const title=h('input',{type:'text',maxlength:120,value:existing?.title||'',required:true});
- const selectedPlatforms=new Set(Array.isArray(existing?.platformLabels)?existing.platformLabels:(GAME_PLATFORMS.includes(existing?.platform)?[existing.platform]:[]));
+ const selectedPlatforms=new Set(Array.isArray(existing?.platformLabels)?existing.platformLabels:legacyPlatformLabels(existing?.platform));
  const platformChoices=h('div',{class:'game-platform-choices',style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:6px;'});
  function renderPlatformChoices(){
   replace(platformChoices,...GAME_PLATFORMS.map(name=>h('label',{class:'game-platform-choice',style:'display:flex;align-items:center;gap:7px;padding:5px 7px;border:1px solid var(--border-color,#8885);border-radius:6px;'},h('input',{type:'checkbox',checked:selectedPlatforms.has(name),onchange:e=>{if(e.target.checked)selectedPlatforms.add(name);else selectedPlatforms.delete(name);dirty=true;}}),h('span',{},name))));
