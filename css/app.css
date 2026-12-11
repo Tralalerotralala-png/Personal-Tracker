@@ -2578,8 +2578,13 @@ button.w-forecast-day:hover,button.w-forecast-day:focus-visible{border-color:var
  background:linear-gradient(90deg,var(--accent),var(--edge-hi) 28%,transparent 85%);opacity:.62}
 .media-library-view .game-shelf-head{margin-bottom:16px;padding-bottom:10px;border-bottom:1px solid var(--edge);
  display:flex;align-items:center;gap:9px}
-.media-library-view .game-shelf-head h3{font-size:.99rem;flex:1;margin:0;min-width:0;overflow-wrap:anywhere}
-.media-library-view .game-shelf-head small{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--ink-dim)}
+.game-shelf-heading{display:flex;flex:1;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0}
+.media-library-view .game-shelf-head h3{font-size:.99rem;margin:0;min-width:0;overflow-wrap:anywhere}
+.game-shelf-count{font-size:.75rem;font-variant-numeric:tabular-nums;color:var(--ink-dim)}
+.game-shelf-head .shelf-header-handle{display:inline-flex;align-items:center;justify-content:center;
+ flex:0 0 auto;gap:7px;margin-inline-start:auto;min-height:36px;padding-inline:10px}
+.shelf-grip-dots{width:10px;height:14px;flex:0 0 10px;background:radial-gradient(circle,currentColor 1px,transparent 1.5px) 0 0/5px 5px}
+@media(pointer:coarse){.game-shelf-head .shelf-header-handle{min-height:44px}}
 .media-library-view .game-cover-grid{grid-template-columns:repeat(auto-fill,minmax(105px,138px));
  gap:21px 17px;justify-content:start;align-items:end}
 .media-library-view .game-book{padding:4px 3px 8px;border-radius:2px;gap:9px;align-self:end}
@@ -3520,6 +3525,14 @@ html[data-day-phase='night'] #app {
 
 .shelf-order-handle{touch-action:none;cursor:grab;user-select:none}
 .shelf-order-handle:active{cursor:grabbing}
+.shelf-order-handle:disabled{cursor:default}
+.shelf-order-source .shelf-order-handle{color:var(--accent);border-color:var(--accent)}
+.shelf-manager-row[data-shelf-order]{position:relative}
+[data-shelf-order][data-shelf-landing]{outline:1px solid var(--accent);outline-offset:-1px}
+[data-shelf-order][data-shelf-landing]::after{content:'';position:absolute;z-index:2;
+ inset-inline:0;height:3px;background:var(--accent);pointer-events:none}
+[data-shelf-landing="before"]::after{top:0}
+[data-shelf-landing="after"]::after{bottom:0}
 
 .sync-conflict-list{list-style:none;padding:0;display:grid;gap:8px}
 .sync-conflict-list li,.sync-review-change{padding:10px;border:2px solid var(--edge);overflow-wrap:anywhere}

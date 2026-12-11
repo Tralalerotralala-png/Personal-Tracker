@@ -1,5 +1,5 @@
 import { createLibraryWiki } from './library-wiki.js';
-import { createShelfDrag, reorderShelfItem, moveShelfItem, libraryShelfNames, reorderLibraryShelf, removeLibraryShelf, shelfManagementButton } from './shelf-drag.js';
+import { createShelfDrag, createShelfOrder, shelfHeader, reorderShelfItem, moveShelfItem, libraryShelfNames, reorderLibraryShelf, removeLibraryShelf, shelfManagementButton } from './shelf-drag.js';
 // A small, synced personal game library. Reuses the existing settings store;
 // no new database tables, dependencies or private tokens.
 import { h, replace, confirmDialog, promptDialog, toast, libraryCoverButton } from './dom.js';
@@ -176,16 +176,18 @@ export function createGamesView({store,backups=null,coverButton}){
   },
   onAdd:()=>editor()
  });
- header.querySelector('.media-collection-actions').prepend(shelfManagementButton({language,kind:'games',getData:()=>state,
-  reorder:async(name,target)=>{
+ const reorderShelf=async(name,target)=>{
    state=await store.updateSetting(KEY,raw=>reorderLibraryShelf(raw,'games',name,target),state);
-   if(!page)render();
-  },
+   if(!page)updateResults();
+ };
+ header.querySelector('.media-collection-actions').prepend(shelfManagementButton({language,kind:'games',getData:()=>state,
+  reorder:reorderShelf,
   remove:async(name,destination)=>{
    state=await store.updateSetting(KEY,raw=>removeLibraryShelf(raw,'games',name,destination),state);
    if(!page)render();
   }}),coverButton());
  const results=h('div',{class:'game-filter-results'});
+ const shelfOrder=createShelfOrder({host:results,focusRoot:el,language,reorder:reorderShelf});
  const drag=createShelfDrag({host:results,language,kind:'games',shelves:()=>libraryShelfNames(state,'games'),
   reorder:async(id,target,shelf)=>{
    state=await store.updateSetting(KEY,raw=>reorderShelfItem(raw,'games',id,target,shelf),state);
@@ -198,7 +200,18 @@ export function createGamesView({store,backups=null,coverButton}){
 
  function updateResults(){
   const found=state.games.filter(g=>(gameFilter==='all'||g.status===gameFilter)&&(!query||`${g.title} ${g.platform} ${g.notes||''} ${g.shelf}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
-  const sections=state.shelves.map(name=>{const games=found.filter(g=>g.shelf===name);if(!games.length&&(!state.customShelves?.includes(name)||query||gameFilter!=='all'))return null;return drag.target(h('section',{class:'game-shelf'},h('div',{class:'game-shelf-head'},mediaIcon('games',name),h('h3',{},name),h('small',{},String(games.length))),h('div',{class:'game-cover-grid'},games.length?games.map(g=>drag.cover(libraryCoverButton(cover(g),g.title,()=>detail(g),el),g,name)):h('p',{class:'media-empty-shelf'},language()==='es'?'Estante vacío':'Empty shelf')),h('div',{class:'game-wood'})),name);});
+  const visible=state.shelves.map(name=>({name,games:found.filter(g=>g.shelf===name)}))
+   .filter(({name,games})=>games.length||(!query&&gameFilter==='all'&&state.customShelves?.includes(name)));
+  const sections=visible.map(({name,games})=>{
+   const count=state.games.filter(g=>g.shelf===name).length;
+   const section=h('section',{class:'game-shelf'},
+    shelfHeader({icon:mediaIcon('games',name),name,kind:'games',count,visible:games.length,language,
+     handle:shelfOrder.handle(name,{inline:true,disabled:visible.length<2})}),
+    h('div',{class:'game-cover-grid'},games.length?games.map(g=>drag.cover(libraryCoverButton(cover(g),g.title,()=>detail(g),el),g,name)):
+     h('p',{class:'media-empty-shelf'},language()==='es'?'Estante vacío':'Empty shelf')),
+    h('div',{class:'game-wood'}));
+   return drag.target(shelfOrder.target(section,name),name);
+  });
   replace(results,drag.dock,(found.length||(!query&&gameFilter==='all'&&state.customShelves?.length))?h('div',{class:`game-shelves ${state.mode==='grid'?'game-library-grid':''}`},sections):
     h('div',{class:'media-empty-state'},mediaIcon('games'),
       h('h3',{},state.games.length?(language()==='es'?'Sin resultados':'No matching games'):(language()==='es'?'Empieza tu colección':'Start your game collection')),

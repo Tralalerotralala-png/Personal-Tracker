@@ -58,6 +58,135 @@ export function reorderLibraryShelf(data,kind,name,target){
  return kind==='games'?{...data,shelves:names}:{...data,shelvesByKind:{...data.shelvesByKind,[kind]:names}};
 }
 
+const SHELF_COUNTS={
+ games:[['game','games'],['juego','juegos']],
+ books:[['book','books'],['libro','libros']],
+ films:[['title','titles'],['título','títulos']],
+ albums:[['album','albums'],['álbum','álbumes']],
+};
+export function shelfHeader({icon,name,kind,count,visible=count,language,handle}){
+ const es=language()==='es';
+ const noun=SHELF_COUNTS[kind][Number(es)][Number(count!==1)];
+ const quantity=visible===count?String(count):visible+(es?' de ':' of ')+count;
+ return h('div',{class:'game-shelf-head'},icon,
+  h('div',{class:'game-shelf-heading'},h('h3',{},name),
+   h('small',{class:'game-shelf-count'},quantity+' '+noun)),handle);
+}
+
+function scrollNearEdge(x,y,scale){
+ const scrolling=document.scrollingElement;
+ let node=document.elementFromPoint(x,y);
+ while(node&&node!==document.body&&node!==document.documentElement){
+  if(node.scrollHeight>node.clientHeight+2&&/(auto|scroll)/.test(getComputedStyle(node).overflowY))break;
+  node=node.parentElement;
+ }
+ if(!node||node===document.body||node===document.documentElement)node=scrolling;
+ if(!node)return;
+ const rect=node===scrolling?{top:0,bottom:window.innerHeight}:node.getBoundingClientRect();
+ const edge=64,top=y-rect.top,bottom=rect.bottom-y;
+ const speed=top>=0&&top<edge?-18*(1-top/edge):bottom>=0&&bottom<edge?18*(1-bottom/edge):0;
+ if(speed)node.scrollTop+=speed*scale;
+}
+
+export function createShelfOrder({host,focusRoot=host,language,reorder}){
+ const tr=(en,es)=>language()==='es'?es:en;
+ const targets=()=>[...host.querySelectorAll('[data-shelf-order]')];
+ let grab=null,saving=false;
+ async function move(name,target,restoreFocus){
+  if(saving||!target||name===target)return;
+  saving=true;
+  try{
+   await reorder(name,target);
+   if(restoreFocus){
+    const handle=[...focusRoot.querySelectorAll('[data-shelf-grip]')].find(node=>node.dataset.shelfGrip===name&&!node.closest('[hidden]'));
+    handle?.focus({preventScroll:true});
+    handle?.scrollIntoView({block:'nearest'});
+   }
+  }catch(error){
+   console.warn('Shelf reorder failed',error);
+   toast(tr('Could not save shelf order.','No se pudo guardar el orden.'));
+  }finally{saving=false;}
+ }
+ function clean(){
+  if(!grab)return;
+  const drag=grab;grab=null;
+  cancelAnimationFrame(drag.frame);
+  drag.source.classList.remove('shelf-order-source');
+  drag.over?.removeAttribute('data-shelf-landing');
+  if(drag.button.hasPointerCapture(drag.id))drag.button.releasePointerCapture(drag.id);
+  window.removeEventListener('blur',clean);
+  window.removeEventListener('keydown',escape,true);
+ }
+ function escape(event){
+  if(event.key!=='Escape')return;
+  event.preventDefault();event.stopPropagation();clean();
+ }
+ function hit(drag){
+  const target=document.elementFromPoint(drag.x,drag.y)?.closest('[data-shelf-order]');
+  return target&&target!==drag.source&&host.contains(target)?target:null;
+ }
+ function tick(now){
+  const drag=grab;
+  if(!drag)return;
+  if(!host.isConnected||!drag.button.isConnected||host.closest('[hidden]')){clean();return;}
+  scrollNearEdge(drag.x,drag.y,Math.min(2,(now-drag.last)/16.67));
+  drag.last=now;
+  const over=hit(drag);
+  if(drag.over!==over){
+   drag.over?.removeAttribute('data-shelf-landing');
+   if(over){
+    const down=Boolean(drag.source.compareDocumentPosition(over)&Node.DOCUMENT_POSITION_FOLLOWING);
+    over.dataset.shelfLanding=down?'after':'before';
+   }
+   drag.over=over;
+  }
+  drag.frame=requestAnimationFrame(tick);
+ }
+ function target(node,name){node.dataset.shelfOrder=name;return node;}
+ function handle(name,{inline=false,disabled=false}={}){
+  const button=h('button',{type:'button',class:'btn small shelf-order-handle'+(inline?' shelf-header-handle':''),
+   dataset:{shelfGrip:name},disabled,'aria-label':tr('Reorder '+name,'Reordenar '+name),
+   'aria-keyshortcuts':'ArrowUp ArrowDown',
+   title:tr('Hold and drag to reorder, or use the Up and Down keys.','Mantén pulsado y arrastra, o usa las flechas arriba y abajo.'),
+   onpointerdown:event=>{
+    if(!event.isPrimary||event.button!==0||saving||targets().length<2)return;
+    clean();
+    const source=button.closest('[data-shelf-order]');
+    button.setPointerCapture(event.pointerId);
+    grab={button,source,id:event.pointerId,x:event.clientX,y:event.clientY,startY:event.clientY,active:false,frame:0};
+    window.addEventListener('blur',clean);
+    window.addEventListener('keydown',escape,true);
+   },
+   onpointermove:event=>{
+    if(grab?.id!==event.pointerId)return;
+    grab.x=event.clientX;grab.y=event.clientY;
+    if(!grab.active&&Math.abs(grab.y-grab.startY)>=5){
+     grab.active=true;grab.last=performance.now();grab.source.classList.add('shelf-order-source');
+     grab.frame=requestAnimationFrame(tick);
+    }
+   },
+   onpointerup:event=>{
+    if(grab?.id!==event.pointerId)return;
+    grab.x=event.clientX;grab.y=event.clientY;
+    const destination=grab.active?hit(grab):null;
+    clean();
+    if(destination)void move(name,destination.dataset.shelfOrder,false);
+   },
+   onpointercancel:event=>{if(grab?.id===event.pointerId)clean();},
+   onlostpointercapture:event=>{if(grab?.id===event.pointerId)clean();},
+   onkeydown:event=>{
+    if(!['ArrowUp','ArrowDown'].includes(event.key))return;
+    event.preventDefault();
+    const order=targets().map(node=>node.dataset.shelfOrder);
+    void move(name,order[order.indexOf(name)+(event.key==='ArrowUp'?-1:1)],true);
+   }},
+   inline?h('span',{class:'shelf-grip-dots','aria-hidden':'true'}):'↕',
+   inline?tr('Hold to drag','Mantén y arrastra'):null);
+  return button;
+ }
+ return {target,handle};
+}
+
 export function shelfManagementButton({language,getData,kind,remove,reorder}){
  const es=()=>language()==='es';
  const tr=(en,spanish)=>es()?spanish:en;
@@ -70,17 +199,16 @@ export function shelfManagementButton({language,getData,kind,remove,reorder}){
   if(!names.length){body.append(h('p',{},tr('No shelves yet. Use New shelf to create one.','No hay estantes. Usa Nuevo estante para crear uno.')));return;}
   let saving=false;
   const sections=new Map();
-  async function move(name,target){
-   if(saving||!target||name===target)return;
+  const order=createShelfOrder({host:body,language,reorder:async(name,target)=>{
+   if(saving)return;
    saving=true;
    try{
     await reorder(name,target);
     for(const shelf of libraryShelfNames(getData(),kind)){
      const section=sections.get(shelf);if(section)body.append(section);
     }
-   }catch(error){toast(tr('Could not save shelf order.','No se pudo guardar el orden.'));}
-   finally{saving=false;}
-  }
+   }finally{saving=false;}
+  }});
   for(const name of names){
    const count=rows.filter(row=>(row.shelf||'Collection')===name).length;
    const others=names.filter(s=>s!==name);
@@ -96,23 +224,10 @@ export function shelfManagementButton({language,getData,kind,remove,reorder}){
     finally{saving=false;}
    }},tr('Remove shelf','Eliminar estante'));
    destination?.addEventListener('change',()=>{button.disabled=!destination.value;});
-   const handle=h('button',{type:'button',class:'btn small shelf-order-handle',
-    'aria-label':tr('Reorder ','Reordenar ')+name,title:tr('Drag to reorder or use arrow keys','Arrastra para reordenar o usa las flechas'),
-    onpointerdown:e=>{if(e.isPrimary&&e.button===0)handle.setPointerCapture(e.pointerId);},
-    onpointerup:e=>{
-     if(!handle.hasPointerCapture(e.pointerId))return;
-     const dest=document.elementFromPoint(e.clientX,e.clientY)?.closest('.shelf-manager-row');
-     if(dest&&body.contains(dest))void move(name,dest.dataset.shelf);
-    },
-    onkeydown:e=>{
-     if(!['ArrowUp','ArrowDown'].includes(e.key))return;
-     e.preventDefault();const order=libraryShelfNames(getData(),kind);
-     void move(name,order[order.indexOf(name)+(e.key==='ArrowUp'?-1:1)]).then(()=>handle.focus());
-    }},'↕');
-   const section=h('section',{class:'shelf-manager-row',dataset:{shelf:name}},
-    h('div',{class:'shelf-manager-head'},handle,h('strong',{},name),h('small',{},count+' '+tr(count===1?'title':'titles',count===1?'título':'títulos'))),
+   const section=order.target(h('section',{class:'shelf-manager-row',dataset:{shelf:name}},
+    h('div',{class:'shelf-manager-head'},order.handle(name,{disabled:names.length<2}),h('strong',{},name),h('small',{},count+' '+tr(count===1?'title':'titles',count===1?'título':'títulos'))),
     blocked?h('p',{class:'hint'},tr('Create another shelf before removing this one.','Crea otro estante antes de eliminar este.')):null,
-    destination,button,error);
+    destination,button,error),name);
    sections.set(name,section);body.append(section);
   }
  }},title);
@@ -266,25 +381,11 @@ export function createShelfDrag({host,language,kind='games',shelves,move,reorder
   if(g.over!==valid){g.over?.classList.remove('shelf-drag-over');valid?.classList.add('shelf-drag-over');g.over=valid;}
   return valid;
  }
- function scrollNearEdge(g,dt){
-  const scrolling=document.scrollingElement;
-  let node=document.elementFromPoint(g.tx,g.ty);
-  while(node&&node!==document.body&&node!==document.documentElement){
-   if(node.scrollHeight>node.clientHeight+2&&/(auto|scroll)/.test(getComputedStyle(node).overflowY))break;
-   node=node.parentElement;
-  }
-  if(!node||node===document.body||node===document.documentElement)node=scrolling;
-  if(!node)return;
-  const rect=node===scrolling?{top:0,bottom:window.innerHeight}:node.getBoundingClientRect();
-  const edge=64,top=g.ty-rect.top,bottom=rect.bottom-g.ty;
-  const speed=top>=0&&top<edge?-18*(1-top/edge):bottom>=0&&bottom<edge?18*(1-bottom/edge):0;
-  if(speed)node.scrollTop+=speed*dt;
- }
  function tick(now){
   const g=grab;if(!g?.active)return;
   if(!host.isConnected||!g.button.isConnected||host.closest('[hidden]')){cancelPointer();return;}
   const dt=clamp((now-(g.last||now-16))/16.67,.3,2.5);g.last=now;
-  scrollNearEdge(g,dt);hit(g);
+  scrollNearEdge(g.tx,g.ty,dt);hit(g);
   const quiet=reduced(),dx=g.tx-g.x,dy=g.ty-g.y;
   const ease=quiet?1:1-Math.pow(.68,dt);
   g.x+=dx*ease;g.y+=dy*ease;

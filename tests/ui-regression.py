@@ -1,5 +1,5 @@
 """No credentials and no live user data: Playwright intercepts config.js."""
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 BASE="http://127.0.0.1:8099/"
 for width,height in [(390,844),(1280,900)]:
     with sync_playwright() as p:
@@ -656,6 +656,40 @@ for width,height in [(390,844),(1280,900)]:
         shelf=page.locator(".media-library-view .game-shelf",has=page.locator("h3",has_text="Example comics shelf"))
         shelf.wait_for(state="visible",timeout=10000)
         assert shelf.locator(".media-empty-shelf").count()==1
+        expect(shelf.locator(".game-shelf-count")).to_have_text("0 books")
+        books_toolbar.locator("button",has_text="New shelf").click()
+        shelf_prompt=page.locator("dialog.sheet[open]").last
+        shelf_prompt.locator("input[type=text]").fill("Example second shelf")
+        shelf_prompt.locator("button",has_text="Save").click()
+        shelf_prompt.wait_for(state="detached")
+        shelves=page.locator(".media-library-view .game-shelf")
+        second=shelves.filter(has=page.get_by_role("heading",name="Example second shelf"))
+        handle=second.get_by_role("button",name="Reorder Example second shelf")
+        expect(handle).to_have_text("Hold to drag")
+        handle.scroll_into_view_if_needed()
+        start=handle.bounding_box()
+        end=shelf.locator(".game-shelf-head").bounding_box()
+        sx,sy=start["x"]+start["width"]/2,start["y"]+start["height"]/2
+        tx,ty=end["x"]+end["width"]/2,end["y"]+end["height"]/2
+        if width < 500:
+            touch=ctx.new_cdp_session(page)
+            touch.send("Emulation.setTouchEmulationEnabled",{"enabled":True})
+            touch.send("Input.dispatchTouchEvent",{"type":"touchStart","touchPoints":[{"x":sx,"y":sy}]})
+            touch.send("Input.dispatchTouchEvent",{"type":"touchMove","touchPoints":[{"x":tx,"y":ty}]})
+            expect(shelf).to_have_attribute("data-shelf-landing","before")
+            touch.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
+            touch.send("Emulation.setTouchEmulationEnabled",{"enabled":False})
+            touch.detach()
+        else:
+            page.mouse.move(sx,sy)
+            page.mouse.down()
+            page.mouse.move(tx,ty,steps=8)
+            expect(shelf).to_have_attribute("data-shelf-landing","before")
+            page.mouse.up()
+        expect(shelves.locator("h3")).to_have_text(["Example second shelf","Example comics shelf"])
+        handle.press("ArrowDown")
+        expect(shelves.locator("h3")).to_have_text(["Example comics shelf","Example second shelf"])
+        expect(handle).to_be_focused()
         # The new shelf manager must remove only the selected empty shelf.
         books_toolbar.get_by_role("button",name="Manage shelves",exact=True).click()
         manager=page.locator("dialog.sheet[open] .shelf-manager")
@@ -664,6 +698,10 @@ for width,height in [(390,844),(1280,900)]:
         row.get_by_role("button",name="Remove shelf",exact=True).click()
         manager.wait_for(state="detached",timeout=10000)
         shelf.wait_for(state="detached",timeout=10000)
+        expect(shelves.locator("h3")).to_have_text(["Example second shelf"])
+        books_toolbar.get_by_role("button",name="Manage shelves",exact=True).click()
+        manager.get_by_role("button",name="Remove shelf",exact=True).click()
+        manager.wait_for(state="detached")
         # No personal media is seeded on a fresh account.
         assert page.locator(".media-library-view .game-book").count()==0
         page.locator(".media-library-view > .media-collection-toolbar .btn.primary").click()

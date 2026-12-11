@@ -1,6 +1,6 @@
 import { createLibraryWiki } from './library-wiki.js';
 import { fetchAndSaveLibraryWiki } from '../data/library-wiki-fetch.js';
-import { createShelfDrag, reorderShelfItem, moveShelfItem, libraryShelfNames, reorderLibraryShelf, removeLibraryShelf, shelfManagementButton } from './shelf-drag.js';
+import { createShelfDrag, createShelfOrder, shelfHeader, reorderShelfItem, moveShelfItem, libraryShelfNames, reorderLibraryShelf, removeLibraryShelf, shelfManagementButton } from './shelf-drag.js';
 // One library with four shelves. Game records stay under game_library_v1,
 // preserving existing entries and widgets; other media share a compact generic editor.
 import { h, replace, openSheet, confirmDialog, promptDialog, toast, libraryCoverButton } from './dom.js';
@@ -851,11 +851,13 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    });
    const results=h('div',{class:'media-filter-results'});
    const dragKind=active;
+   const reorderShelf=async(name,target)=>{
+    await commit(draft=>Object.assign(draft,reorderLibraryShelf(draft,dragKind,name,target)));
+    if(active===dragKind&&!page)updateResults();
+   };
+   const shelfOrder=createShelfOrder({host:results,focusRoot:el,language,reorder:reorderShelf});
    header.querySelector('.media-collection-actions').prepend(shelfManagementButton({language,kind:dragKind,getData:()=>data,
-    reorder:async(name,target)=>{
-     await commit(draft=>Object.assign(draft,reorderLibraryShelf(draft,dragKind,name,target)));
-     if(active===dragKind&&!page)render();
-    },
+    reorder:reorderShelf,
     remove:async(name,destination)=>{
      await commit(draft=>Object.assign(draft,removeLibraryShelf(draft,dragKind,name,destination)));
      if(active===dragKind&&!page)render();
@@ -882,13 +884,16 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
      replace(results,drag.dock,(filtered.length||(!query&&statusFilter==='all'&&shelfMode&&names.length))?h('div',{class:'game-shelves '+(!shelfMode?'game-library-grid':'')},
       names.map(name=>{
        const contents=filtered.filter(x=>(x.shelf||'Collection')===name);
-       return drag.target(h('section',{class:'game-shelf'},
-        h('div',{class:'game-shelf-head'},mediaIcon(active,name),h('h3',{},name),h('small',{},String(contents.length))),
+       const count=list(active).filter(x=>(x.shelf||'Collection')===name).length;
+       const section=h('section',{class:'game-shelf'},
+        shelfHeader({icon:mediaIcon(active,name),name,kind:active,count,visible:contents.length,language,
+         handle:shelfOrder.handle(name,{inline:true,disabled:names.length<2})}),
         h('div',{class:'game-cover-grid'},contents.length?contents.map(x=>{
          const button=libraryCoverButton(cover(x),x.title,()=>show(x),el,{transition:false});
          button.classList.add('media-kind-'+active);
          return drag.cover(button,x,name);
-        }):h('p',{class:'media-empty-shelf'},language()==='es'?'Estante vacío':'Empty shelf')),shelfMode?h('div',{class:'game-wood','aria-hidden':'true'}):null),name);
+        }):h('p',{class:'media-empty-shelf'},language()==='es'?'Estante vacío':'Empty shelf')),shelfMode?h('div',{class:'game-wood','aria-hidden':'true'}):null);
+       return drag.target(shelfOrder.target(section,name),name);
       })):
      h('div',{class:'media-empty-state'},mediaIcon(active),h('h3',{},list(active).length?L().noResults:L().empty),
        h('p',{},list(active).length?(language()==='es'?'Prueba otro filtro.':'Try changing the search or status filter.'):
