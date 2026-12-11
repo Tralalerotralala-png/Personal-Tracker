@@ -23,13 +23,14 @@ export function createCoverStorage(store){
   if(typeof url!=='string'||!/^https:\/\/[^\s]+$/i.test(url))throw new Error('A secure cover URL is required.');
   let response;
   try{response=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer'});}
-  catch{
+  catch{}
+  if(!response?.ok){
    const proxy='https://images.weserv.nl/?url='+encodeURIComponent(url);
    response=await fetch(proxy,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer'});
   }
   if(!response.ok)throw new Error('Cover download failed ('+response.status+').');
   const blob=await response.blob();
-  if(!/^image\/(?:png|jpeg|webp)$/i.test(blob.type)||blob.size>12*1024*1024)throw new Error('Unsupported or oversized cover image.');
+  if(!/^image\/(?:png|jpeg|webp|avif|gif)$/i.test(blob.type)||blob.size>12*1024*1024)throw new Error('Unsupported or oversized cover image.');
   const bitmap=await createImageBitmap(blob);
   try{
    const canvas=document.createElement('canvas'),context=canvas.getContext('2d');
