@@ -24,6 +24,7 @@ import { openQuickCapture } from './ui/quick-capture.js';
 import { exportAll, downloadBackup } from './data/backup.js';
 import { getSyncConflicts, exportSyncConflicts, dismissSyncConflict, conflictLabel, newConflictKeys, conflictDifferences, canReviewSyncConflict, canRestoreSyncConflict } from './data/conflicts.js';
 import { startParts } from './calendar/recurrence.js';
+import { startAutomaticLibraryWiki } from './data/library-wiki-fetch.js';
 
 const hubModule=()=>import('./ui/personal-hub.js');
 const loadHub=async store=>(await hubModule()).loadHub(store);
@@ -94,6 +95,7 @@ if(mode==='cloud'&&!store){
   if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }else{
 const photos = createPhotos({ store, client });
+startAutomaticLibraryWiki(store);
 const gameBackups = client ? createGameBackupService({store,client}) : null;
 const cloudMusic = client && mode==='cloud' ? createCloudMusicService({store,client}) : null;
 const weather = createWeatherService({ store });

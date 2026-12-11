@@ -1,5 +1,6 @@
 // Generic account-scoped reference sheets. No private catalogue in source.
 import {h,replace,openSheet,toast} from './dom.js';
+import {fetchAndSaveLibraryWiki} from '../data/library-wiki-fetch.js';
 export const libraryWikiKey=id=>'library_wiki_v1:'+id;
 const FIELDS={
  games:[['releaseDate','Release date','Fecha de lanzamiento'],['developer','Developer','Desarrollador'],['publisher','Publisher','Editor'],['platforms','Official platforms','Plataformas oficiales'],['genre','Genre','Género'],['modes','Game modes','Modos de juego']],
@@ -71,6 +72,10 @@ export function createLibraryWiki({store,kind,row,language}){
    const saved=await store.getSetting(key);
    if(n!==revision)return;
    data=normalizeLibraryWiki(kind,saved??row.wiki);loaded=true;edit.disabled=false;draw();
+   if(!data.overview){
+    const fetched=await fetchAndSaveLibraryWiki(store,kind,row).catch(()=>null);
+    if(fetched&&n===revision){data=normalizeLibraryWiki(kind,fetched);draw();}
+   }
   }catch(error){
    if(n!==revision)return;
    replace(content,h('p',{class:'hint'},tr('Could not load reference sheet.','No se pudo cargar la ficha.')),h('button',{class:'btn small',type:'button',onclick:load},tr('Retry','Reintentar')));

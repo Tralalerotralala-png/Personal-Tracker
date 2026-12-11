@@ -1,4 +1,5 @@
-import { createLibraryWiki, libraryWikiKey, normalizeLibraryWiki } from './library-wiki.js';
+import { createLibraryWiki } from './library-wiki.js';
+import { fetchAndSaveLibraryWiki } from '../data/library-wiki-fetch.js';
 import { createShelfDrag, reorderShelfItem, moveShelfItem, libraryShelfNames, reorderLibraryShelf, removeLibraryShelf, shelfManagementButton } from './shelf-drag.js';
 // One library with four shelves. Game records stay under game_library_v1,
 // preserving existing entries and widgets; other media share a compact generic editor.
@@ -52,14 +53,6 @@ async function findLibraryArtwork(row,kind){
   if(page?.thumbnail?.source)return page.thumbnail.source;
  }
  return '';
-}
-async function findWikipediaEntry(row,kind){
- const terms={games:'video game',books:'book',films:'film',albums:'album'};
- const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:`${row.title} ${terms[kind]||''}`.trim(),gsrlimit:'5',prop:'extracts|info|pageprops',exintro:'1',explaintext:'1',inprop:'url',redirects:'1',format:'json',origin:'*'});
- const response=await fetch('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(10000)});
- if(!response.ok)return null;
- const pages=Object.values((await response.json()).query?.pages||{});
- return pages.find(page=>page.extract&&!page.pageprops?.disambiguation)||null;
 }
 export function createMediaLibraryView({store,backups=null,music=null,audioPlayer=null,client=null}) {
  const el=h('div',{class:'view media-library-view'});
@@ -162,13 +155,8 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    for(const [kind,rows] of groups)for(const row of rows){
     status.textContent=(es?'Buscando ficha: ':'Looking up wiki info: ')+row.title;
     try{
-     const page=await findWikipediaEntry(row,kind);
-     if(!page){skipped++;continue;}
-     const source=page.fullurl||`https://en.wikipedia.org/wiki/${encodeURIComponent(String(page.title||row.title).replace(/ /g,'_'))}`;
-     await store.updateSetting(libraryWikiKey(row.id),previous=>{
-      const previousSources=Array.isArray(previous?.sources)?previous.sources:[];
-      return normalizeLibraryWiki(kind,{...(previous||{}),overview:String(page.extract||'').trim().slice(0,6000),sources:[...new Set([...previousSources,source])]});
-     },{});
+     const sheet=await fetchAndSaveLibraryWiki(store,kind,row);
+     if(!sheet){skipped++;continue;}
      saved++;
     }catch(error){skipped++;console.warn('Wiki lookup failed for '+row.title,error);}
    }
