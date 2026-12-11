@@ -88,13 +88,15 @@ export function createGamesView({store,backups=null,client=null}){
    return job;
   };
   // Keep edge-function traffic small and reliable on both mobile and desktop.
+  const results=[];
   for(let offset=0;offset<candidates.length;offset+=3)
-   await Promise.all(candidates.slice(offset,offset+3).map(runOne));
+   results.push(...await Promise.all(candidates.slice(offset,offset+3).map(runOne)));
   if(!page)render();
   else{
    const selected=state.games.find(row=>row.id===page?.entryId);
    if(selected)detail(selected);
   }
+  return {downloaded:results.filter(Boolean).length,failed:results.filter(value=>!value).length,total:candidates.length};
  }
  const clean=(s,n=3000)=>String(s??'').trim().slice(0,n);
  const safeUrl=s=>/^https:\/\/[^\s]+$/i.test(s||'')?s:'';
@@ -258,7 +260,18 @@ export function createGamesView({store,backups=null,client=null}){
  }
  const search=h('input',{type:'search',placeholder:language()==='es'?'Buscar juegos':'Search games',value:query,'aria-label':'Search games',oninput:e=>{query=e.target.value;updateResults();}});
  const filter=h('select',{'aria-label':'Filter games by status',onchange:e=>{gameFilter=e.target.value;updateResults();}},[['all',language()==='es'?'Todos':'All statuses'],['Backlog',language()==='es'?'Pendientes':'Backlog'],['Playing',language()==='es'?'Jugando':'Playing'],['Completed',language()==='es'?'Terminados':'Completed'],['On hold',language()==='es'?'En pausa':'On hold'],['Dropped',language()==='es'?'Abandonados':'Dropped']].map(([value,title])=>h('option',{value,selected:value===gameFilter},title)));
- updateResults();replace(el,header,h('div',{class:'media-search-filters'},search,filter),results);
+ const coverRetryStatus=h('small',{class:'hint',role:'status','aria-live':'polite'});
+ const coverRetry=h('button',{class:'btn small ghost',type:'button',onclick:async()=>{
+  coverRetry.disabled=true;coverRetryStatus.textContent=language()==='es'?'Descargando portadas…':'Downloading covers…';
+  try{
+   const result=await downloadRemoteCovers();
+   coverRetryStatus.textContent=result.failed
+    ?(language()==='es'?result.downloaded+' guardadas; '+result.failed+' pendientes.':result.downloaded+' saved; '+result.failed+' still pending.')
+    :(language()==='es'?'Portadas guardadas: '+result.downloaded:'Covers saved: '+result.downloaded);
+  }catch(error){console.warn('Cover retry failed',error);coverRetryStatus.textContent=language()==='es'?'No se pudieron descargar las portadas.':'Cover download failed.';}
+  finally{coverRetry.disabled=false;}
+ }},language()==='es'?'Descargar portadas':'Download missing covers');
+ updateResults();replace(el,header,h('div',{class:'media-search-filters'},search,filter,coverRetry,coverRetryStatus),results);
  }
  window.addEventListener('tracker-quick-capture-saved',async e=>{if(e.detail?.kind!=='game')return;const saved=await store.getSetting(KEY);if(!saved)return;const known=new Set(state.games.map(x=>x.id));state.games=[...state.games,...(Array.isArray(saved.games)?saved.games:[]).filter(x=>!known.has(x.id))];if(Array.isArray(saved.shelves))state.shelves=[...saved.shelves];if(Array.isArray(saved.customShelves))state.customShelves=[...saved.customShelves];if(!page)render();});
  async function refreshCovers(){
