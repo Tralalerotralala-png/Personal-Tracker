@@ -132,7 +132,7 @@ const PRECACHE = [
 const OPTIONAL = ['./config.js'];
 
 const RUNTIME_ENTRY_LIMIT=96;
-const CDN_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net', 'images.launchbox-app.com', 'media.gamestop.com', 'www.cdiscount.com', 'powerupgaming.ca', 'i5.walmartimages.com', 'media.senscritique.com', 'image.jeuxvideo.com', 'static.wikia.nocookie.net', 'cdn.akamai.steamstatic.com', 'images.weserv.nl']);
+const CDN_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net', 'images.launchbox-app.com', 'media.gamestop.com', 'www.cdiscount.com', 'powerupgaming.ca', 'i5.walmartimages.com', 'media.senscritique.com', 'image.jeuxvideo.com', 'static.wikia.nocookie.net', 'cdn.akamai.steamstatic.com', 'images.weserv.nl', 'theretrogames.com']);
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
