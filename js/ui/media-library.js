@@ -307,6 +307,68 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   replace(panel,h('h3',{},language()==='es'?'Canciones del álbum':'Album songs'),h('p',{class:'hint'},language()==='es'?'Archivos privados en Supabase, disponibles en tus dispositivos con sesión iniciada. Hasta 25 MB por canción.':'Private Supabase files playable on your signed-in devices. 25 MB per song.'),h('div',{class:'inline-actions'},chooser,upload),status,entries,available);
   void refresh();return panel;
  }
+ function albumTracklistPanel(row){
+  const panel=h('section',{class:'album-tracklist game-journal'});
+  const tracks=Array.isArray(row.tracklist)?row.tracklist:[];
+  const progress=h('p',{class:'album-tracklist-progress',role:'status','aria-live':'polite'});
+  const list=h('ol',{class:'album-tracklist-list'});
+  const drawProgress=()=>{
+   const done=tracks.filter(track=>track.completed).length;
+   progress.textContent=(language()==='es'?'Escuchadas: ':'Listened: ')+done+' / '+tracks.length;
+  };
+  const persist=async(mutator)=>{
+   try{
+    await commit(draft=>{
+     const saved=draft.albums.find(item=>item.id===row.id);
+     if(!saved)throw Error('Album was removed on another screen.');
+     if(!Array.isArray(saved.tracklist))saved.tracklist=[];
+     mutator(saved.tracklist);
+    });
+    const saved=data.albums.find(item=>item.id===row.id);
+    if(saved){row.tracklist=saved.tracklist;page.entry=saved;}
+    drawProgress();
+   }catch(error){
+    console.error('Could not save track progress',error);
+    toast(language()==='es'?'No se pudo guardar el progreso.':'Could not save track progress.');
+   }
+  };
+  replace(list,...tracks.map((track,index)=>{
+   const trackId=track.id||String(index);
+   const check=h('input',{type:'checkbox',checked:!!track.completed,'aria-label':
+    (language()==='es'?'Escuchada: ':'Listened: ')+track.title,
+    onchange:async event=>{
+     const completed=event.currentTarget.checked;
+     await persist(rows=>{
+      const target=rows.find(item=>item.id===trackId)||rows[index];
+      if(target)target.completed=completed;
+     });
+    }});
+   const rating=mediaStarRating(track.rating,{editable:true,
+    label:(language()==='es'?'Calificación de ':'Rating for ')+track.title});
+   const save=h('button',{class:'btn small album-track-rating-save',type:'button',
+    onclick:async()=>{
+     const value=rating.getValue();
+     if(value!==null&&(!Number.isFinite(value)||value<0||value>10||
+       Math.abs(value*10-Math.round(value*10))>1e-8)){
+      toast(language()==='es'?'Usa de 0 a 10 en pasos de 0,1.':'Use 0–10 in 0.1 steps.');
+      return;
+     }
+     save.disabled=true;
+     await persist(rows=>{
+      const target=rows.find(item=>item.id===trackId)||rows[index];
+      if(target)target.rating=value;
+     });
+     save.disabled=false;
+    }},language()==='es'?'Guardar':'Save');
+   return h('li',{class:'album-track-row'+(track.completed?' is-complete':'')},
+    h('label',{class:'album-track-check'},check,h('span',{class:'album-track-title'},track.title)),
+    h('div',{class:'album-track-rating'},rating.el,save));
+  }));
+  drawProgress();
+  replace(panel,h('div',{class:'album-tracklist-head'},h('h3',{},language()==='es'?'Lista de canciones':'Tracklist'),progress),
+   tracks.length?list:h('p',{class:'hint'},language()==='es'?'No hay canciones añadidas todavía.':'No tracks added yet.'));
+  return panel;
+ }
  function renderDetail(row){
   const kind=active,stage=caseArt(row);
   const journal=h('textarea',{rows:3,maxlength:5000,placeholder:language()==='es'?'Una nota de hoy...':'A note from today...'});
@@ -372,13 +434,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     .catch(error=>console.warn('Could not load private book images',error));
   }
   if(kind==='albums'){
-    const songs=Array.isArray(row.tracklist)?row.tracklist:[];
-    if(songs.length)info.append(h('section',{class:'game-journal album-imported-tracks'},
-     h('h3',{},language()==='es'?'Canciones importadas':'Imported songs'),
-     h('p',{class:'hint'},language()==='es'?
-      'Solo metadatos; no se han transferido archivos ni me gusta.':
-      'Metadata only; no audio or account likes were transferred.'),
-     h('ol',{},songs.map(song=>h('li',{},song.title)))));
+    info.append(albumTracklistPanel(row));
     info.append(albumSongPanel(row));
    }
   info.append(h('div',{class:'inline-actions'},
