@@ -38,7 +38,7 @@ export function createStore({
   };
   const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 
-  const sync = remote ? createSync({ adapter, remote, emit, clock, autoKick: autoSync }) : null;
+  const sync = remote ? createSync({ adapter, remote, emit, clock, autoKick: autoSync, serialize }) : null;
 
   const assertWritable = () => {
     if (readOnly) throw new Error('This store is read-only.');

@@ -3,12 +3,12 @@
 // How it works
 //  * Every local write drops a note in the OUTBOX: "this row changed". The
 //    outbox is keyed by table:id, so ten edits to one item are one entry.
-//  * push(): send the CURRENT local version of each outboxed row. The server
-//    applies last-write-wins (older updated_at is ignored).
+//  * push(): send the current local version of each outboxed row. Ordinary
+//    rows use the server's last-write-wins trigger. Library rows merge edits
+//    against the last synced version and retry if the cloud revision changed.
 //  * pull(): fetch rows whose server stamp (synced_at) is newer than our
 //    cursor, minus a 10 s overlap (a slower transaction could commit just
-//    behind our cursor). A pulled row replaces the local one unless the local
-//    one has a newer updated_at.
+//    behind our cursor). Pending edits wait for the next verified upload.
 //  * A row the server REJECTS (e.g. a constraint) is parked, not retried in a
 //    loop, so one bad row can never block everything else.
 //
@@ -18,13 +18,14 @@
 //   classifyError(err)                -> 'auth' | 'network' | 'rejected' | 'other'
 import { TABLE_NAMES, TABLES, normalizeRemoteRow } from './schema.js';
 import { chunks, parseTs } from './util.js';
+import { isSharedLibrary } from './library-sync.js';
 
 const PAGE = 1000;
 const OVERLAP_MS = 10_000;
 const PUSH_CHUNK = 100;
 const UNREACHABLE_AFTER = 3; // consecutive network failures while "online"
 
-export function createSync({ adapter, remote, emit, clock, autoKick = true }) {
+export function createSync({ adapter, remote, emit, clock, autoKick = true, serialize = (_table, _id, run) => run() }) {
   let status = { state: 'idle', pending: 0, failed: 0, lastSyncAt: null, error: null };
   let running = null;
   let networkFailures = 0;
@@ -57,36 +58,39 @@ export function createSync({ adapter, remote, emit, clock, autoKick = true }) {
     }
   }
 
-  // Always reconcile the two compound library documents before pulling. A
-  // device may have a fuller offline copy even when its old outbox was cleared
-  // by a previous last-write-wins conflict. The remote merges by entry ID.
-  async function queueSharedLibraryReconciliation() {
-    for (const key of ['game_library_v1', 'other_media_library_v1']) {
-      const row = await adapter.get('settings', key);
-      if (!row || row.deleted_at) continue;
-      await adapter.put('outbox', { key: 'settings:' + key, table: 'settings', id: key, queuedAt: clock() });
-    }
-  }
-
   async function push() {
     const entries = await adapter.getAll('outbox');
     const byTable = new Map();
-    for (const entry of entries) {
-      const row = await adapter.get(entry.table, entry.id);
+    for (const {table,id,key} of entries) {
+      const {entry,row} = await serialize(table,id,async()=>({
+        entry:await adapter.get('outbox',key),row:await adapter.get(table,id),
+      }));
+      if (!entry) continue;
       if (!row) { await adapter.del('outbox', entry.key); continue; }
       if (entry.failedFor && entry.failedFor === row.updated_at) continue; // parked until edited
-      if (!byTable.has(entry.table)) byTable.set(entry.table, []);
-      byTable.get(entry.table).push({ entry, row });
+      const groupKey = remote.pushLibrary && isSharedLibrary(table,id) ? key : table;
+      if (!byTable.has(groupKey)) byTable.set(groupKey, []);
+      byTable.get(groupKey).push({ entry, row });
     }
 
     let pushed = 0;
     async function pushAndPreserve(table,group){
-      const response=await remote.push(table,group.map(g=>g.row));
+      const ordinary=[];
+      for(const item of group){
+        const {entry,row}=item;
+        if(!remote.pushLibrary||!isSharedLibrary(table,entry.id)){ordinary.push(item);continue;}
+        const result=await remote.pushLibrary(row,entry.base);
+        const cloud=normalizeRemoteRow(table,result.row);
+        if(await serialize(table,entry.id,()=>adapter.finishLibraryPush(row,cloud,result.recovery)))
+          emit({type:'change',tables:[table],ids:[entry.id],source:'sync'});
+      }
+      if(!ordinary.length)return group.length;
+      const response=await remote.push(table,ordinary.map(g=>g.row));
       const conflicts=new Set(response?.conflicts||[]);
       if(conflicts.size){
         // Preserve losing edits on this device before acknowledging the outbox.
         // This is a recovery copy, not an automatic merger or a cloud record.
-        for(const g of group){
+        for(const g of ordinary){
           if(!conflicts.has(String(g.entry.id)))continue;
           const savedAt=new Date().toISOString();
           const key='sync-conflict:'+table+':'+g.entry.id+':'+Date.now()+':'+Math.random().toString(36).slice(2);
@@ -97,10 +101,11 @@ export function createSync({ adapter, remote, emit, clock, autoKick = true }) {
         // version that rejected the edit.
         await adapter.del('meta','cursor:'+table);
       }
-      await settle(group);
+      await settle(ordinary);
       return group.length-conflicts.size;
     }
-    for (const [table, items] of byTable) {
+    for (const items of byTable.values()) {
+      const table=items[0].entry.table;
       for (const group of chunks(items, PUSH_CHUNK)) {
         try {
           pushed += await pushAndPreserve(table,group);
@@ -113,10 +118,15 @@ export function createSync({ adapter, remote, emit, clock, autoKick = true }) {
               pushed += await pushAndPreserve(table,[g]);
             } catch (err2) {
               if (remote.classifyError(err2) !== 'rejected') throw err2;
-              await adapter.put('outbox', {
-                ...g.entry,
-                failedFor: g.row.updated_at,
-                error: String(err2?.message ?? err2),
+              await serialize(table,g.entry.id,async()=>{
+                const current=await adapter.get(table,g.entry.id);
+                const marker=await adapter.get('outbox',g.entry.key);
+                if(current?.updated_at!==g.row.updated_at||!marker)return;
+                await adapter.put('outbox', {
+                  ...marker,
+                  failedFor: g.row.updated_at,
+                  error: String(err2?.message ?? err2),
+                });
               });
             }
           }
@@ -132,7 +142,9 @@ export function createSync({ adapter, remote, emit, clock, autoKick = true }) {
     const def = TABLES[table];
     const row = normalizeRemoteRow(table, raw);
     const id = row[def.pk];
-    if(adapter.applyRemoteRow)return adapter.applyRemoteRow(table,row);
+    if(adapter.applyRemoteRow)return serialize(table,id,()=>adapter.applyRemoteRow(table,row,{
+      deferPending:remote.deferPendingDownloads,
+    }));
     const local = await adapter.get(table, id);
 
     // The local copy is newer: keep it. Its outbox entry (if any) stays so it
@@ -150,7 +162,7 @@ export function createSync({ adapter, remote, emit, clock, autoKick = true }) {
   }
 
   async function pull() {
-    const touched = new Set();
+    const touched = new Set(), ids = new Set();
     for (const table of TABLE_NAMES) {
       const meta = await adapter.get('meta', `cursor:${table}`);
       let cursor = meta?.value ?? null;
@@ -162,7 +174,10 @@ export function createSync({ adapter, remote, emit, clock, autoKick = true }) {
       for (let page = 0; page < 100; page += 1) {
         const rows = await remote.pull(table, since, PAGE, offset);
         for (const raw of rows) {
-          if (await applyRemote(table, raw)) touched.add(table);
+          if (await applyRemote(table, raw)) {
+            touched.add(table);
+            ids.add(raw[TABLES[table].pk]);
+          }
         }
         if (rows.length) cursor = rows[rows.length - 1].synced_at;
         if (rows.length < PAGE) { exhausted = true; break; }
@@ -172,7 +187,7 @@ export function createSync({ adapter, remote, emit, clock, autoKick = true }) {
       if (!exhausted) throw new Error('Sync page limit reached for ' + table + '; retry after reducing the dataset.');
       if (cursor && cursor !== meta?.value) await adapter.put('meta', { key: `cursor:${table}`, value: cursor });
     }
-    if (touched.size) emit({ type: 'change', tables: [...touched], source: 'sync' });
+    if (touched.size) emit({ type: 'change', tables: [...touched], ids: [...ids], source: 'sync' });
   }
 
   // ---- orchestration ------------------------------------------------------
@@ -188,7 +203,6 @@ export function createSync({ adapter, remote, emit, clock, autoKick = true }) {
           return status;
         }
         setStatus({ state: 'syncing', error: null });
-        await queueSharedLibraryReconciliation();
         await push();
         await pull();
         networkFailures = 0;
@@ -199,11 +213,15 @@ export function createSync({ adapter, remote, emit, clock, autoKick = true }) {
           lastSyncAt: clock(),
           error: counts.failed ? `${counts.failed} change(s) were rejected by the server` : null,
         });
+        if (autoKick && counts.pending > counts.failed) kick();
       } catch (err) {
         const kind = remote.classifyError(err);
         const counts = await countPending();
         const message = String(err?.message ?? err);
-        if (kind === 'auth') {
+        if (err?.code === 'SYNC_RETRY') {
+          setStatus({ state: 'synced', ...counts, error: null });
+          if (autoKick) kick(1500);
+        } else if (kind === 'auth') {
           setStatus({ state: 'auth-required', ...counts, error: message });
         } else if (kind === 'network') {
           networkFailures += 1;

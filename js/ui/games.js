@@ -89,8 +89,8 @@ export function createGamesView({store,backups=null,coverButton}){
   }},language()==='es'?'Repetir apertura':'Replay reveal');
   return h('div',{class:'media-case-stage'},casing,replay);
  }
- function detail(game){
-  if (!game.lastOpened || Date.now()-Date.parse(game.lastOpened)>1500) { const openedAt=new Date().toISOString();game.lastOpened=openedAt;store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===game.id?{...row,lastOpened:openedAt}:row)}),state).then(saved=>{state=saved;}).catch(()=>{}); }
+ function detail(game,{recordOpen=true}={}){
+  if (recordOpen&&(!game.lastOpened||Date.now()-Date.parse(game.lastOpened)>1500)) { const openedAt=new Date().toISOString();game.lastOpened=openedAt;store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===game.id?{...row,lastOpened:openedAt}:row)}),state).then(saved=>{state=saved;}).catch(()=>{}); }
   const edit=h('button',{class:'btn primary',onclick:()=>editor(game)},L().edit);
   const selectedPlatformLabels=new Set(Array.isArray(game.platformLabels)?game.platformLabels:[]);
   const platformChoices=h('div',{class:'game-platform-choices game-platform-detail-choices'});
@@ -98,14 +98,17 @@ export function createGamesView({store,backups=null,coverButton}){
    h('input',{type:'checkbox',checked:selectedPlatformLabels.has(name),onchange:async event=>{
     const checkbox=event.currentTarget;
     const enabled=checkbox.checked;
-    if(enabled)selectedPlatformLabels.add(name);else selectedPlatformLabels.delete(name);
     checkbox.disabled=true;
     try{
-     state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===game.id?{...row,platformLabels:[...selectedPlatformLabels]}:row)}),state);
+     state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>{
+      if(row.id!==game.id)return row;
+      const selectedPlatformLabels=new Set(Array.isArray(row.platformLabels)?row.platformLabels:[]);
+      if(enabled)selectedPlatformLabels.add(name);else selectedPlatformLabels.delete(name);
+      return {...row,platformLabels:[...selectedPlatformLabels]};
+     })}),state);
      const latest=state.games.find(row=>row.id===game.id);
-     if(latest)detail(latest);
+     if(latest&&page?.entryId===game.id&&!dirty)detail(latest,{recordOpen:false});
     }catch(error){
-     if(enabled)selectedPlatformLabels.delete(name);else selectedPlatformLabels.add(name);
      checkbox.checked=!enabled;checkbox.disabled=false;
      toast(language()==='es'?'No se pudo guardar la etiqueta.':'Could not save this platform label.');
     }
@@ -212,9 +215,22 @@ export function createGamesView({store,backups=null,coverButton}){
   const changed=await covers.prime(state.games);
   if(!changed||dirty)return;
   const selected=state.games.find(row=>row.id===page?.entryId);
-  if(selected)detail(selected);else if(!page)render();
+  if(selected)detail(selected,{recordOpen:false});else if(!page)render();
  }
- store.subscribe(event=>{if(event.type==='change'&&event.source==='sync'&&event.tables?.includes('settings'))void refreshCovers().catch(console.warn);});
+ async function refreshFromCloud(){
+  const saved=await store.getSetting(KEY);
+  if(!saved)return;
+  state={...state,...saved};
+  await covers.prime(state.games);
+  if(dirty)return;
+  const selected=state.games.find(row=>row.id===page?.entryId);
+  if(selected)detail(selected,{recordOpen:false});
+  else if(!page||page.entryId){page=null;render();}
+ }
+ store.subscribe(event=>{
+  if(event.type==='change'&&event.source==='sync'&&event.tables?.includes('settings')&&
+     (!event.ids||event.ids.includes(KEY)))void refreshFromCloud().catch(console.warn);
+ });
  return {el,mount:load,async reloadArtwork(){state={...state,...await store.getSetting(KEY)};await covers.prime(state.games);if(!page)render();},show:()=>{if(!dirty)render();void refreshCovers().catch(console.warn);},hide:()=>{},
    async canNavigate(){if(!dirty)return true;const discard=await confirmDialog({title:L().cancel,message:language()==='es'?'Se perderán los cambios no guardados.':'Discard unsaved game changes?',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true});if(discard){dirty=false;page=null;render();}return discard;},
   openById(id){

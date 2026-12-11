@@ -1,4 +1,5 @@
 import { TABLES } from './schema.js';
+import { isSharedLibrary, sameJson } from './library-sync.js';
 // Losing versions of concurrent multi-device edits are kept in account-scoped
 // local meta storage and can be exported by the owner. Never sync these snapshots.
 export async function getSyncConflicts(store){
@@ -9,7 +10,8 @@ export async function getSyncConflicts(store){
   if(canReviewSyncConflict(item)){
    const current=await store.adapter.get(item.table,item.id);
    const pending=await store.adapter.get('outbox',item.table+':'+item.id);
-   if(current?.synced_at&&current.synced_at!==item.local.synced_at&&!pending&&sameConflictValues(item.table,item.local,current)){
+   if(current?.synced_at&&current.synced_at!==item.local.synced_at&&!pending&&
+      !conflictDifferences(item.table,item.local,current).length){
     await store.adapter.del('meta',row.key);
     continue;
    }
@@ -48,6 +50,17 @@ export function canRestoreSyncConflict(conflict){
 }
 
 export function conflictDifferences(table,device,current){
+ return editableDifferences(table,device,current).filter(({path,device:a,current:b})=>{
+  if(!isSharedLibrary(table,device.key))return true;
+  if(path.length===4&&path[1]==='games'&&path.at(-1)==='lastOpened')return false;
+  // The legacy library RPC materialized empty containers during sync.
+  const empty=value=>value===undefined||(Array.isArray(value)?!value.length:
+    value&&typeof value==='object'&&Object.values(value).every(empty));
+  return !(['shelves','customShelves','shelvesByKind','deletedItems'].includes(path[1])&&empty(a)&&empty(b));
+ });
+}
+
+function editableDifferences(table,device,current){
  const changes=[];
  const object=value=>value&&typeof value==='object'&&!Array.isArray(value);
  function compare(path,a,b){
@@ -66,14 +79,14 @@ export function conflictDifferences(table,device,current){
     }
     const sharedLeft=[...left.keys()].filter(id=>right.has(id));
     const sharedRight=[...right.keys()].filter(id=>left.has(id));
-    if(JSON.stringify(sharedLeft)!==JSON.stringify(sharedRight)){
+    if(!sameJson(sharedLeft,sharedRight)){
      const labels=(ids,rows)=>ids.map(id=>rows.get(id).title||rows.get(id).name||id);
      changes.push({path:[...path,'Order'],device:labels(sharedLeft,left),current:labels(sharedRight,right)});
     }
     return;
    }
   }
-  if(JSON.stringify(a)!==JSON.stringify(b))changes.push({path,device:a,current:b});
+  if(!sameJson(a,b))changes.push({path,device:a,current:b});
  }
  for(const field of [...TABLES[table].columns,'deleted_at']){
   if(field===TABLES[table].pk)continue;
@@ -84,5 +97,5 @@ export function conflictDifferences(table,device,current){
 
 // Compare editable fields and deletion state, never transport timestamps.
 export function sameConflictValues(table,device,current){
- return Boolean(TABLES[table]&&device&&current&&conflictDifferences(table,device,current).length===0);
+ return Boolean(TABLES[table]&&device&&current&&editableDifferences(table,device,current).length===0);
 }
