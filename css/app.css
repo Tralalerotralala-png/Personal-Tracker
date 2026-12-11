@@ -3487,6 +3487,6 @@ html[data-day-phase='night'] #app {
 .media-library-view .album-track-rating .media-star-rating { min-width: 0; }
 .media-library-view .album-track-rating-save { flex: 0 0 auto; }
 @media (min-width: 680px) {
- .album-track-row { grid-template-columns: minmax(180px, .8fr) minmax(260px, 1.2fr); align-items: center; }
- .album-track-rating { padding-left: 0; }
+ .media-library-view .album-track-row { grid-template-columns: minmax(180px, .8fr) minmax(260px, 1.2fr); align-items: center; }
+ .media-library-view .album-track-rating { padding-left: 0; }
 }
