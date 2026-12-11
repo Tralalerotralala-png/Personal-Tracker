@@ -1,6 +1,6 @@
 // Offline, curated, deterministic daily language practice. All Hanzi glosses
 // are context-specific; German uses word-level glosses (letters have no meaning).
-import { h, replace, openSheet } from './dom.js';
+import { h, replace, openSheet, toast } from './dom.js';
 import { language } from './language.js';
 import { B2_DIALOGUES } from './daily-dialogues.js';
 let dialoguePanelSequence=0;
@@ -138,21 +138,35 @@ export function b2InlineSegments(text,glosses){
 function speechLocale(lang){
  return lang==='zh-Hans'||lang==='zh'||lang==='zh-CN'?'zh-CN':'de-DE';
 }
+let pronunciationAudio=null,pronunciationRequest=0;
 export function speakPhraseWord(text,lang){
  const spoken=String(text||'').trim();
- if(!spoken||typeof window==='undefined'||!('speechSynthesis' in window)||typeof SpeechSynthesisUtterance==='undefined')return false;
- const synth=window.speechSynthesis;
- if(typeof synth.speak!=='function')return false;
+ if(!spoken||typeof window==='undefined')return false;
  const locale=speechLocale(lang);
- const prefix=locale.split('-')[0];
- const voices=typeof synth.getVoices==='function'?synth.getVoices():[];
- const voice=voices.find(v=>v.lang===locale)||voices.find(v=>String(v.lang||'').toLowerCase().startsWith(prefix));
- synth.cancel?.();
- const utterance=new SpeechSynthesisUtterance(spoken);
- utterance.lang=locale;
- utterance.rate=0.9;
- if(voice)utterance.voice=voice;
- synth.speak(utterance);
+ const synth=window.speechSynthesis;
+ const request=++pronunciationRequest;
+ pronunciationAudio?.pause();
+ pronunciationAudio=null;
+ synth?.cancel();
+ function playOnline(){
+  if(request!==pronunciationRequest)return;
+  const params=new URLSearchParams({ie:'UTF-8',client:'tw-ob',tl:locale,q:spoken});
+  const audio=new Audio('https://translate.google.com/translate_tts?'+params);
+  pronunciationAudio=audio;
+  audio.play().catch(()=>{
+   if(request===pronunciationRequest)toast(language()==='es'?'Audio no disponible. Comprueba tu conexión o instala una voz para este idioma.':'Audio unavailable. Check your connection or install a voice for this language.');
+  });
+ }
+ const voices=synth?.getVoices()||[];
+ const tag=voice=>String(voice.lang).toLowerCase().replaceAll('_','-');
+ const voice=voices.find(v=>tag(v)===locale.toLowerCase())||voices.find(v=>locale==='de-DE'
+  ?/^de($|-)/.test(tag(v)):/^(cmn($|-)|zh($|-(hans|cn|sg|tw|hant)(-|$)))/.test(tag(v))&&!/yue|cantonese/i.test(v.name));
+ if(voice&&typeof SpeechSynthesisUtterance!=='undefined'){
+  const utterance=new SpeechSynthesisUtterance(spoken);
+  utterance.voice=voice;utterance.lang=voice.lang;utterance.rate=0.9;
+  utterance.onerror=e=>{if(!['interrupted','canceled'].includes(e.error))playOnline();};
+  try{synth.speak(utterance);}catch{playOnline();}
+ }else playOnline();
  return true;
 }
 export function tokenizePlainSegment(text,lang){
