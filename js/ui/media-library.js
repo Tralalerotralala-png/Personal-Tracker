@@ -334,10 +334,12 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   };
   replace(list,...tracks.map((track,index)=>{
    const trackId=track.id||String(index);
+   let trackRow;
    const check=h('input',{type:'checkbox',checked:!!track.completed,'aria-label':
     (language()==='es'?'Escuchada: ':'Listened: ')+track.title,
     onchange:async event=>{
      const completed=event.currentTarget.checked;
+     trackRow?.classList.toggle('is-complete',completed);
      await persist(rows=>{
       const target=rows.find(item=>item.id===trackId)||rows[index];
       if(target)target.completed=completed;
@@ -360,9 +362,10 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
      });
      save.disabled=false;
     }},language()==='es'?'Guardar':'Save');
-   return h('li',{class:'album-track-row'+(track.completed?' is-complete':'')},
+   trackRow=h('li',{class:'album-track-row'+(track.completed?' is-complete':'')},
     h('label',{class:'album-track-check'},check,h('span',{class:'album-track-title'},track.title)),
     h('div',{class:'album-track-rating'},rating.el,save));
+   return trackRow;
   }));
   drawProgress();
   replace(panel,h('div',{class:'album-tracklist-head'},h('h3',{},language()==='es'?'Lista de canciones':'Tracklist'),progress),
