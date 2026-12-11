@@ -260,15 +260,16 @@ export function createGamesView({store,backups=null,client=null}){
  }
  const search=h('input',{type:'search',placeholder:language()==='es'?'Buscar juegos':'Search games',value:query,'aria-label':'Search games',oninput:e=>{query=e.target.value;updateResults();}});
  const filter=h('select',{'aria-label':'Filter games by status',onchange:e=>{gameFilter=e.target.value;updateResults();}},[['all',language()==='es'?'Todos':'All statuses'],['Backlog',language()==='es'?'Pendientes':'Backlog'],['Playing',language()==='es'?'Jugando':'Playing'],['Completed',language()==='es'?'Terminados':'Completed'],['On hold',language()==='es'?'En pausa':'On hold'],['Dropped',language()==='es'?'Abandonados':'Dropped']].map(([value,title])=>h('option',{value,selected:value===gameFilter},title)));
- const coverRetryStatus=h('small',{class:'hint',role:'status','aria-live':'polite'});
+ const coverRetryStatus=h('small',{class:'hint cover-retry-status',role:'status','aria-live':'polite'});
  const coverRetry=h('button',{class:'btn small ghost',type:'button',onclick:async()=>{
   coverRetry.disabled=true;coverRetryStatus.textContent=language()==='es'?'Descargando portadas…':'Downloading covers…';
   try{
    const result=await downloadRemoteCovers();
-   coverRetryStatus.textContent=result.failed
+   const status=el.querySelector('.cover-retry-status')||coverRetryStatus;
+   status.textContent=result.failed
     ?(language()==='es'?result.downloaded+' guardadas; '+result.failed+' pendientes.':result.downloaded+' saved; '+result.failed+' still pending.')
     :(language()==='es'?'Portadas guardadas: '+result.downloaded:'Covers saved: '+result.downloaded);
-  }catch(error){console.warn('Cover retry failed',error);coverRetryStatus.textContent=language()==='es'?'No se pudieron descargar las portadas.':'Cover download failed.';}
+  }catch(error){console.warn('Cover retry failed',error);const status=el.querySelector('.cover-retry-status')||coverRetryStatus;status.textContent=language()==='es'?'No se pudieron descargar las portadas.':'Cover download failed.';}
   finally{coverRetry.disabled=false;}
  }},language()==='es'?'Descargar portadas':'Download missing covers');
  updateResults();replace(el,header,h('div',{class:'media-search-filters'},search,filter,coverRetry,coverRetryStatus),results);
