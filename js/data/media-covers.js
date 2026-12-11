@@ -1,5 +1,5 @@
-// Individually synced cover settings: no schema change, storage bucket or network
-// access is needed. Existing inline covers and HTTPS artwork remain readable.
+// Individually synced cover settings: remote artwork is compressed into small WebP
+// payloads and synced as separate settings rows. Legacy URLs remain readable.
 import {uuid} from './util.js';
 export const MEDIA_COVER_PREFIX='media_cover:';
 export const MEDIA_COVER_MAX_BYTES=120*1024;
@@ -21,7 +21,12 @@ export function createCoverStorage(store){
  }
  async function download(url){
   if(typeof url!=='string'||!/^https:\/\/[^\s]+$/i.test(url))throw new Error('A secure cover URL is required.');
-  const response=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer'});
+  let response;
+  try{response=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer'});}
+  catch{
+   const proxy='https://images.weserv.nl/?url='+encodeURIComponent(url);
+   response=await fetch(proxy,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer'});
+  }
   if(!response.ok)throw new Error('Cover download failed ('+response.status+').');
   const blob=await response.blob();
   if(!/^image\/(?:png|jpeg|webp)$/i.test(blob.type)||blob.size>12*1024*1024)throw new Error('Unsupported or oversized cover image.');
