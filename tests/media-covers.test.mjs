@@ -57,7 +57,7 @@ test('game detail has independent platform-label checkboxes defaulted off and me
  const games=fs.readFileSync(new URL('../js/ui/games.js',import.meta.url),'utf8');
  assert.match(games,/GAME_PLATFORMS\.map\(name=>h\('label'/);
  assert.match(games,/platformLabels:\[\.\.\.selectedPlatformLabels\]/);
- assert.match(games,/existing\?\.platformLabels:\[\]/);
+ assert.match(games,/Array\.isArray\(existing\?\.platformLabels\)\?existing\.platformLabels:\[\]/);
  assert.match(games,/const labels=Array\.isArray\(game\.platformLabels\)\?game\.platformLabels:\[\]/);
  assert.doesNotMatch(games,/game\.showPlatformLabels!==false/);
  assert.match(games,/store\.updateSetting\(KEY/);
