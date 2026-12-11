@@ -17,10 +17,38 @@ const legacyPlatformLabels=value=>{
  return aliases.filter(([,terms])=>terms.some(term=>text.includes(term))).map(([label])=>label);
 };
 const GAME_PLATFORMS=['PC','Steam Deck','Xbox','Xbox 360','Xbox One','Xbox Series X|S','PlayStation','PS2','PS3','PS4','PS5','Nintendo Switch','Nintendo Switch 2','Wii','Wii U','GameCube','Nintendo 64','Game Boy','Game Boy Advance','Nintendo DS','Nintendo 3DS','NES','SNES','Sega Genesis / Mega Drive','Sega Saturn','Dreamcast','PS Vita','PSP','iOS','Android','Arcade'];
-export function createGamesView({store,backups=null}){
+export function createGamesView({store,backups=null,client=null}){
  const el=h('div',{class:'view games-view'});let state={games:[],shelves:baseShelves,customShelves:[],mode:'shelf'};let page=null;let dirty=false;let query='',gameFilter='all';
  const L=()=>TEXT[language()];
  const covers=createCoverStorage(store);
+ async function compactDownloadedCover(payload){
+  if(!payload?.base64||!['image/jpeg','image/png','image/webp'].includes(payload.mime))
+   throw Error('Downloaded file is not a supported image.');
+  const binary=atob(payload.base64),bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  const bitmap=await createImageBitmap(new Blob([bytes],{type:payload.mime}));
+  try{
+   let scale=Math.min(1,1400/Math.max(bitmap.width,bitmap.height));
+   for(let attempt=0;attempt<9;attempt++){
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+    canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const ctx=canvas.getContext('2d');
+    if(!ctx)throw Error('Image conversion is unavailable.');
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',Math.max(.38,.88-attempt*.07)));
+    if(blob&&blob.size<=120*1024){
+     return await new Promise((resolve,reject)=>{
+      const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));
+      reader.onerror=reject;reader.readAsDataURL(blob);
+     });
+    }
+    scale*=.82;
+   }
+   throw Error('Could not compress this cover below 120 KB.');
+  }finally{bitmap.close?.();}
+ }
  const coverDownloadJobs=new Map();
  const cleanupCover=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
  async function downloadRemoteCovers(){
@@ -31,7 +59,13 @@ export function createGamesView({store,backups=null}){
     try{
      const stored=await store.getSetting(game.coverRef);
      if(!isStoredCover(stored)){
-      const downloaded=await covers.download(game.cover);
+      let downloaded;
+      if(client?.functions?.invoke){
+       const result=await client.functions.invoke('cover-import',{body:{url:game.cover}});
+       if(result.error)throw result.error;
+       if(result.data?.error)throw Error(result.data.error);
+       downloaded=await compactDownloadedCover(result.data);
+      }else downloaded=await covers.download(game.cover);
       await covers.storeDownloaded(game.coverRef,downloaded);
      }
      const latest=await store.updateSetting(KEY,current=>({
