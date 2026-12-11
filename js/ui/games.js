@@ -7,11 +7,13 @@ import { language } from './language.js';
 import { uuid } from '../data/util.js';
 import { sameJson } from '../data/library-sync.js';
 import {createCoverStorage} from '../data/media-covers.js';
-import { mediaIcon, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaPageHeader, mediaStarRating } from './media-art.js';
+import { mediaIcon, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaEntryTracking, mediaPageHeader, mediaStarRating } from './media-art.js';
 import { createGameBackupPanel } from './game-backup-panel.js';
 const KEY='game_library_v1';
 const TEXT={en:{title:'Game Library',add:'Add game',empty:'Your shelves are empty. Add a game to begin.',shelf:'Shelf',notes:'Notes',status:'Status',platform:'Platform',cover:'Cover URL (HTTPS)',upload:'Or upload a cover (up to 120 KB)',save:'Save',delete:'Delete',lookup:'Look up cover',grid:'Grid view',wood:'Bookshelves',edit:'Edit',rating:'Rating (optional)',newShelf:'New shelf',name:'Title',cancel:'Cancel'},es:{title:'Biblioteca de juegos',add:'Agregar juego',empty:'Tus estantes están vacíos. Agrega un juego para empezar.',shelf:'Estante',notes:'Notas',status:'Estado',platform:'Plataforma',cover:'URL de portada (HTTPS)',upload:'O subir portada (máximo 120 KB)',save:'Guardar',delete:'Eliminar',lookup:'Buscar portada',grid:'Vista de cuadrícula',wood:'Estantes',edit:'Editar',rating:'Calificación (opcional)',newShelf:'Nuevo estante',name:'Título',cancel:'Cancelar'}};
 const baseShelves=['Favorites','Playing','Backlog','Completed'];
+const GAME_STATUSES=['Backlog','Playing','Completed','On hold','Dropped'];
+const GAME_STATUS_ES=['Pendientes','Jugando','Completados','En pausa','Abandonados'];
 const legacyPlatformLabels=value=>{
  const text=String(value||'').toLowerCase();
  const aliases=[['PS5',['playstation 5','ps5']],['PS4',['playstation 4','ps4']],['PS3',['playstation 3','ps3']],['PS2',['playstation 2','ps2']],['PS Vita',['ps vita','playstation vita']],['PSP',['psp','playstation portable']],['Xbox Series X|S',['xbox series']],['Xbox One',['xbox one']],['Xbox 360',['xbox 360']],['Xbox',['xbox']],['Nintendo Switch 2',['switch 2']],['Nintendo Switch',['nintendo switch','switch']],['Wii U',['wii u']],['Wii',['wii']],['GameCube',['gamecube']],['Nintendo 64',['nintendo 64','n64']],['Game Boy Advance',['game boy advance','gba']],['Nintendo DS',['nintendo ds','nds']],['Nintendo 3DS',['nintendo 3ds','3ds']],['Arcade',['arcade','neo geo']],['PC',['windows','pc','steam']]];
@@ -210,10 +212,21 @@ export function createGamesView({store,backups=null,coverButton}){
    }finally{addNote.disabled=false;}
   }},es?'Agregar nota':'Add note');
   const journal=h('div',{class:'game-journal'},h('h3',{},es?'Diario personal':'Personal journal'),journalText,addNote,journalList);
+  const tracking=mediaEntryTracking({row:game,language,statusLabel:L().status,ratingLabel:es?'Calificación':'Rating',
+   statusOptions:GAME_STATUSES.map((name,index)=>[name,es?GAME_STATUS_ES[index]:name]),
+   save:async(field,value)=>{
+    state=await store.updateSetting(KEY,current=>{
+     if(!current?.games?.some(row=>row.id===id))throw Error('Game no longer exists');
+     return {...current,games:current.games.map(row=>row.id===id?{...row,[field]:value}:row)};
+    },state);
+    const saved=state.games.find(row=>row.id===id);
+    if(page?.entryId===id)page.refresh(saved);
+    return saved;
+   }});
   const layout=mediaDetailLayout({
    stage:artwork.stage,title:game.title,byline:`${L().platform}: ${game.platform||'—'}`,
    bylineControl:platformMenu,
-   status:`${L().status}: ${game.status||'—'}`,rating:game.rating,ratingLabel:es?'Calificación':'Rating',
+   tracking:tracking.el,
    wiki:createLibraryWiki({store,kind:'games',row:game,language}),
    notes:formatNotes(game.notes||''),journal,actions:[edit,remove],
    extras:[createGameBackupPanel({backups,gameId:id})],
@@ -222,13 +235,14 @@ export function createGamesView({store,backups=null,coverButton}){
    if(platformMenu.open&&!platformMenu.contains(event.target))platformMenu.open=false;
   });
   function refresh(next){
-   const summary=row=>[row.title,row.platform,row.status,row.rating,row.notes,row.wikiUrl];
+   const summary=row=>[row.title,row.platform,row.notes,row.wikiUrl];
    if(!sameJson(summary(game),summary(next))){
     detail(next,{reveal:false,journalDraft:journalText.value});
     return;
    }
    if(!sameJson(game.journal,next.journal))drawJournal(next.journal);
    game=next;
+   tracking.refresh(game);
    artwork.update(game);
    const labels=new Set(Array.isArray(game.platformLabels)?game.platformLabels:[]);
    for(const [name,input] of platformInputs)if(!pendingLabels.has(name))input.checked=labels.has(name);
@@ -247,7 +261,7 @@ export function createGamesView({store,backups=null,coverButton}){
   const rating=mediaStarRating(existing?.rating,{editable:true,label:L().rating,onChange:()=>{dirty=true;}});
   const selectedShelf=existing?.shelf||(state.shelves.includes('Backlog')?'Backlog':state.shelves[0]);
   const shelf=h('select',{},state.shelves.map(name=>h('option',{value:name,selected:selectedShelf===name},name)));
-  const status=h('select',{},['Backlog','Playing','Completed','On hold','Dropped'].map(name=>
+  const status=h('select',{},GAME_STATUSES.map(name=>
    h('option',{value:name,selected:(existing?.status||'Backlog')===name},name)));
   const error=h('p',{class:'form-error library-editor-error',role:'alert'});
   const lookupStatus=h('p',{class:'hint library-editor-lookup-status',role:'status'});
@@ -419,8 +433,9 @@ export function createGamesView({store,backups=null,coverButton}){
   else if(!page||page.entryId){page=null;render();}
  }
  store.subscribe(event=>{
-  if(event.type==='change'&&event.source==='sync'&&event.tables?.includes('settings')&&
-     (!event.ids||event.ids.includes(KEY)))void refreshFromCloud().catch(console.warn);
+  if(event.type!=='change'||event.source!=='sync'||!event.tables?.includes('settings'))return;
+  if(!event.ids||event.ids.includes(KEY))void refreshFromCloud().catch(console.warn);
+  else if(state.games.some(row=>event.ids.includes(row.coverRef)))void refreshCovers().catch(console.warn);
  });
  return {el,mount:load,async reloadArtwork(){state={...state,...await store.getSetting(KEY)};await covers.prime(state.games);if(!page)render();},show:()=>{if(!dirty)render();void refreshCovers().catch(console.warn);},hide:()=>{},
    async canNavigate(){if(!dirty)return true;const discard=await confirmDialog({title:L().cancel,message:language()==='es'?'Se perderán los cambios no guardados.':'Discard unsaved game changes?',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true});if(discard){dirty=false;page=null;render();}return discard;},

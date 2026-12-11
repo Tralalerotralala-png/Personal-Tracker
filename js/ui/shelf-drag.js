@@ -144,7 +144,7 @@ export function createShelfOrder({host,focusRoot=host,language,reorder}){
  }
  function target(node,name){node.dataset.shelfOrder=name;return node;}
  function handle(name,{inline=false,disabled=false}={}){
-  const button=h('button',{type:'button',class:'btn small shelf-order-handle'+(inline?' shelf-header-handle':''),
+  const button=h('button',{type:'button',class:inline?'shelf-order-handle shelf-header-handle':'btn small shelf-order-handle',
    dataset:{shelfGrip:name},disabled,'aria-label':tr('Reorder '+name,'Reordenar '+name),
    'aria-keyshortcuts':'ArrowUp ArrowDown',
    title:tr('Hold and drag to reorder, or use the Up and Down keys.','Mantén pulsado y arrastra, o usa las flechas arriba y abajo.'),
@@ -180,8 +180,7 @@ export function createShelfOrder({host,focusRoot=host,language,reorder}){
     const order=targets().map(node=>node.dataset.shelfOrder);
     void move(name,order[order.indexOf(name)+(event.key==='ArrowUp'?-1:1)],true);
    }},
-   inline?h('span',{class:'shelf-grip-dots','aria-hidden':'true'}):'↕',
-   inline?tr('Hold to drag','Mantén y arrastra'):null);
+   inline?h('span',{class:'shelf-grip-dots','aria-hidden':'true'}):'↕');
   return button;
  }
  return {target,handle};

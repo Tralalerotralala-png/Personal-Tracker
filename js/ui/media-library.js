@@ -8,7 +8,7 @@ import { language } from './language.js';
 import { uuid } from '../data/util.js';
 import {createCoverStorage} from '../data/media-covers.js';
 import { createGamesView } from './games.js';
-import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaPageHeader, mediaStarRating } from './media-art.js';
+import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaEntryTracking, mediaPageHeader, mediaStarRating } from './media-art.js';
 import { parseSongbridgeCsv, planSongbridgeImport, exportSongbridgeCsv, SONG_CSV_LIMIT } from './songbridge-import.js';
 const KEY='other_media_library_v1';
 const KINDS=['books','films','albums'];
@@ -589,9 +589,22 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
      dirty=false;page=null;render();
     }catch(error){console.error('Could not delete media entry',error);toast(language()==='es'?'No se pudo eliminar.':'Could not delete entry.');}
    }},L().delete)];
+  const tracking=mediaEntryTracking({row,language,statusLabel:L().status,ratingLabel:L().rating,
+   statusOptions:names[kind].en.map((value,index)=>[value,names[kind][language()][index]]),
+   save:async(field,value)=>{
+    const id=row.id;
+    await commit(draft=>{
+     const existing=draft[kind].find(item=>item.id===id);
+     if(!existing)throw Error('Media entry no longer exists');
+     existing[field]=value;
+    });
+    row=data[kind].find(item=>item.id===id);
+    if(active===kind&&page?.entry?.id===id&&!page.editing)page.entry=row;
+    return row;
+   }});
   return mediaDetailLayout({
-   stage,title:row.title,byline:row.creator||'—',status:`${L().status}: ${row.status||'—'}`,
-   rating:row.rating,ratingLabel:L().rating,wiki:createLibraryWiki({store,kind,row,language}),
+   stage,title:row.title,byline:row.creator||'—',tracking:tracking.el,
+   wiki:createLibraryWiki({store,kind,row,language}),
    notes:h('p',{class:'media-notes'},row.notes||''),journal:journalPanel,actions,
    extras:kind==='albums'?[albumTracklistPanel(row),albumSongPanel(row)]:[interiorGallery],
   });

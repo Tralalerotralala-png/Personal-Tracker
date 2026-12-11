@@ -1,6 +1,6 @@
 // Shared code-only catalogue artwork; uses the existing voxel/pixel-stack
 // renderer. No image APIs, remote assets, user-provided SVG, or personal data.
-import { h } from './dom.js';
+import { h, openSheet, replace } from './dom.js';
 import { hash32 } from './pixel-icon.js';
 import { renderLayeredSprite } from './sprite-stack.js';
 
@@ -143,15 +143,74 @@ export function mediaEditorForm({className,onInput,main,side}){
 }
 
 // All Library entries share the same heading, actions and information order.
-export function mediaDetailLayout({stage,title,byline,bylineControl,status,rating,ratingLabel,wiki,notes,journal,actions,extras=[]}){
+export function mediaDetailLayout({stage,title,byline,bylineControl,tracking,wiki,notes,journal,actions,extras=[]}){
  const description=h('p',{},byline);
  return h('section',{class:'media-detail game-detail'},stage,
   h('div',{class:'media-detail-info'},
    h('div',{class:'media-detail-heading'},h('h2',{},title),h('div',{class:'inline-actions'},actions)),
    bylineControl?h('div',{class:'media-detail-byline'},description,bylineControl):description,
-   h('p',{},status),
-   h('div',{class:'media-rating-detail'},h('span',{},ratingLabel),mediaStarRating(rating,{label:ratingLabel}).el),
+   tracking,
    wiki,notes,journal,extras));
+}
+
+export function mediaEntryTracking({row,language,statusLabel,ratingLabel,statusOptions,save}){
+ const es=language()==='es';
+ let current;
+ const quickButton=(field,label)=>h('button',{
+  class:'media-quick-value media-quick-'+field,type:'button',
+  title:es?'Haz doble clic para editar '+label.toLowerCase():'Double-click to edit '+label.toLowerCase(),
+  ondblclick:()=>edit(field),
+  onclick:event=>{
+   if(event.detail===0||event.pointerType==='touch'||event.sourceCapabilities?.firesTouchEvents)edit(field);
+  },
+ });
+ const status=quickButton('status',statusLabel),rating=quickButton('rating',ratingLabel);
+ function refresh(next){
+  if(!current||next.status!==current.status){
+   const label=statusOptions.find(([value])=>value===next.status)?.[1]||next.status||'—';
+   status.textContent=statusLabel+': '+label;
+  }
+  if(!current||next.rating!==current.rating){
+   replace(rating,h('span',{},ratingLabel),mediaStarRating(next.rating,{label:ratingLabel}).el);
+  }
+  current=next;
+ }
+ refresh(row);
+
+ function edit(field){
+  if(document.querySelector('.library-quick-edit[open]'))return;
+  const isRating=field==='rating',label=isRating?ratingLabel:statusLabel;
+  const options=statusOptions.some(([value])=>value===current.status)||!current.status
+   ?statusOptions:[[current.status,current.status],...statusOptions];
+  const select=isRating?null:h('select',{'aria-label':statusLabel,autofocus:true},
+   options.map(([value,name])=>h('option',{value,selected:value===current.status},name)));
+  const stars=isRating?mediaStarRating(current.rating,{editable:true,label:ratingLabel}):null;
+  stars?.el.querySelector('input[type=number]').setAttribute('autofocus','');
+  const error=h('p',{class:'form-error',role:'alert'});
+  const submit=h('button',{class:'btn primary',type:'submit'},es?'Guardar':'Save');
+  let sheet;
+  const form=h('form',{class:'form',novalidate:true,onsubmit:async event=>{
+   event.preventDefault();
+   if(submit.disabled)return;
+   error.textContent='';
+   const value=isRating?stars.getValue():select.value;
+   if(isRating&&value!==null&&ratingNumber(value)===null){
+    error.textContent=es?'Usa una calificación de 0 a 10, en pasos de 0,1.':'Enter a rating from 0 to 10 in steps of 0.1.';
+    return;
+   }
+   submit.disabled=true;
+   try{
+    refresh(await save(field,value));
+    sheet.close();
+   }catch(cause){
+    console.warn('Could not save library field',cause);
+    error.textContent=es?'No se pudo guardar.':'Could not save your change.';
+   }finally{submit.disabled=false;}
+  }},stars?.el||select,error,
+  h('div',{class:'inline-actions'},submit,h('button',{class:'btn ghost',type:'button',onclick:()=>sheet.close()},es?'Cancelar':'Cancel')));
+  sheet=openSheet({title:(es?'Editar ':'Edit ')+label.toLowerCase(),body:form,size:'small library-quick-edit'});
+ }
+ return {el:[h('p',{},status),h('div',{class:'media-rating-detail'},rating)],refresh};
 }
 
 // One precise 0–10 rating treatment for all four Library categories.
@@ -176,7 +235,7 @@ export function mediaStarRating(value,{editable=false,label='Rating',onChange=nu
   stars.title=detail+(shown===null?'':' · '+(shown/2).toFixed(2)+' / 5 stars');
  }
  if(!editable){
-  const el=h('div',{class:'media-star-rating media-star-readonly','aria-label':label},stars,output);
+  const el=h('span',{class:'media-star-rating media-star-readonly'},stars,output);
   draw();return {el,getValue:()=>selected};
  }
  const range=h('input',{class:'media-stars-range',type:'range',min:0,max:10,step:0.1,

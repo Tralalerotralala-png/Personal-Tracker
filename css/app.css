@@ -2605,10 +2605,13 @@ button.w-forecast-day:hover,button.w-forecast-day:focus-visible{border-color:var
 .game-shelf-heading{display:flex;flex:1;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0}
 .media-library-view .game-shelf-head h3{font-size:.99rem;margin:0;min-width:0;overflow-wrap:anywhere}
 .game-shelf-count{font-size:.75rem;font-variant-numeric:tabular-nums;color:var(--ink-dim)}
-.game-shelf-head .shelf-header-handle{display:inline-flex;align-items:center;justify-content:center;
- flex:0 0 auto;gap:7px;margin-inline-start:auto;min-height:36px;padding-inline:10px}
-.shelf-grip-dots{width:10px;height:14px;flex:0 0 10px;background:radial-gradient(circle,currentColor 1px,transparent 1.5px) 0 0/5px 5px}
-@media(pointer:coarse){.game-shelf-head .shelf-header-handle{min-height:44px}}
+.game-shelf-head .shelf-header-handle{display:inline-grid;place-items:center;flex:none;margin-inline-start:auto;
+ width:26px;height:26px;padding:0;border:0;background:transparent;color:var(--ink)}
+.shelf-grip-dots{width:8px;height:12px;opacity:.28;
+ background:radial-gradient(circle,currentColor 1px,transparent 1.4px) 0 0/4px 4px}
+.shelf-header-handle:is(:hover:not(:disabled),:focus-visible) .shelf-grip-dots,
+.shelf-order-source .shelf-grip-dots{opacity:1}
+@media(pointer:coarse){.game-shelf-head .shelf-header-handle{width:44px;height:44px}}
 .media-library-view .game-cover-grid{grid-template-columns:repeat(auto-fill,minmax(105px,138px));
  gap:21px 17px;justify-content:start;align-items:end}
 .media-library-view .game-book{padding:4px 3px 8px;border-radius:2px;gap:9px;align-self:end}
@@ -2992,6 +2995,10 @@ button.w-forecast-day:hover,button.w-forecast-day:focus-visible{border-color:var
 /* Exact-decimal star ratings. The filled copy is clipped to score / 10,
    producing true partial stars (9.7 / 10 = 4.85 / 5 stars). */
 .media-rating-detail{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.media-quick-value{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px;padding:0;
+ color:inherit;background:none;border:0;font:inherit;text-align:start;cursor:pointer}
+.media-quick-value:is(:hover,:focus-visible){text-decoration:underline dotted;text-underline-offset:4px}
+.library-quick-edit .form-error:empty{display:none}
 .media-star-rating{display:inline-flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0;
  color:var(--ink);font-size:.9rem}
 .media-stars{position:relative;display:inline-block;white-space:nowrap;flex:none;
