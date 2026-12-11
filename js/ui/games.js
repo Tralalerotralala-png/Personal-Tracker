@@ -172,16 +172,17 @@ export function createGamesView({store,backups=null,client=null}){
   const platformChoices=h('div',{class:'game-platform-choices game-platform-detail-choices'});
   replace(platformChoices,...GAME_PLATFORMS.map(name=>h('label',{class:'game-platform-choice',style:'display:flex;align-items:center;gap:7px;padding:6px 8px;border:1px solid var(--border-color,#8885);border-radius:6px;'},
    h('input',{type:'checkbox',checked:selectedPlatformLabels.has(name),onchange:async event=>{
-    const enabled=event.currentTarget.checked;
+    const checkbox=event.currentTarget;
+    const enabled=checkbox.checked;
     if(enabled)selectedPlatformLabels.add(name);else selectedPlatformLabels.delete(name);
-    event.currentTarget.disabled=true;
+    checkbox.disabled=true;
     try{
      state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===game.id?{...row,platformLabels:[...selectedPlatformLabels]}:row)}),state);
      const latest=state.games.find(row=>row.id===game.id);
      if(latest)detail(latest);
     }catch(error){
      if(enabled)selectedPlatformLabels.delete(name);else selectedPlatformLabels.add(name);
-     event.currentTarget.checked=!enabled;event.currentTarget.disabled=false;
+     checkbox.checked=!enabled;checkbox.disabled=false;
      toast(language()==='es'?'No se pudo guardar la etiqueta.':'Could not save this platform label.');
     }
    }}),h('span',{},name))));
