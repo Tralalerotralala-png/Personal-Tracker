@@ -778,12 +778,20 @@ for width,height in [(390,844),(1280,900)]:
                 const pose=new DOMMatrix(transform);
                 return pose.m41*direction>1 && pose.m13*direction<-.02 && pose.m42<-4;
             }""",arg=[cover_handle,direction])
-        expect(cover_art).to_have_css("animation-name","none")
+        expect(cover_art).to_have_css("animation-name","mediaCoverDrift")
+        start_drift=cover_art.evaluate("el=>parseFloat(getComputedStyle(el).translate.split(' ')[1]||0)")
+        page.wait_for_function("""([art,start])=>{
+            const drift=parseFloat(getComputedStyle(art).translate.split(' ')[1]||0);
+            return Math.abs(drift-start)>0.35;
+        }""",arg=[cover_handle,start_drift],timeout=7000)
         cover_tile.locator("span").last.hover()
+        expect(cover_art).to_have_css("animation-play-state","paused")
+        expect(cover_art).to_have_css("--cover-drift-distance","0px")
         expect(cover_art).to_have_css("transform","none")
         page.emulate_media(reduced_motion="reduce")
         page.mouse.move(bounds["x"]+bounds["width"]*0.22,bounds["y"]+bounds["height"]*0.25)
         expect(cover_tile.and_(page.locator(".cover-floating"))).to_have_count(0)
+        expect(cover_art).to_have_css("animation-name","none")
         expect(cover_art).to_have_css("transform","none")
         page.emulate_media(reduced_motion="no-preference")
         cover_tile.click()

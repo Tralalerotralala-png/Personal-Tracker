@@ -2833,17 +2833,24 @@ button.w-forecast-day:hover,button.w-forecast-day:focus-visible{border-color:var
  .media-library-view .media-category-tabs .btn:focus-visible .media-pixel-icon>svg{
   animation:mediaTabTumble .75s cubic-bezier(.19,.73,.2,1) both}
 }
-/* The cover follows the pointer with a soft lift, while its button stays put. */
+/* Keep the idle drift separate from the pointer tilt and ease it out from any point in the loop. */
+@property --cover-drift-distance{syntax:"<length>";inherits:false;initial-value:0px}
+@keyframes mediaCoverDrift{
+ from,to{translate:0 0}
+ 50%{translate:0 calc(-1 * var(--cover-drift-distance,0px))}}
 .media-library-view .game-cover-grid{grid-template-columns:repeat(auto-fill,minmax(136px,166px));
  gap:24px 20px;justify-content:start}
 .media-library-view .game-book{min-width:0;max-width:166px;perspective:900px}
 .media-library-view .game-book .library-cover-art{
  display:block;object-fit:cover;width:100%;max-width:100%;pointer-events:none;
  box-shadow:5px 6px 0 #0008,0 0 0 1px var(--edge-hi);
- transition:transform 500ms cubic-bezier(.22,.61,.36,1),box-shadow 450ms ease}
+ animation:mediaCoverDrift 5.6s ease-in-out infinite paused;
+ transition:transform 500ms cubic-bezier(.22,.61,.36,1),box-shadow 450ms ease,--cover-drift-distance 500ms ease}
 .media-library-view .game-book .library-cover-art>img{object-fit:cover}
 .media-library-view .game-book.cover-floating{z-index:5}
 .media-library-view .game-book.cover-floating .library-cover-art{
+ --cover-drift-distance:2px;
+ animation-play-state:running;
  transform:translate3d(calc(var(--cover-pointer-x,0)*3px),calc(-5px + var(--cover-pointer-y,0)*2px),0)
   rotateX(calc(var(--cover-pointer-y,0)*-4deg)) rotateY(calc(var(--cover-pointer-x,0)*4deg));
  box-shadow:0 9px 17px #0006,0 0 14px color-mix(in srgb,var(--accent) 17%,transparent),0 0 0 1px var(--edge-hi)}
@@ -2881,11 +2888,11 @@ button.w-forecast-day:hover,button.w-forecast-day:focus-visible{border-color:var
 }
 @media(prefers-reduced-motion:reduce){
  .media-library-view .media-category-tabs .media-pixel-icon>svg{animation:none!important;transform:none!important}
- .media-library-view .game-book .library-cover-art{transition:none!important;transform:none!important}
+ .media-library-view .game-book .library-cover-art{animation:none!important;transition:none!important;transform:none!important}
 }
 .reduce-animations .media-library-view .media-category-tabs .media-pixel-icon>svg{animation:none!important;transform:none!important}
 :is(.reduce-animations,[data-sprite-motion="static"]) .media-library-view .game-book .library-cover-art{
- transition:none!important;transform:none!important}
+ animation:none!important;transition:none!important;transform:none!important}
 
 /* Privately attached book pages. Two readable images are shown together
    without placing copyrighted or personal images in the public source tree. */

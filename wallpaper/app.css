@@ -749,8 +749,10 @@ button.w-forecast-day{appearance:none;font:inherit;color:inherit;cursor:pointer;
 }/* Category icons use front-on voxels at rest{gap:9px;align-items:center;flex-wrap:wrap}
 @keyframes mediaTabTumble{0%{transform:rotateX(0) rotateY(0) rotateZ(0) scale(1)}28%{transform:rotateX(12deg) rotateY(-25deg) rotateZ(-9deg) scale(1.13)}57%{transform:rotateX(-12deg) rotateY(24deg) rotateZ(8deg) scale(1.12)}78%{transform:rotateX(6deg) rotateY(-12deg) rotateZ(-4deg) scale(1.08)}100%{transform:rotateX(0) rotateY(0) rotateZ(0) scale(1)}}
 @media(hover:hover) and (pointer:fine){
-}/* The cover follows the pointer with a soft lift{grid-template-columns:repeat(auto-fill,minmax(136px,166px));
- gap:24px 20px;justify-content:start}/* Optical hub: accurate larger through-hole,silver-clear molded plastic rim{position:absolute;
+}
+/* Keep the idle drift separate from the pointer tilt and ease it out from any point in the loop. */
+@property --cover-drift-distance{syntax:"<length>";inherits:false;initial-value:0px}
+@keyframes mediaCoverDrift{from,to{translate:0 0}50%{translate:0 calc(-1 * var(--cover-drift-distance,0px))}}/* Optical hub: accurate larger through-hole,silver-clear molded plastic rim{position:absolute;
  background:
   repeating-radial-gradient(circle at center,#f6f8ff17 0 2px,#11182726 3px 4px,#c0ccff16 5px 6px),
   conic-gradient(from 17deg,#293b5b 0deg,#accbe5 35deg,#9984b5 69deg,#d4b4e5 97deg,
@@ -760,7 +762,7 @@ button.w-forecast-day{appearance:none;font:inherit;color:inherit;cursor:pointer;
 }
 @media(prefers-reduced-motion:reduce){
 }:is(.reduce-animations{
- transition:none!important;transform:none!important}
+ animation:none!important;transition:none!important;transform:none!important}
 @media(max-width:420px){
 }
 @media(prefers-reduced-motion:reduce){}/* Interior artwork is displayed as two independent page cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
