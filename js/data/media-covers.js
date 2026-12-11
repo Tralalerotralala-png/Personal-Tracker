@@ -19,6 +19,44 @@ export function createCoverStorage(store){
   const value=await store.getSetting(ref);
   return isStoredCover(value)?value:'';
  }
+ async function download(url){
+  if(typeof url!=='string'||!/^https:\/\/[^\s]+$/i.test(url))throw new Error('A secure cover URL is required.');
+  const response=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer'});
+  if(!response.ok)throw new Error('Cover download failed ('+response.status+').');
+  const blob=await response.blob();
+  if(!/^image\/(?:png|jpeg|webp)$/i.test(blob.type)||blob.size>12*1024*1024)throw new Error('Unsupported or oversized cover image.');
+  const bitmap=await createImageBitmap(blob);
+  try{
+   const canvas=document.createElement('canvas'),context=canvas.getContext('2d');
+   if(!context)throw new Error('Cover image conversion is unavailable.');
+   for(const maxSide of [640,520,420]){
+    const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+    canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    context.clearRect(0,0,canvas.width,canvas.height);
+    context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    for(const quality of [.82,.68,.54,.42]){
+     const encoded=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',quality));
+     if(!encoded)throw new Error('Cover image conversion failed.');
+     if(encoded.size<=MEDIA_COVER_MAX_BYTES){
+      return await new Promise((resolve,reject)=>{
+       const reader=new FileReader();
+       reader.onload=()=>resolve(String(reader.result||''));
+       reader.onerror=reject;
+       reader.readAsDataURL(encoded);
+      });
+     }
+    }
+   }
+   throw new Error('Cover image is too large after compression.');
+  }finally{bitmap.close?.();}
+ }
+ async function storeDownloaded(ref,image){
+  if(!isRef(ref)||!isStoredCover(image))throw new Error('Invalid downloaded cover.');
+  await store.setSetting(ref,image);
+  cache.set(ref,image);
+  return ref;
+ }
  return {
   source(row){return legacyCover(row?.cover)||cache.get(refOf(row))||'';},
   async prime(rows){
@@ -31,6 +69,8 @@ export function createCoverStorage(store){
    }));
    return changed;
   },
+  download,
+  storeDownloaded,
   async resolve(row){
    const direct=legacyCover(row?.cover);
    if(direct)return direct;
