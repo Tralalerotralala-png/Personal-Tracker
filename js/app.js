@@ -787,6 +787,9 @@ replace(root, h('a', { class: 'skip-link', href: '#main', onclick: e => { e.prev
   store.adapter.kind==='memory'?h('div',{class:'temporary-storage-banner',role:'alert'},'Temporary device storage: changes may disappear after a refresh. Export a backup before leaving this page.'):null,
   ctx.offlineAuthorized?h('div',{class:'verified-offline-banner',role:'status'},'Offline device mode: previously verified account data is available. Uploads resume when you reconnect.'):null,
   main,nav,audioPlayer.el);
+const measureHeader=()=>root.style.setProperty('--shell-header-height',header.offsetHeight+'px');
+measureHeader();
+if(typeof ResizeObserver==='function')new ResizeObserver(measureHeader).observe(header);
 function refreshShellIconStyle(){
   applyNavIconChoices();refreshPackIcon();
   const style=currentIconStyle();

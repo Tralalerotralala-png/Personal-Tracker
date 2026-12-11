@@ -128,6 +128,20 @@ export function mediaCollectionToolbar({viewLabel,newShelfLabel,addLabel,onToggl
    action(addLabel,onAdd,true)));
 }
 
+export function mediaPageHeader({title,backLabel,onBack,save,error}){
+ const head=h('div',{class:'game-page-head'},
+  h('button',{class:'btn small',type:'button',onclick:onBack},backLabel),
+  h('h2',{},title),save);
+ return save?h('header',{class:'library-editor-header'},head,error):head;
+}
+
+export const mediaEditorField=(label,control)=>h('label',{class:'media-field'},h('span',{},label),control);
+
+export function mediaEditorForm({className,onInput,main,side}){
+ return h('div',{class:'form library-editor-form '+className,oninput:onInput},
+  h('div',{class:'library-editor-column'},main),h('div',{class:'library-editor-column'},side));
+}
+
 // All Library entries share the same heading, actions and information order.
 export function mediaDetailLayout({stage,title,byline,bylineControl,status,rating,ratingLabel,wiki,notes,journal,actions,extras=[]}){
  const description=h('p',{},byline);

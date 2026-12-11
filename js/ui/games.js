@@ -7,7 +7,7 @@ import { language } from './language.js';
 import { uuid } from '../data/util.js';
 import { sameJson } from '../data/library-sync.js';
 import {createCoverStorage} from '../data/media-covers.js';
-import { mediaIcon, mediaCollectionToolbar, mediaDetailLayout, mediaStarRating } from './media-art.js';
+import { mediaIcon, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaPageHeader, mediaStarRating } from './media-art.js';
 import { createGameBackupPanel } from './game-backup-panel.js';
 const KEY='game_library_v1';
 const TEXT={en:{title:'Game Library',add:'Add game',empty:'Your shelves are empty. Add a game to begin.',shelf:'Shelf',notes:'Notes',status:'Status',platform:'Platform',cover:'Cover URL (HTTPS)',upload:'Or upload a cover (up to 120 KB)',save:'Save',delete:'Delete',lookup:'Look up cover',grid:'Grid view',wood:'Bookshelves',edit:'Edit',rating:'Rating (optional)',newShelf:'New shelf',name:'Title',cancel:'Cancel'},es:{title:'Biblioteca de juegos',add:'Agregar juego',empty:'Tus estantes están vacíos. Agrega un juego para empezar.',shelf:'Estante',notes:'Notas',status:'Estado',platform:'Plataforma',cover:'URL de portada (HTTPS)',upload:'O subir portada (máximo 120 KB)',save:'Guardar',delete:'Eliminar',lookup:'Buscar portada',grid:'Vista de cuadrícula',wood:'Estantes',edit:'Editar',rating:'Calificación (opcional)',newShelf:'Nuevo estante',name:'Título',cancel:'Cancelar'}};
@@ -75,11 +75,11 @@ export function createGamesView({store,backups=null,coverButton}){
  async function closePageFromHistory(){if(dirty&&!await confirmDialog({title:L().cancel,message:language()==='es'?'Se perderán los cambios no guardados.':'Discard unsaved changes?',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true})){history.pushState({...history.state,trackerLibraryPage:'games'},'');return;}dirty=false;page=null;render();}
  window.addEventListener('popstate',event=>{if(page&&event.state?.trackerLibraryPage!=='games')void closePageFromHistory();});
  async function goBack(){if(history.state?.trackerLibraryPage==='games'){history.back();return;}await closePageFromHistory();}
- function showPage(body,title,editing=false){
+ function showPage(body,title,{save,error}={}){
   if(!page)history.pushState({...history.state,trackerLibraryPage:'games'},'');
+  const editing=Boolean(save);
   const backLabel=editing?L().cancel:language()==='es'?'Volver':'Back';
-  const back=h('button',{class:'btn small',type:'button',onclick:goBack},backLabel);
-  const head=h('div',{class:'game-page-head'},back,h('h2',{},title));
+  const head=mediaPageHeader({title,backLabel,onBack:goBack,save,error});
   const content=h('div',{class:'game-page-body'},body);
   function renderPage(){if(head.parentNode!==el)replace(el,head,content);}
   page={render:renderPage,editing};renderPage();
@@ -237,39 +237,105 @@ export function createGamesView({store,backups=null,coverButton}){
   page.entryId=id;
   page.refresh=refresh;
  }
- async function editor(existing=null){const title=h('input',{type:'text',maxlength:120,value:existing?.title||'',required:true});
- const selectedPlatforms=new Set(Array.isArray(existing?.platformLabels)?existing.platformLabels:[]);
- const platformChoices=h('div',{class:'game-platform-choices',style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:6px;'});
- function renderPlatformChoices(){
-  replace(platformChoices,...GAME_PLATFORMS.map(name=>h('label',{class:'game-platform-choice',style:'display:flex;align-items:center;gap:7px;padding:5px 7px;border:1px solid var(--border-color,#8885);border-radius:6px;'},h('input',{type:'checkbox',checked:selectedPlatforms.has(name),onchange:e=>{if(e.target.checked)selectedPlatforms.add(name);else selectedPlatforms.delete(name);dirty=true;}}),h('span',{},name))));
- }
- renderPlatformChoices();
- const notes=h('textarea',{rows:6,maxlength:10000},existing?.notes||'');const coverUrl=h('input',{type:'url',placeholder:'https://…',value:existing?.cover?.startsWith('https:')?existing.cover:''});const upload=h('input',{type:'file',accept:'image/png,image/jpeg,image/webp'});const rating=mediaStarRating(existing?.rating,{editable:true,label:L().rating,onChange:()=>{dirty=true;}});const shelf=h('select',{},state.shelves.map(s=>h('option',{value:s,selected:(existing?.shelf||(state.shelves.includes('Backlog')?'Backlog':state.shelves[0]))===s},s)));const status=h('select',{},['Backlog','Playing','Completed','On hold','Dropped'].map(s=>h('option',{value:s,selected:(existing?.status||'Backlog')===s},s)));const feedback=h('p',{class:'hint'});
- const form=h('div',{class:'form game-editor-form'},h('label',{},L().name),title,h('label',{},'Platforms shown on cover (toggle any combination)'),platformChoices,h('label',{},L().shelf),shelf,h('label',{},L().status),status,h('label',{},L().rating),rating.el,h('label',{},L().cover),coverUrl,h('button',{class:'btn small',onclick:async()=>{
-  const q=title.value.trim();if(!q){feedback.textContent='Enter a game title first.';return;}
-  feedback.textContent='Searching Wikipedia…';try{const url=`https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q+' video game')}&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=400&format=json&origin=*`;const r=await fetch(url);if(!r.ok)throw new Error('Search unavailable');const data=await r.json();const pages=Object.values(data.query?.pages||{}).filter(p=>p.thumbnail?.source);if(!pages.length){feedback.textContent='No cover found. Paste a cover URL or upload one.';return;}const first=pages[0];coverUrl.value=first.thumbnail.source;feedback.textContent=`Found image from Wikipedia: ${first.title}. Check that it is the right cover.`;}catch{feedback.textContent='Cover search unavailable. Paste an HTTPS URL or upload an image.';}
- }},L().lookup),h('label',{},L().upload),upload,h('label',{},L().notes),notes,feedback);
- const saveButton=h('button',{class:'btn primary',type:'button',onclick:async()=>{
- if(!title.value.trim()){feedback.textContent='Title required.';return;}
- let image=existing?.cover||'';
- if(coverUrl.value.trim()){image=safeUrl(coverUrl.value.trim());if(!image){feedback.textContent='Cover URL must start with HTTPS.';return;}}
- if(upload.files?.length){const file=upload.files[0];if(file.size>120*1024||!['image/png','image/jpeg','image/webp'].includes(file.type)){feedback.textContent='Choose a PNG, JPEG or WebP smaller than 120 KB.';return;}
- image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});}
- const value=rating.getValue();
- if(value!==null&&(!Number.isFinite(value)||value<0||value>10||Math.abs(value*10-Math.round(value*10))>1e-8)){feedback.textContent='Rating must be from 0 to 10 in tenth-point steps.';return;}
- let prepared;
- try{
-  prepared=await covers.prepare(existing,image);
-  const item={...existing,id:existing?.id||uuid(),title:clean(title.value,120),platform:[...selectedPlatforms].join(', '),platformLabels:[...selectedPlatforms],notes:clean(notes.value,10000),...prepared,shelf:shelf.value,status:status.value,rating:value,journal:existing?.journal||[],lastOpened:existing?.lastOpened||null,showPlatformLabels:false};
-  const next={...state,games:[...state.games]};const ix=next.games.findIndex(g=>g.id===item.id);if(ix>=0)next.games[ix]=item;else next.games.push(item);
-  await save(next);
-  if(existing?.coverRef!==item.coverRef)await cleanupCover(existing?.coverRef);
-  dirty=false;detail(state.games.find(game=>game.id===item.id)||item,{reveal:!existing});toast(L().save);
- }catch{if(prepared?.coverRef!==existing?.coverRef)await cleanupCover(prepared?.coverRef);dirty=true;feedback.textContent='Could not save. Try a smaller cover image.';}
- }},L().save);
- form.addEventListener('input',()=>{dirty=true;});
- showPage(h('div',{class:'game-editor-layout'},form,h('div',{class:'game-editor-actions'},saveButton)),existing?`${L().edit}: ${existing.title}`:L().add,true);
+ function editor(existing=null){
+  const es=language()==='es';
+  const field=mediaEditorField;
+  const title=h('input',{type:'text',maxlength:120,value:existing?.title||'',required:true});
+  const notes=h('textarea',{rows:4,maxlength:10000},existing?.notes||'');
+  const coverUrl=h('input',{type:'url',placeholder:'https://…',value:existing?.cover?.startsWith('https:')?existing.cover:''});
+  const upload=h('input',{type:'file',accept:'image/png,image/jpeg,image/webp'});
+  const rating=mediaStarRating(existing?.rating,{editable:true,label:L().rating,onChange:()=>{dirty=true;}});
+  const selectedShelf=existing?.shelf||(state.shelves.includes('Backlog')?'Backlog':state.shelves[0]);
+  const shelf=h('select',{},state.shelves.map(name=>h('option',{value:name,selected:selectedShelf===name},name)));
+  const status=h('select',{},['Backlog','Playing','Completed','On hold','Dropped'].map(name=>
+   h('option',{value:name,selected:(existing?.status||'Backlog')===name},name)));
+  const error=h('p',{class:'form-error library-editor-error',role:'alert'});
+  const lookupStatus=h('p',{class:'hint library-editor-lookup-status',role:'status'});
 
+  const selectedPlatforms=new Set(Array.isArray(existing?.platformLabels)?existing.platformLabels:[]);
+  const platformCount=h('small');
+  function updatePlatformCount(){
+   platformCount.textContent=selectedPlatforms.size?selectedPlatforms.size+(es?' seleccionadas':' selected'):'';
+  }
+  updatePlatformCount();
+  const platformOptions=h('details',{class:'library-editor-options'},
+   h('summary',{},es?'Etiquetas de plataforma':'Platform labels',platformCount),
+   h('div',{class:'game-platform-choices game-editor-platform-choices'},
+    GAME_PLATFORMS.map(name=>h('label',{class:'game-platform-choice'},
+     h('input',{type:'checkbox',checked:selectedPlatforms.has(name),onchange:event=>{
+      if(event.target.checked)selectedPlatforms.add(name);else selectedPlatforms.delete(name);
+      updatePlatformCount();dirty=true;
+     }}),h('span',{},name)))));
+  const lookup=h('button',{class:'btn small',type:'button',onclick:async()=>{
+   const q=title.value.trim();
+   if(!q){lookupStatus.textContent=es?'Escribe primero el título.':'Enter a game title first.';return;}
+   lookupStatus.textContent=es?'Buscando en Wikipedia…':'Searching Wikipedia…';
+   try{
+    const url='https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch='+encodeURIComponent(q+' video game')+
+     '&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=400&format=json&origin=*';
+    const response=await fetch(url);
+    if(!response.ok)throw Error('Search unavailable');
+    const data=await response.json();
+    const match=Object.values(data.query?.pages||{}).find(candidate=>candidate.thumbnail?.source);
+    if(!match){lookupStatus.textContent=es?'No se encontró una portada.':'No cover found.';return;}
+    if(!lookup.isConnected)return;
+    coverUrl.value=match.thumbnail.source;
+    dirty=true;
+    lookupStatus.textContent=(es?'Verifica esta portada: ':'Check this cover: ')+match.title;
+   }catch{lookupStatus.textContent=es?'No se pudo buscar una portada.':'Cover search unavailable.';}
+  }},L().lookup);
+  const form=mediaEditorForm({className:'game-editor-form',onInput:()=>{dirty=true;},
+   main:[field(L().name,title),h('div',{class:'library-editor-pair'},field(L().shelf,shelf),field(L().status,status)),
+    h('div',{class:'media-field'},h('span',{},L().rating),rating.el),field(L().notes,notes)],
+   side:[h('div',{class:'library-editor-cover'},field(L().cover,coverUrl),lookup),
+    lookupStatus,field(L().upload,upload),platformOptions]});
+  const saveButton=h('button',{class:'btn primary',type:'button',onclick:async()=>{
+   error.textContent='';
+   if(!title.value.trim()){
+    error.textContent=es?'Escribe un título.':'Enter a title.';
+    title.focus();return;
+   }
+   const coverAddress=coverUrl.value.trim();
+   if(coverAddress&&!safeUrl(coverAddress)){
+    error.textContent=es?'La URL de portada debe comenzar con HTTPS.':'Cover URL must start with HTTPS.';
+    return;
+   }
+   const value=rating.getValue();
+   if(value!==null&&(!Number.isFinite(value)||value<0||value>10||Math.abs(value*10-Math.round(value*10))>1e-8)){
+    error.textContent=es?'Usa una calificación de 0 a 10, en pasos de 0,1.':'Enter a rating from 0 to 10 in steps of 0.1.';
+    return;
+   }
+   const file=upload.files?.[0];
+   if(file&&(file.size>120*1024||!['image/png','image/jpeg','image/webp'].includes(file.type))){
+    error.textContent=es?'Usa un PNG, JPEG o WebP de hasta 120 KB.':'Upload a PNG, JPEG or WebP up to 120 KB.';
+    return;
+   }
+   saveButton.disabled=true;
+   let prepared;
+   try{
+    let image=coverAddress||existing?.cover||'';
+    if(file)image=await new Promise((resolve,reject)=>{
+     const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);
+    });
+    prepared=await covers.prepare(existing,image);
+    const platformLabels=[...selectedPlatforms];
+    const platform=existing&&sameJson(platformLabels,existing.platformLabels||[])?existing.platform:platformLabels.join(', ');
+    const item={...existing,id:existing?.id||uuid(),title:clean(title.value,120),platform,platformLabels,
+     notes:clean(notes.value,10000),...prepared,shelf:shelf.value,status:status.value,rating:value,
+     journal:existing?.journal||[],lastOpened:existing?.lastOpened||null,showPlatformLabels:false};
+    const next={...state,games:[...state.games]};
+    const index=next.games.findIndex(game=>game.id===item.id);
+    if(index>=0)next.games[index]=item;else next.games.push(item);
+    await save(next);
+    if(existing?.coverRef!==item.coverRef)await cleanupCover(existing?.coverRef);
+    dirty=false;detail(state.games.find(game=>game.id===item.id)||item,{reveal:!existing});toast(L().save);
+   }catch(errorCause){
+    if(prepared?.coverRef!==existing?.coverRef)await cleanupCover(prepared?.coverRef);
+    console.warn('Could not save game',errorCause);
+    dirty=true;error.textContent=es?'No se pudo guardar el juego.':'Could not save the game.';
+   }finally{saveButton.disabled=false;}
+  }},L().save);
+  showPage(form,existing?L().edit+': '+existing.title:L().add,{save:saveButton,error});
  }
  function render(){if(page){page.render();return;}
  const header=mediaCollectionToolbar({

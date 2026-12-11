@@ -719,6 +719,7 @@ for width,height in [(390,844),(1280,900)]:
           el.files=transfer.files;el.dispatchEvent(new Event('change',{bubbles:true}));
         }""")
         # Two harmless canvas-made page images. They stay in local metadata.
+        page.locator(".media-editor .library-editor-options summary").click()
         page.locator(".media-interior-editor input[type=file]").evaluate("""async el=>{
           const canvas=document.createElement('canvas');canvas.width=12;canvas.height=12;
           const ctx=canvas.getContext('2d');
@@ -733,7 +734,7 @@ for width,height in [(390,844),(1280,900)]:
         }""")
         page.locator(".media-interior-edit-item").first.wait_for(state="visible",timeout=10000)
         assert page.locator(".media-interior-edit-item").count()==2
-        page.locator(".media-editor + .btn.primary").click()
+        page.locator(".library-editor-header").get_by_role("button",name="Save",exact=True).click()
         page.locator(".media-case-books .media-mini-right img").wait_for(state="visible",timeout=10000)
         assert page.locator(".media-case-books .media-case-disc").count()==0
         assert page.locator(".media-case-books .media-case-front .media-case-badge").count()==0
@@ -772,7 +773,7 @@ for width,height in [(390,844),(1280,900)]:
         page.locator(".media-editor input[type=text]").first.fill("Example TV Series")
         page.locator(".media-editor input[type=number]").fill("4.0")
         page.locator(".media-editor select").nth(1).select_option("series")
-        page.locator(".media-editor + .btn.primary").click()
+        page.locator(".library-editor-header").get_by_role("button",name="Save",exact=True).click()
         page.locator(".media-case-films .media-case-disc").first.wait_for(state="visible",timeout=10000)
         assert "mediaOpticalDiscReveal" in page.locator(".media-case-films .media-case-disc").evaluate("(el)=>getComputedStyle(el).animationName")
         assert "mediaDvdCoverReveal" in page.locator(".media-case-films .media-case-front").evaluate("(el)=>getComputedStyle(el).animationName")
@@ -780,7 +781,7 @@ for width,height in [(390,844),(1280,900)]:
         page.locator(".media-detail-info").get_by_role("button",name="Edit",exact=True).click()
         page.locator(".media-editor input[type=number]").fill("9.7")
         page.locator(".media-editor select").first.select_option("Watched")
-        page.locator(".media-editor + .btn.primary").click()
+        page.locator(".library-editor-header").get_by_role("button",name="Save",exact=True).click()
         page.locator(".media-detail-info").wait_for(state="visible",timeout=10000)
         assert "9.7 / 10" in page.locator(".media-detail-info .media-stars-score").inner_text()
         assert page.locator(".media-detail-info .media-stars-filled").evaluate("(el)=>el.style.width")=="97%"
@@ -813,7 +814,7 @@ for width,height in [(390,844),(1280,900)]:
         more.locator("summary").click()
         page.locator(".media-library-view > .media-collection-toolbar .btn.primary").click()
         page.locator(".media-editor input[type=text]").first.fill("Example Album")
-        page.locator(".media-editor + .btn.primary").click()
+        page.locator(".library-editor-header").get_by_role("button",name="Save",exact=True).click()
         page.locator(".media-case-albums .media-vinyl-record").wait_for(state="visible",timeout=10000)
         assert page.locator(".media-case-albums .media-vinyl-record").count()==1
         assert page.locator(".media-case-albums .media-case-disc").count()==0
@@ -914,9 +915,16 @@ for width,height in [(390,844),(1280,900)]:
         assert page.locator(".games-view .game-detail").is_visible(),"Replay must keep the selected game open"
         page.wait_for_function("()=>window.gameRevealProbe.starts>0")
         game_heading.get_by_role("button",name="Edit",exact=True).click()
+        game_editor=page.locator(".game-editor-form")
+        game_save=page.locator(".games-view .library-editor-header").get_by_role("button",name="Save",exact=True)
+        expect(game_save).to_be_in_viewport()
+        assert game_save.bounding_box()["y"]<game_editor.bounding_box()["y"],"Save belongs above the editor"
+        expect(game_editor.locator(".library-editor-options")).to_have_js_property("open",False)
+        game_editor.locator(".library-editor-options summary").click()
         page.locator(".game-editor-form").get_by_role("checkbox",name="PS4",exact=True).check()
-        game_save=page.locator(".game-editor-actions").get_by_role("button",name="Save",exact=True)
-        game_save.evaluate("button=>button.scrollIntoView({block:'center'})")
+        assert game_editor.evaluate("node=>getComputedStyle(node).gridTemplateColumns.split(' ').length")== (2 if width>=760 else 1)
+        page.evaluate("window.scrollTo(0,document.documentElement.scrollHeight)")
+        expect(game_save).to_be_in_viewport()
         game_save.click()
         expect(game_detail.locator(".game-platform-tag")).to_have_text(["PS5","PS4"])
         assert game_detail.locator(".media-case-front").evaluate("face=>getComputedStyle(face).animationName==='none'")

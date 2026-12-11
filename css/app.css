@@ -947,10 +947,35 @@ html[data-layout-width="compact"] main{max-width:1100px}
 .media-library-view .game-page-head h2{flex:1;min-width:0;overflow-wrap:anywhere}
 .media-library-view .game-page-body{width:100%;min-width:0}
 .games-view .game-notes{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;max-height:none}
-.games-view .game-editor-layout{max-width:850px}
-.games-view .game-editor-form textarea{min-height:230px;resize:vertical}
-.games-view .game-editor-actions{display:flex;justify-content:flex-end;padding:14px 0}
-@media(max-width:899px){.games-view .game-editor-actions{justify-content:flex-start}}
+.library-editor-header{position:sticky;inset-block-start:var(--shell-header-height,0px);z-index:4;
+ min-width:0;padding:7px 0;background:var(--bg);border-bottom:1px solid var(--edge)}
+.media-library-view .library-editor-header .game-page-head{flex-wrap:nowrap;gap:9px}
+.library-editor-header h2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+ margin:0;font-size:clamp(1rem,2.2vw,1.3rem)}
+.library-editor-header .btn{flex:none}
+.library-editor-header .library-editor-error{min-height:0;margin:0}
+.library-editor-header .library-editor-error:not(:empty){margin-top:6px}
+.library-editor-form{grid-template-columns:minmax(0,1fr);align-items:start;gap:12px clamp(16px,3vw,40px)}
+@media(min-width:760px){.library-editor-form{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}}
+.library-editor-column{display:grid;gap:10px;min-width:0}
+.library-editor-form .media-field{display:grid;gap:4px;min-width:0;margin:0;color:var(--ink-dim);font-size:.88rem}
+.library-editor-form textarea{resize:vertical;min-height:0}
+.library-editor-form input[type=file]{width:100%;min-width:0;max-width:100%}
+.library-editor-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.library-editor-cover{display:flex;flex-wrap:wrap;align-items:end;gap:6px 8px}
+.library-editor-cover>.media-field{flex:1 1 12rem}
+.library-editor-lookup-status{margin:0;overflow-wrap:anywhere}
+.library-editor-lookup-status:empty,.library-editor-form .media-interior-edit-grid:empty{display:none}
+.library-editor-options{border:1px solid var(--edge-hi);background:var(--panel);min-width:0}
+.library-editor-options>summary{padding:9px 11px;cursor:pointer}
+.library-editor-options>summary>small{margin-inline-start:8px;color:var(--ink-dim)}
+.library-editor-options .media-interior-editor{margin:0;border:0;padding:0 11px 11px}
+.game-editor-platform-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:5px;
+ max-height:min(16rem,42dvh);overflow-y:auto;overscroll-behavior:contain;padding:0 8px 8px}
+.library-editor-options:not([open])>:not(summary){display:none}
+.game-editor-platform-choices .game-platform-choice{display:flex;align-items:center;gap:6px;
+ min-width:0;min-height:36px;margin:0;padding:4px 6px;background:var(--panel-2);cursor:pointer;overflow-wrap:anywhere}
+.game-editor-platform-choices input{width:17px;height:17px}
 
 /* Unified compact daily weather + ground cards. */
 .wx-unified{gap:7px}
