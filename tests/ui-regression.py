@@ -725,7 +725,7 @@ for width,height in [(390,844),(1280,900)]:
         page.locator(".media-library-view .game-book",has_text="Sample Illustrated Book").click()
         page.locator(".media-case-books.has-interior-art .media-mini-left img").wait_for(state="visible",timeout=10000)
         assert page.locator(".media-case-books .media-mini-right img").count()==1
-        assert page.locator(".media-library-view .media-interiors").count()==0,"Pages belong inside the miniature, not below the journal"
+        assert page.locator(".media-library-view .media-inner-gallery .media-inner-page-card").count()==2,"Interior images should appear as two separate page cards"
         page.locator(".media-library-view .game-page-head button",has_text="Back").click()
         page.locator(".media-library-view .hub-tabs button",has_text="Films").click()
         films_toolbar=page.locator(".media-library-view > .media-collection-toolbar")
