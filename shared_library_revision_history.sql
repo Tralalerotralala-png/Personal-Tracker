@@ -22,18 +22,18 @@ grant usage on schema private to authenticated;
 grant select, insert on private.library_revisions to authenticated;
 
 create or replace function public.capture_shared_library_revision()
-returns trigger language plpgsql security invoker
-set search_path = public, private, pg_temp as $$
+returns trigger language plpgsql security definer
+set search_path = '' as $
 begin
   if old.key in ('game_library_v1','other_media_library_v1')
-     and old.value is distinct from new.value
-     and auth.uid() is not null and auth.uid()=old.user_id then
+     and old.value is distinct from new.value then
     insert into private.library_revisions(user_id,library_key,value,source_updated_at)
     values(old.user_id,old.key,old.value,old.updated_at);
   end if;
   return new;
 end;
-$$;
+$;
+revoke all on function public.capture_shared_library_revision() from public, anon, authenticated;
 
 drop trigger if exists capture_shared_library_revision on public.settings;
 create trigger capture_shared_library_revision after update on public.settings
