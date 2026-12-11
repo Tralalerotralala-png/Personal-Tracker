@@ -72,5 +72,8 @@ test('manga interior pages sync to shared settings and render as separate cards'
  assert.match(library,/await store\.setSetting\(syncedPagesKey\(draftId\),synced\)/);
  assert.match(library,/await store\.meta\.delete\(localPagesKey\(draftId\)\)/);
  assert.match(library,/media-inner-page-card/);
+ assert.match(library,/compactInteriorPayload/);
+ assert.match(library,/client\?\.functions\?\.invoke/);
+ assert.match(library,/cover-import/);
  assert.match(styles,/\.media-inner-gallery\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 });
