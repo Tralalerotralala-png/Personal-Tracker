@@ -85,7 +85,7 @@ test('library-wide wiki refresh and synced media deletions are wired',()=>{
  const library=fs.readFileSync(new URL('../js/ui/media-library.js',import.meta.url),'utf8');
  const merge=fs.readFileSync(new URL('../atomic_shared_library_merge.sql',import.meta.url),'utf8');
  assert.match(library,/migrateWiki/);
- assert.match(library,/fetchAndSaveLibraryWiki\(store,kind,row\)/);
+ assert.match(library,/fetchAndSaveLibraryWiki\(store,kind,row,\{force:true\}\)/);
  assert.match(library,/deletedItems/);
  assert.match(merge,/merge_library_array_with_deletions/);
  assert.match(merge,/deletedItems/);

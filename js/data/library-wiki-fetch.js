@@ -48,12 +48,12 @@ async function referenceFacts(page,kind,fetcher){
  const duration=values('P2047')[0];if(duration?.amount)facts.length=duration.amount.replace(/^\+/,'')+' minutes';
  return facts;
 }
-export function fetchAndSaveLibraryWiki(store,kind,row,{fetcher=globalThis.fetch}={}){
+export function fetchAndSaveLibraryWiki(store,kind,row,{fetcher=globalThis.fetch,force=false}={}){
  let pending=jobs.get(store);if(!pending){pending=new Map();jobs.set(store,pending);}
  if(pending.has(row.id))return pending.get(row.id);
  const job=(async()=>{
   const saved=await store.getSetting(keyFor(row.id),null);
-  if(saved?.overview)return saved;
+  if(saved?.overview&&!force)return saved;
   const page=await findWikipediaEntry(row,kind,fetcher);if(!page)return null;
   let facts={};try{facts=await referenceFacts(page,kind,fetcher);}catch{/* The verified summary remains useful when Wikidata is unavailable. */}
   const libraryKey=kind==='games'?'game_library_v1':'other_media_library_v1';
@@ -61,8 +61,10 @@ export function fetchAndSaveLibraryWiki(store,kind,row,{fetcher=globalThis.fetch
   if(!library?.[kind]?.some(item=>item.id===row.id&&item.title===row.title)||library.deletedItems?.[kind]?.includes(row.id))return null;
   const source=page.fullurl||'https://en.wikipedia.org/wiki/'+encodeURIComponent(page.title.replace(/ /g,'_'));
   return store.updateSetting(keyFor(row.id),previous=>{
-   if(previous?.overview)return previous;
-   return {...facts,...previous,overview:page.extract.trim().slice(0,6000),sources:[...new Set([...(Array.isArray(previous?.sources)?previous.sources:[]),source])]};
+   if(previous?.overview&&!force)return previous;
+   // A forced repair replaces stale reference data while keeping user-authored fields.
+   const preserved=previous||{};
+   return {...preserved,...facts,overview:page.extract.trim().slice(0,6000),sources:[...new Set([...(Array.isArray(previous?.sources)&&!force?previous.sources:[]),source])]};
   },{});
  })().finally(()=>pending.delete(row.id));
  pending.set(row.id,job);return job;

@@ -62,6 +62,17 @@ test('concurrent lookup preserves an edit made while the request is in flight',a
  assert.equal((await store.getSetting('library_wiki_v1:b')).overview,'My corrected summary');
 });
 
+test('forced lookup replaces a stale reference while preserving translations',async()=>{
+ const store=fixture(),row={id:'b',title:'Example Book'};
+ await store.setSetting('other_media_library_v1',{books:[row]});
+ await store.setSetting('library_wiki_v1:b',{overview:'Wrong title summary',sources:['https://en.wikipedia.org/wiki/Wrong'],tracklist:['Keep me'],translations:{es:{overview:'Resumen guardado'}}});
+ const saved=await fetchAndSaveLibraryWiki(store,'books',row,{force:true,fetcher:async()=>response({query:{pages:{1:page('Example Book','Example Book is a novel by the correct author.')}}})});
+ assert.equal(saved.overview,'Example Book is a novel by the correct author.');
+ assert.deepEqual(saved.sources,['https://en.wikipedia.org/wiki/Example_Book']);
+ assert.deepEqual(saved.tracklist,['Keep me']);
+ assert.equal(saved.translations.es.overview,'Resumen guardado');
+});
+
 test('lookup does not save a sheet for an item deleted during the request',async()=>{
  const store=fixture(),row={id:'b',title:'Example Book'};
  await store.setSetting('other_media_library_v1',{books:[row]});

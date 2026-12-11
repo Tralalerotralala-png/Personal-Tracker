@@ -155,7 +155,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    for(const [kind,rows] of groups)for(const row of rows){
     status.textContent=(es?'Buscando ficha: ':'Looking up wiki info: ')+row.title;
     try{
-     const sheet=await fetchAndSaveLibraryWiki(store,kind,row);
+     const sheet=await fetchAndSaveLibraryWiki(store,kind,row,{force:true});
      if(!sheet){skipped++;continue;}
      saved++;
     }catch(error){skipped++;console.warn('Wiki lookup failed for '+row.title,error);}
