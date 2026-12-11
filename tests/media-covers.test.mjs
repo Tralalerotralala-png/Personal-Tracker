@@ -80,3 +80,13 @@ test('manga interior pages sync to shared settings and render as separate cards'
  assert.match(library,/cover-import/);
  assert.match(styles,/\.media-inner-gallery\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 });
+
+test('library-wide wiki refresh and synced media deletions are wired',()=>{
+ const library=fs.readFileSync(new URL('../js/ui/media-library.js',import.meta.url),'utf8');
+ const merge=fs.readFileSync(new URL('../atomic_shared_library_merge.sql',import.meta.url),'utf8');
+ assert.match(library,/migrateWiki/);
+ assert.match(library,/libraryWikiKey\(row\.id\)/);
+ assert.match(library,/deletedItems/);
+ assert.match(merge,/merge_library_array_with_deletions/);
+ assert.match(merge,/deletedItems/);
+});

@@ -1,4 +1,4 @@
-import { createLibraryWiki } from './library-wiki.js';
+import { createLibraryWiki, libraryWikiKey, normalizeLibraryWiki } from './library-wiki.js';
 import { createShelfDrag, reorderShelfItem, moveShelfItem, libraryShelfNames, reorderLibraryShelf, removeLibraryShelf, shelfManagementButton } from './shelf-drag.js';
 // One library with four shelves. Game records stay under game_library_v1,
 // preserving existing entries and widgets; other media share a compact generic editor.
@@ -53,6 +53,14 @@ async function findLibraryArtwork(row,kind){
  }
  return '';
 }
+async function findWikipediaEntry(row,kind){
+ const terms={games:'video game',books:'book',films:'film',albums:'album'};
+ const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:`${row.title} ${terms[kind]||''}`.trim(),gsrlimit:'5',prop:'extracts|info|pageprops',exintro:'1',explaintext:'1',inprop:'url',redirects:'1',format:'json',origin:'*'});
+ const response=await fetch('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(10000)});
+ if(!response.ok)return null;
+ const pages=Object.values((await response.json()).query?.pages||{});
+ return pages.find(page=>page.extract&&!page.pageprops?.disambiguation)||null;
+}
 export function createMediaLibraryView({store,backups=null,music=null,audioPlayer=null,client=null}) {
  const el=h('div',{class:'view media-library-view'});
  const games=createGamesView({store,backups,coverButton});
@@ -80,6 +88,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   }finally{bitmap.close?.();}
  }
  let coverImportRunning=false;
+ let wikiImportRunning=false;
  function coverButton(){
   const es=language()==='es';
   return h('button',{class:'btn small',type:'button',onclick:()=>{
@@ -143,6 +152,42 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   }
   return {saved,skipped,pending};
  }
+ async function migrateWiki(status,es){
+  if(wikiImportRunning)return {saved:0,skipped:0};
+  wikiImportRunning=true;
+  let saved=0,skipped=0;
+  try{
+   const gamesSetting=await store.getSetting('game_library_v1',{}),mediaSetting=await store.getSetting(KEY,{});
+   const groups=[['games',gamesSetting?.games||[]],...KINDS.map(kind=>[kind,mediaSetting?.[kind]||[]])];
+   for(const [kind,rows] of groups)for(const row of rows){
+    status.textContent=(es?'Buscando ficha: ':'Looking up wiki info: ')+row.title;
+    try{
+     const page=await findWikipediaEntry(row,kind);
+     if(!page){skipped++;continue;}
+     const source=page.fullurl||`https://en.wikipedia.org/wiki/${encodeURIComponent(String(page.title||row.title).replace(/ /g,'_'))}`;
+     await store.updateSetting(libraryWikiKey(row.id),previous=>{
+      const previousSources=Array.isArray(previous?.sources)?previous.sources:[];
+      return normalizeLibraryWiki(kind,{...(previous||{}),overview:String(page.extract||'').trim().slice(0,6000),sources:[...new Set([...previousSources,source])]});
+     },{});
+     saved++;
+    }catch(error){skipped++;console.warn('Wiki lookup failed for '+row.title,error);}
+   }
+  }finally{wikiImportRunning=false;}
+  return {saved,skipped};
+ }
+ function wikiButton(){
+  const es=language()==='es';
+  return h('button',{class:'btn small ghost',type:'button',onclick:()=>{
+   const status=h('p',{class:'hint',role:'status','aria-live':'polite'});
+   const run=h('button',{class:'btn',type:'button',onclick:async()=>{
+    run.disabled=true;
+    try{const result=await migrateWiki(status,es);status.textContent=(es?'Fichas guardadas: ':'Wiki sheets saved: ')+result.saved+(es?'. Omitidas: ':'. Skipped: ')+result.skipped+'.';}
+    catch(error){status.textContent=String(error.message||error);}
+    finally{run.disabled=false;}
+   }},es?'Actualizar fichas wiki':'Update wiki info');
+   openSheet({title:es?'Información wiki de toda la biblioteca':'Wiki info for the entire library',body:h('div',{class:'form'},h('p',{class:'hint'},es?'Busca una ficha de Wikipedia para cada juego, libro, película y álbum.':'Find a Wikipedia reference sheet for every game, book, film, and album.'),run,status),size:'small'});
+  }},es?'Wiki':'Wiki info');
+ }
  let active='games',data={books:[],films:[],albums:[],shelvesByKind:{books:[],films:[],albums:[]}},shelfMode=true,page=null,dirty=false,query='',statusFilter='all',sortBy='default',pendingSearch=null;
   const categoryUi=Object.fromEntries(KINDS.map(kind=>[kind,{page:null,query:'',statusFilter:'all',shelfMode:true,sortBy:'default'}]));
   const bookSpreads=new Map(),interiorDownloadJobs=new Map();
@@ -168,7 +213,13 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
  const list=kind=>data[kind]||[];
  function normalizeData(val){
   const next=val&&typeof val==='object'?{...val}:{};
-  for(const kind of KINDS)next[kind]=Array.isArray(val?.[kind])?[...val[kind]]:[];
+  next.deletedItems={...val?.deletedItems};
+  for(const kind of KINDS){
+   next.deletedItems[kind]=Array.isArray(val?.deletedItems?.[kind])
+    ?[...new Set(val.deletedItems[kind].filter(id=>typeof id==='string'&&id.trim()))]:[];
+   const deleted=new Set(next.deletedItems[kind]);
+   next[kind]=(Array.isArray(val?.[kind])?val[kind]:[]).filter(row=>!deleted.has(row?.id));
+  }
   next.shelvesByKind={...val?.shelvesByKind};
   for(const kind of KINDS)
    next.shelvesByKind[kind]=Array.isArray(val?.shelvesByKind?.[kind])
@@ -546,7 +597,11 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
       for(const song of linked)await music.assignAlbum(song,null);
       void audioPlayer?.refreshCloud();
      }
-     await commit(draft=>{draft[kind]=draft[kind].filter(x=>x.id!==row.id);});
+     await commit(draft=>{
+      draft[kind]=draft[kind].filter(x=>x.id!==row.id);
+      draft.deletedItems??={};
+      draft.deletedItems[kind]=[...new Set([...(draft.deletedItems[kind]||[]),row.id])];
+     });
      await cleanupCover(row.coverRef);
      if(kind==='books'){
       await store.meta.delete(localPagesKey(row.id));
@@ -772,7 +827,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
         }}catch(error){console.warn('Could not refresh media library',error);}
        }
      }},mediaIcon(k),h('span',{},L()[k]))));
-   const top=h('div',{class:'panel-head media-library-header'},h('h2',{},L().library),tabs);
+   const top=h('div',{class:'panel-head media-library-header'},h('h2',{},L().library),tabs,wikiButton());
    games.el.hidden=active!=='games';
    if(reuse&&mountedKind===active&&headerNode?.parentNode===el){
     headerNode.replaceWith(top);headerNode=top;return;
