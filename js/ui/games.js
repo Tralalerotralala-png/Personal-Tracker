@@ -61,10 +61,15 @@ export function createGamesView({store,backups=null,client=null}){
      if(!isStoredCover(stored)){
       let downloaded;
       if(client?.functions?.invoke){
-       const result=await client.functions.invoke('cover-import',{body:{url:game.cover}});
-       if(result.error)throw result.error;
-       if(result.data?.error)throw Error(result.data.error);
-       downloaded=await compactDownloadedCover(result.data);
+       try{
+        const result=await client.functions.invoke('cover-import',{body:{url:game.cover}});
+        if(result.error)throw result.error;
+        if(result.data?.error)throw Error(result.data.error);
+        downloaded=await compactDownloadedCover(result.data);
+       }catch(serverError){
+        console.warn('Server cover import unavailable; trying browser download:',game.title,serverError);
+        downloaded=await covers.download(game.cover);
+       }
       }else downloaded=await covers.download(game.cover);
       await covers.storeDownloaded(game.coverRef,downloaded);
      }
