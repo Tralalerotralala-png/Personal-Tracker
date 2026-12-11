@@ -53,10 +53,13 @@ test('remote cover downloads reject insecure URLs before network access',async()
  const covers=createCoverStorage(makeStore());
  await assert.rejects(()=>covers.download('http://example.test/cover.jpg'),/secure cover URL/);
 });
-test('game detail has a persistent platform-label toggle and merge-safe writes',()=>{
+test('game detail has independent platform-label checkboxes defaulted off and merge-safe writes',()=>{
  const games=fs.readFileSync(new URL('../js/ui/games.js',import.meta.url),'utf8');
- assert.match(games,/showPlatformLabels!==false/);
- assert.match(games,/Show platform labels on cover/);
+ assert.match(games,/GAME_PLATFORMS\.map\(name=>h\('label'/);
+ assert.match(games,/platformLabels:\[\.\.\.selectedPlatformLabels\]/);
+ assert.match(games,/existing\?\.platformLabels:\[\]/);
+ assert.match(games,/const labels=Array\.isArray\(game\.platformLabels\)\?game\.platformLabels:\[\]/);
+ assert.doesNotMatch(games,/game\.showPlatformLabels!==false/);
  assert.match(games,/store\.updateSetting\(KEY/);
  assert.match(games,/downloadRemoteCovers/);
  assert.match(games,/Download missing covers/);
