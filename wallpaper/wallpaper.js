@@ -2891,25 +2891,28 @@ function daysSince(iso) {
 if (!iso) return null;
 return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000));
 }
-/** Cover buttons tilt toward the pointer and share their cover with the detail
-* view when the browser supports View Transitions. Keyboard and touch use the
-* same action; reduced-motion mode skips both the tilt and transition. */
+/** Cover buttons float toward the pointer and can share their artwork with
+* the detail view during the opening transition. */
 function libraryCoverButton(art,title,open,host,{transition=true}={}){
 const reduced=()=>document.documentElement.classList.contains('reduce-animations')||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const button=h('button',{class:'game-book',type:'button'},art,h('span',{},title));
 art.classList.add('library-cover-art');
-button.addEventListener('pointermove',e=>{
-if(e.pointerType!=='mouse'||reduced())return;
-const r=button.getBoundingClientRect();
-const x=Math.max(-1,Math.min(1,2*(e.clientX-r.left)/Math.max(1,r.width)-1));
-const y=Math.max(-1,Math.min(1,2*(e.clientY-r.top)/Math.max(1,r.height)-1));
-button.style.setProperty('--cover-rx',(-y*11)+'deg');
-button.style.setProperty('--cover-ry',(x*15)+'deg');
-button.style.setProperty('--cover-rz',(x*3)+'deg');
-});
-button.addEventListener('pointerleave',()=>{
-for(const key of ['--cover-rx','--cover-ry','--cover-rz'])button.style.removeProperty(key);
-});
+const settle=()=>button.classList.remove('cover-floating');
+function followPointer(event){
+if(event.pointerType!=='mouse'||event.buttons||reduced()||document.documentElement.dataset.spriteMotion==='static'){
+settle();
+return;
+}
+const box=button.getBoundingClientRect();
+const width=art.offsetWidth,height=art.offsetHeight;
+const x=event.clientX-box.left-art.offsetLeft,y=event.clientY-box.top-art.offsetTop;
+if(!width||!height||x<0||x>width||y<0||y>height){settle();return;}
+art.style.setProperty('--cover-pointer-x',String(2*x/width-1));
+art.style.setProperty('--cover-pointer-y',String(2*y/height-1));
+button.classList.add('cover-floating');
+}
+for(const event of ['pointerenter','pointermove'])button.addEventListener(event,followPointer);
+for(const event of ['pointerleave','pointerdown','pointercancel'])button.addEventListener(event,settle);
 button.addEventListener('click',()=>{
 if(!transition||reduced()||!document.startViewTransition||document.documentElement.classList.contains('library-cover-transition')){open();return;}
 const root=document.documentElement;

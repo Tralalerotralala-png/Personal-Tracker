@@ -552,7 +552,8 @@ test('pixel-stacked catalogue artwork is deterministic, safely generated and cat
 test('media animations remain available while wallpaper CSS omits main-only views',()=>{
  const css=read('css/app.css');
  const wallpaper=read('wallpaper/app.css');
- for(const name of ['mediaTabTumble','mediaCoverTumble','mediaBookCover','mediaVinylReveal','mediaDvdCoverReveal','mediaOpticalDiscReveal'])assert.ok(css.includes('@keyframes '+name));
+ for(const name of ['mediaTabTumble','mediaBookCover','mediaVinylReveal','mediaDvdCoverReveal','mediaOpticalDiscReveal'])assert.ok(css.includes('@keyframes '+name));
+ assert.doesNotMatch(css,/mediaCoverTumble/);
  assert.match(css,/prefers-reduced-motion:reduce/);
  assert.ok(wallpaper.length<css.length);
  for(const selector of ['.widget','.phrase-panel','.w-mud'])assert.ok(wallpaper.includes(selector));

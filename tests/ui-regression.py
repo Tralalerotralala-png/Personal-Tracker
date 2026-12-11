@@ -765,7 +765,28 @@ for width,height in [(390,844),(1280,900)]:
         assert "Sample Illustrated Book" in page.locator(".media-detail-info h2").inner_text()
         page.locator(".media-case-stage .media-replay").click()
         page.locator(".media-library-view .game-page-head button",has_text="Back").click()
-        page.locator(".media-library-view .game-book",has_text="Sample Illustrated Book").click()
+        cover_tile=page.locator(".media-library-view .game-book",has_text="Sample Illustrated Book")
+        cover_art=cover_tile.locator(".library-cover-art")
+        cover_tile.evaluate("el=>el.scrollIntoView({block:'center'})")
+        bounds=cover_art.bounding_box()
+        cover_handle=cover_art.element_handle()
+        for x_fraction,direction in [(0.22,-1),(0.78,1)]:
+            page.mouse.move(bounds["x"]+bounds["width"]*x_fraction,bounds["y"]+bounds["height"]*0.25)
+            page.wait_for_function("""([art,direction])=>{
+                const transform=getComputedStyle(art).transform;
+                if(transform==='none')return false;
+                const pose=new DOMMatrix(transform);
+                return pose.m41*direction>1 && pose.m13*direction<-.02 && pose.m42<-4;
+            }""",arg=[cover_handle,direction])
+        expect(cover_art).to_have_css("animation-name","none")
+        cover_tile.locator("span").last.hover()
+        expect(cover_art).to_have_css("transform","none")
+        page.emulate_media(reduced_motion="reduce")
+        page.mouse.move(bounds["x"]+bounds["width"]*0.22,bounds["y"]+bounds["height"]*0.25)
+        expect(cover_tile.and_(page.locator(".cover-floating"))).to_have_count(0)
+        expect(cover_art).to_have_css("transform","none")
+        page.emulate_media(reduced_motion="no-preference")
+        cover_tile.click()
         page.locator(".media-case-books.has-interior-art .media-mini-left img").wait_for(state="visible",timeout=10000)
         assert page.locator(".media-case-books .media-mini-right img").count()==1
         assert page.locator(".media-library-view .media-inner-gallery .media-inner-page-card").count()==2,"Interior images should appear as two separate page cards"
