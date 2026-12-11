@@ -53,7 +53,7 @@ export function createGamesView({store,backups=null,client=null}){
  const cleanupCover=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
  async function downloadRemoteCovers(){
   const candidates=state.games.filter(game=>/^https:\/\/[^\s]+$/i.test(game.cover||'')&&/^media_cover:[a-f0-9-]{36}$/i.test(game.coverRef||''));
-  await Promise.all(candidates.map(async game=>{
+  const runOne=async game=>{
    if(coverDownloadJobs.has(game.id))return coverDownloadJobs.get(game.id);
    const job=(async()=>{
     try{
@@ -81,7 +81,10 @@ export function createGamesView({store,backups=null,client=null}){
    })();
    coverDownloadJobs.set(game.id,job);
    return job;
-  }));
+  };
+  // Keep edge-function traffic small and reliable on both mobile and desktop.
+  for(let offset=0;offset<candidates.length;offset+=3)
+   await Promise.all(candidates.slice(offset,offset+3).map(runOne));
   if(!page)render();
   else{
    const selected=state.games.find(row=>row.id===page?.entryId);
