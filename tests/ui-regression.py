@@ -876,7 +876,13 @@ for width,height in [(390,844),(1280,900)]:
         game_detail=page.locator(".games-view .game-detail")
         game_heading=game_detail.locator(".media-detail-heading")
         expect(game_heading.get_by_role("button")).to_have_text(["Edit","Delete"])
-        expect(game_detail.locator(".media-detail-info > p").first).to_have_text("Platform: PC")
+        platform_row=game_detail.locator(".media-detail-byline")
+        expect(platform_row.locator("p")).to_have_text("Platform: PC")
+        platform_menu=platform_row.locator(".game-platform-dropdown")
+        platform_trigger=platform_menu.locator("summary")
+        expect(platform_trigger).to_have_text("Platform labels")
+        expect(platform_menu).to_have_js_property("open",False)
+        expect(platform_menu.locator(".game-platform-detail-choices")).to_be_hidden()
         journal_draft=game_detail.locator(".game-journal textarea")
         journal_draft.fill("Unsubmitted draft")
         page.evaluate("""async () => {
@@ -888,14 +894,22 @@ for width,height in [(390,844),(1280,900)]:
             if(['mediaDvdCoverReveal','mediaOpticalDiscReveal'].includes(event.animationName))window.gameRevealProbe.starts++;
           });
         }""")
-        platform=game_detail.get_by_role("checkbox",name="PS5",exact=True)
+        platform_trigger.click()
+        platform=platform_menu.get_by_role("checkbox",name="PS5",exact=True)
         platform.check()
         expect(game_detail.locator(".game-platform-tag")).to_have_text(["PS5"])
+        expect(platform_menu).to_have_js_property("open",True)
         expect(journal_draft).to_have_value("Unsubmitted draft")
         page.evaluate("""() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))""")
         assert game_detail.evaluate("""view=>window.gameRevealProbe.starts===0 &&
           view.querySelector('.media-case-front')===window.gameRevealProbe.front &&
           view.querySelector('.media-case-disc')===window.gameRevealProbe.disc"""),"A platform label restarted the case reveal"
+        platform.press("Escape")
+        expect(platform_menu).to_have_js_property("open",False)
+        expect(platform_trigger).to_be_focused()
+        platform_trigger.click()
+        game_heading.get_by_role("heading").click()
+        expect(platform_menu).to_have_js_property("open",False)
         page.locator(".games-view .media-case-stage .media-replay").click()
         assert page.locator(".games-view .game-detail").is_visible(),"Replay must keep the selected game open"
         page.wait_for_function("()=>window.gameRevealProbe.starts>0")

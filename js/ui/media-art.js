@@ -129,11 +129,13 @@ export function mediaCollectionToolbar({viewLabel,newShelfLabel,addLabel,onToggl
 }
 
 // All Library entries share the same heading, actions and information order.
-export function mediaDetailLayout({stage,title,byline,status,rating,ratingLabel,wiki,notes,journal,actions,extras=[]}){
+export function mediaDetailLayout({stage,title,byline,bylineControl,status,rating,ratingLabel,wiki,notes,journal,actions,extras=[]}){
+ const description=h('p',{},byline);
  return h('section',{class:'media-detail game-detail'},stage,
   h('div',{class:'media-detail-info'},
    h('div',{class:'media-detail-heading'},h('h2',{},title),h('div',{class:'inline-actions'},actions)),
-   h('p',{},byline),h('p',{},status),
+   bylineControl?h('div',{class:'media-detail-byline'},description,bylineControl):description,
+   h('p',{},status),
    h('div',{class:'media-rating-detail'},h('span',{},ratingLabel),mediaStarRating(rating,{label:ratingLabel}).el),
    wiki,notes,journal,extras));
 }

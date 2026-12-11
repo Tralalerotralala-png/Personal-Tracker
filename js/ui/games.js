@@ -120,7 +120,9 @@ export function createGamesView({store,backups=null,coverButton}){
   const edit=h('button',{class:'btn primary',type:'button',onclick:()=>editor(game)},L().edit);
   const selectedPlatformLabels=new Set(Array.isArray(game.platformLabels)?game.platformLabels:[]);
   const platformInputs=new Map(),pendingLabels=new Map();
-  const platformChoices=h('div',{class:'game-platform-choices game-platform-detail-choices'});
+  const labelsHeading=es?'Etiquetas de plataforma':'Platform labels';
+  const platformChoices=h('div',{class:'game-platform-choices game-platform-detail-choices',
+   role:'group','aria-label':labelsHeading});
   async function saveLabel(name,enabled){
     const change=Symbol(name);
     pendingLabels.set(name,change);
@@ -146,10 +148,18 @@ export function createGamesView({store,backups=null,coverButton}){
    platformInputs.set(name,input);
    return h('label',{class:'game-platform-choice'},input,h('span',{},name));
   }));
-  const platformLabelPanel=h('section',{class:'game-platform-label-panel game-journal'},
-   h('h3',{},es?'Etiquetas de plataforma':'Platform labels'),
-   h('p',{class:'hint'},es?'Elige las etiquetas que aparecen en la portada.':'Choose the labels shown on the cover.'),
-   platformChoices);
+  const platformTrigger=h('summary',{class:'btn small'},labelsHeading);
+  const platformMenu=h('details',{class:'game-platform-dropdown',
+   onkeydown:event=>{
+    if(event.key!=='Escape'||!platformMenu.open)return;
+    event.preventDefault();
+    event.stopPropagation();
+    platformMenu.open=false;
+    platformTrigger.focus();
+   },
+   onfocusout:event=>{
+    if(event.relatedTarget&&!platformMenu.contains(event.relatedTarget))platformMenu.open=false;
+   }},platformTrigger,platformChoices);
   const remove=h('button',{class:'btn danger',type:'button',onclick:async()=>{
    if(backups){
     try{
@@ -202,10 +212,14 @@ export function createGamesView({store,backups=null,coverButton}){
   const journal=h('div',{class:'game-journal'},h('h3',{},es?'Diario personal':'Personal journal'),journalText,addNote,journalList);
   const layout=mediaDetailLayout({
    stage:artwork.stage,title:game.title,byline:`${L().platform}: ${game.platform||'—'}`,
+   bylineControl:platformMenu,
    status:`${L().status}: ${game.status||'—'}`,rating:game.rating,ratingLabel:es?'Calificación':'Rating',
    wiki:createLibraryWiki({store,kind:'games',row:game,language}),
    notes:formatNotes(game.notes||''),journal,actions:[edit,remove],
-   extras:[platformLabelPanel,createGameBackupPanel({backups,gameId:id})],
+   extras:[createGameBackupPanel({backups,gameId:id})],
+  });
+  layout.addEventListener('pointerdown',event=>{
+   if(platformMenu.open&&!platformMenu.contains(event.target))platformMenu.open=false;
   });
   function refresh(next){
    const summary=row=>[row.title,row.platform,row.status,row.rating,row.notes,row.wikiUrl];
