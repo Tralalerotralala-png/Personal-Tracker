@@ -60,3 +60,14 @@ test('game detail has a persistent platform-label toggle and merge-safe writes',
  assert.match(games,/store\.updateSetting\(KEY/);
  assert.match(games,/downloadRemoteCovers/);
 });
+
+test('manga interior pages sync to shared settings and render as separate cards',()=>{
+ const library=fs.readFileSync(new URL('../js/ui/media-library.js',import.meta.url),'utf8');
+ const styles=fs.readFileSync(new URL('../css/app.css',import.meta.url),'utf8');
+ assert.match(library,/media-inner-pages:cloud:v1:/);
+ assert.match(library,/New pages sync to your library when you save/);
+ assert.match(library,/await store\.setSetting\(syncedPagesKey\(draftId\),synced\)/);
+ assert.match(library,/await store\.meta\.delete\(localPagesKey\(draftId\)\)/);
+ assert.match(library,/media-inner-page-card/);
+ assert.match(styles,/\.media-inner-gallery\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+});
