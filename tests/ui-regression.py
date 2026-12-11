@@ -779,10 +779,10 @@ for width,height in [(390,844),(1280,900)]:
                 return pose.m41*direction>1 && pose.m13*direction<-.02 && pose.m42<-4;
             }""",arg=[cover_handle,direction])
         expect(cover_art).to_have_css("animation-name","mediaCoverDrift")
-        start_drift=cover_art.evaluate("el=>parseFloat(getComputedStyle(el).translate.split(' ')[1]||0)")
+        start_drift=cover_art.evaluate("el=>getComputedStyle(el).translate.split(' ').map(parseFloat)")
         page.wait_for_function("""([art,start])=>{
-            const drift=parseFloat(getComputedStyle(art).translate.split(' ')[1]||0);
-            return Math.abs(drift-start)>0.35;
+            const [x,y=0]=getComputedStyle(art).translate.split(' ').map(parseFloat);
+            return Math.abs(x-start[0])>0.25 && Math.abs(y-(start[1]??0))>0.35;
         }""",arg=[cover_handle,start_drift],timeout=7000)
         cover_tile.locator("span").last.hover()
         expect(cover_art).to_have_css("animation-play-state","paused")
@@ -793,6 +793,7 @@ for width,height in [(390,844),(1280,900)]:
         expect(cover_tile.and_(page.locator(".cover-floating"))).to_have_count(0)
         expect(cover_art).to_have_css("animation-name","none")
         expect(cover_art).to_have_css("transform","none")
+        expect(cover_art).to_have_css("translate","none")
         page.emulate_media(reduced_motion="no-preference")
         cover_tile.click()
         page.locator(".media-case-books.has-interior-art .media-mini-left img").wait_for(state="visible",timeout=10000)

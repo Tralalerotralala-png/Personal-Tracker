@@ -2835,16 +2835,17 @@ button.w-forecast-day:hover,button.w-forecast-day:focus-visible{border-color:var
 }
 /* Keep the idle drift separate from the pointer tilt and ease it out from any point in the loop. */
 @property --cover-drift-distance{syntax:"<length>";inherits:false;initial-value:0px}
-@keyframes mediaCoverDrift{
- from,to{translate:0 0}
- 50%{translate:0 calc(-1 * var(--cover-drift-distance,0px))}}
+@property --cover-drift-angle{syntax:"<angle>";inherits:false;initial-value:0deg}
+@keyframes mediaCoverDrift{to{--cover-drift-angle:1turn}}
 .media-library-view .game-cover-grid{grid-template-columns:repeat(auto-fill,minmax(136px,166px));
  gap:24px 20px;justify-content:start}
 .media-library-view .game-book{min-width:0;max-width:166px;perspective:900px}
 .media-library-view .game-book .library-cover-art{
  display:block;object-fit:cover;width:100%;max-width:100%;pointer-events:none;
  box-shadow:5px 6px 0 #0008,0 0 0 1px var(--edge-hi);
- animation:mediaCoverDrift 5.6s ease-in-out infinite paused;
+ animation:mediaCoverDrift 5.6s linear infinite paused;
+ translate:calc(.6 * var(--cover-drift-distance) * sin(var(--cover-drift-angle)))
+  calc(.5 * var(--cover-drift-distance) * (cos(var(--cover-drift-angle)) - 1));
  transition:transform 500ms cubic-bezier(.22,.61,.36,1),box-shadow 450ms ease,--cover-drift-distance 500ms ease}
 .media-library-view .game-book .library-cover-art>img{object-fit:cover}
 .media-library-view .game-book.cover-floating{z-index:5}
@@ -2888,11 +2889,12 @@ button.w-forecast-day:hover,button.w-forecast-day:focus-visible{border-color:var
 }
 @media(prefers-reduced-motion:reduce){
  .media-library-view .media-category-tabs .media-pixel-icon>svg{animation:none!important;transform:none!important}
- .media-library-view .game-book .library-cover-art{animation:none!important;transition:none!important;transform:none!important}
+ .media-library-view .game-book .library-cover-art{animation:none!important;transition:none!important;transform:none!important;translate:none!important}
 }
 .reduce-animations .media-library-view .media-category-tabs .media-pixel-icon>svg{animation:none!important;transform:none!important}
-:is(.reduce-animations,[data-sprite-motion="static"]) .media-library-view .game-book .library-cover-art{
- animation:none!important;transition:none!important;transform:none!important}
+.reduce-animations .media-library-view .game-book .library-cover-art,
+[data-sprite-motion="static"] .media-library-view .game-book .library-cover-art{
+ animation:none!important;transition:none!important;transform:none!important;translate:none!important}
 
 /* Privately attached book pages. Two readable images are shown together
    without placing copyrighted or personal images in the public source tree. */
