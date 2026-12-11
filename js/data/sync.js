@@ -57,6 +57,17 @@ export function createSync({ adapter, remote, emit, clock, autoKick = true }) {
     }
   }
 
+  // Always reconcile the two compound library documents before pulling. A
+  // device may have a fuller offline copy even when its old outbox was cleared
+  // by a previous last-write-wins conflict. The remote merges by entry ID.
+  async function queueSharedLibraryReconciliation() {
+    for (const key of ['game_library_v1', 'other_media_library_v1']) {
+      const row = await adapter.get('settings', key);
+      if (!row || row.deleted_at) continue;
+      await adapter.put('outbox', { key: 'settings:' + key, table: 'settings', id: key, queuedAt: clock() });
+    }
+  }
+
   async function push() {
     const entries = await adapter.getAll('outbox');
     const byTable = new Map();
@@ -177,6 +188,7 @@ export function createSync({ adapter, remote, emit, clock, autoKick = true }) {
           return status;
         }
         setStatus({ state: 'syncing', error: null });
+        await queueSharedLibraryReconciliation();
         await push();
         await pull();
         networkFailures = 0;
