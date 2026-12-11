@@ -31,7 +31,7 @@ export function encodeInteriorCanvas(canvas,maxLength=520000){
 }
 export function createMediaLibraryView({store,backups=null,music=null,audioPlayer=null,client=null}) {
  const el=h('div',{class:'view media-library-view'});
- const games=createGamesView({store,backups});
+ const games=createGamesView({store,backups,client});
  const L=()=>LABELS[language()];
  const covers=createCoverStorage(store);
  const cleanupCover=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
