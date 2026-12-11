@@ -276,10 +276,16 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     }catch(error){console.warn('Could not save media journal',error);toast(language()==='es'?'No se pudo guardar la nota.':'Could not save note.');}
    }},L().entry),
    ...(row.journal||[]).map(e=>h('p',{class:'game-journal-entry'},h('small',{},new Date(e.date).toLocaleDateString()),' ',e.text)));
+  const interiorGrid=kind==='books'?h('div',{class:'media-inner-gallery'}):null;
+  const interiorGallery=kind==='books'?h('section',{class:'media-interiors'},
+   h('h3',{},language()==='es'?'Páginas interiores':'Interior pages'),
+   h('p',{class:'media-inner-privacy'},language()==='es'?'Dos imágenes independientes, guardadas y sincronizadas con tu biblioteca.':'Two independent interior images, saved and synced with your library.'),
+   interiorGrid):null;
   const info=h('div',{class:'media-detail-info'},h('h2',{},row.title),h('p',{},row.creator||'—'),
    h('p',{},`${L().status}: ${row.status||'—'}`),
    h('div',{class:'media-rating-detail'},h('span',{},L().rating),mediaStarRating(row.rating,{label:L().rating}).el),
    createLibraryWiki({store,kind,row,language}),h('p',{class:'media-notes'},row.notes||''),journalPanel);
+  if(interiorGallery)info.append(interiorGallery);
   if(kind==='books'){
    const casing=stage.querySelector('.media-case-books');
    const left=casing.querySelector('.media-mini-left'),right=casing.querySelector('.media-mini-right');
@@ -311,6 +317,10 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     const preserved=cachedViews.get('books')?.contains(stage)&&categoryUi.books?.page?.entry?.id===row.id;
     if(!current&&!preserved)return;
     pages=saved;draw();
+    replace(interiorGrid,...(saved.length?saved.map((item,n)=>h('figure',{class:'media-inner-page-card'},
+     h('img',{src:item.src,alt:item.caption||`${row.title}, interior image ${n+1}`,loading:'lazy',decoding:'async'}),
+     h('figcaption',{},item.caption||`${language()==='es'?'Imagen interior':'Interior image'} ${n+1}`))):[
+      h('p',{class:'media-inner-empty'},language()==='es'?'Aún no hay imágenes interiores. Agrega hasta dos desde Editar.':'No interior images yet. Add up to two from Edit.') ]));
    })
     .catch(error=>console.warn('Could not load private book images',error));
   }
@@ -405,8 +415,8 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    fields.push(h('section',{class:'media-interior-editor'},
     h('h3',{},language()==='es'?'Páginas interiores':'Interior pages'),
     h('p',{class:'media-inner-privacy'},language()==='es'?
-      'Adjunta hasta 2 imágenes por cómic o manga. Las cargas nuevas permanecen solo en este dispositivo.':
-      'Attach up to 2 images per comic or manga. New uploads stay on this device; synced pages are marked below.'),
+      'Adjunta hasta 2 imágenes. Se sincronizan con tu biblioteca al guardar.':
+      'Attach up to 2 images. New pages sync to your library when you save.'),
     interiorUpload,preview));
   }
   fields.push(field(L().notes,notes),error);
@@ -455,11 +465,10 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     if(kind==='books'){
      const pageLimit=['comic','manga'].includes(mediaType.value)?2:8;
      interiorPages=interiorPages.slice(0,pageLimit);
-     const synced=interiorPages.filter(item=>item.cloud).map(({cloud,...image})=>image);
-     const local=interiorPages.filter(item=>!item.cloud).map(({cloud,...image})=>image);
+     const synced=interiorPages.map(({cloud,...image})=>image);
      if(JSON.stringify(synced)!==JSON.stringify(originalSyncedPages))
       await store.setSetting(syncedPagesKey(draftId),synced);
-     await store.meta.set(localPagesKey(draftId),local);
+     await store.meta.delete(localPagesKey(draftId));
     }
     // Check what is actually persisted, rather than trusting an old UI object.
     const saved=normalizeData(await store.getSetting(KEY))[kind].find(item=>item.id===draftId);
