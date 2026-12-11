@@ -59,6 +59,9 @@ test('game detail has a persistent platform-label toggle and merge-safe writes',
  assert.match(games,/Show platform labels on cover/);
  assert.match(games,/store\.updateSetting\(KEY/);
  assert.match(games,/downloadRemoteCovers/);
+ assert.match(games,/client\?\.functions\?\.invoke/);
+ assert.match(games,/cover-import/);
+ assert.match(games,/compactDownloadedCover/);
 });
 
 test('manga interior pages sync to shared settings and render as separate cards',()=>{
