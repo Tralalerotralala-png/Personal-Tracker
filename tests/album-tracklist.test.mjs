@@ -20,3 +20,5 @@ test('tracklist controls have responsive, scoped presentation', () => {
   assert.match(styles, /\.album-track-row\.is-complete/);
   assert.match(styles, /\.album-track-rating/);
 });
+
+// These tests guard the shared, per-track metadata UI and its compact responsive layout.
