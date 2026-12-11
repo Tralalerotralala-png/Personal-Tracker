@@ -364,7 +364,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     const preserved=cachedViews.get('books')?.contains(stage)&&categoryUi.books?.page?.entry?.id===row.id;
     if(!current&&!preserved)return;
     pages=saved;draw();
-    replace(interiorGrid,...(saved.length?saved.map((item,n)=>h('figure',{class:'media-inner-page-card'},
+    replace(interiorGrid,...(saved.length?saved.map((item,n)=>h('figure',{class:`media-inner-page-card media-inner-page-card-${n+1}`},
      h('img',{src:item.src,alt:item.caption||`${row.title}, interior image ${n+1}`,loading:'lazy',decoding:'async'}),
      h('figcaption',{},item.caption||`${language()==='es'?'Imagen interior':'Interior image'} ${n+1}`))):[
       h('p',{class:'media-inner-empty'},language()==='es'?'Aún no hay imágenes interiores. Agrega hasta dos desde Editar.':'No interior images yet. Add up to two from Edit.') ]));
