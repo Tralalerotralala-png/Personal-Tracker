@@ -181,8 +181,47 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   if(JSON.stringify(next)===JSON.stringify(data)&&!coverChanged)return false;
   data=next;cachedViews.clear();warmArtwork();return true;
  }
+ const jthmMigrationKey='media-migration:jthm-replacement-v1';
+ const jthmTitle=title=>String(title||'').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ async function migrateJohnnyHomicidalManiac(){
+  if(await store.meta.get(jthmMigrationKey))return false;
+  const current=normalizeData(await store.getSetting(KEY));
+  const matches=current.books.filter(row=>['johnny the homicidal maniac','jthm'].includes(jthmTitle(row.title)));
+  if(matches.length!==1)return false;
+  const original=matches[0],replacementId=uuid();
+  const oldCloudKey=syncedPagesKey(original.id),newCloudKey=syncedPagesKey(replacementId);
+  const oldLocalKey=localPagesKey(original.id),newLocalKey=localPagesKey(replacementId);
+  const cloudPages=await store.getSetting(oldCloudKey,null);
+  const localPages=await store.meta.get(oldLocalKey);
+  let committed=false;
+  try{
+   if(cloudPages!==null)await store.setSetting(newCloudKey,cloudPages);
+   if(localPages!==undefined)await store.meta.set(newLocalKey,localPages);
+   await store.updateSetting(KEY,raw=>{
+    const draft=normalizeData(raw),index=draft.books.findIndex(row=>row.id===original.id);
+    if(index<0)throw Error('The original JTHM record changed before migration.');
+    draft.books[index]={...draft.books[index],id:replacementId};
+    return draft;
+   });
+   committed=true;
+   await store.meta.set(jthmMigrationKey,{originalId:original.id,replacementId,migratedAt:new Date().toISOString()});
+   await store.remove('settings',oldCloudKey);
+   await store.meta.delete(oldLocalKey);
+   return true;
+  }catch(error){
+   if(!committed){
+    if(cloudPages!==null)await store.remove('settings',newCloudKey).catch(()=>{});
+    if(localPages!==undefined)await store.meta.delete(newLocalKey).catch(()=>{});
+   }
+   throw error;
+  }
+ }
  const shelfNames=kind=>libraryShelfNames(data,kind);
- async function load(){await refreshCollection();await games.mount();render();}
+ async function load(){
+  await refreshCollection();
+  if(await migrateJohnnyHomicidalManiac())await refreshCollection();
+  await games.mount();render();
+ }
  // Read and update the latest settings value INSIDE the store's serialized write.
  // This prevents an old screen snapshot overwriting a fresh rating, journal or shelf.
  async function commit(mutator){
