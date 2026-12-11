@@ -3523,3 +3523,6 @@ html[data-day-phase='night'] #app {
 }
 .game-platform-detail-choices .game-platform-choice span{overflow-wrap:anywhere}
 .game-platform-label-panel{margin-top:14px}
+
+.shelf-order-handle{touch-action:none;cursor:grab;user-select:none}
+.shelf-order-handle:active{cursor:grabbing}

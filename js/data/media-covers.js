@@ -64,7 +64,7 @@ export function createCoverStorage(store){
   return ref;
  }
  return {
-  source(row){return legacyCover(row?.cover)||cache.get(refOf(row))||'';},
+  source(row){return cache.get(refOf(row))||legacyCover(row?.cover)||'';},
   async prime(rows){
    const refs=new Set(rows.map(refOf).filter(Boolean));
    let changed=false;
@@ -79,8 +79,7 @@ export function createCoverStorage(store){
   storeDownloaded,
   async resolve(row){
    const direct=legacyCover(row?.cover);
-   if(direct)return direct;
-   const key=refOf(row);return key?read(key):'';
+   const key=refOf(row);return (key&&await read(key))||direct;
   },
   async prepare(row,image){
    const previous=refOf(row);

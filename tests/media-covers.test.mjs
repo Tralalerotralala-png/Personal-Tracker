@@ -61,12 +61,10 @@ test('game detail has independent platform-label checkboxes defaulted off and me
  assert.match(games,/const labels=Array\.isArray\(game\.platformLabels\)\?game\.platformLabels:\[\]/);
  assert.doesNotMatch(games,/game\.showPlatformLabels!==false/);
  assert.match(games,/store\.updateSetting\(KEY/);
- assert.match(games,/downloadRemoteCovers/);
- assert.match(games,/Download missing covers/);
- assert.match(games,/failed:results\.filter/);
- assert.match(games,/client\?\.functions\?\.invoke/);
- assert.match(games,/cover-import/);
- assert.match(games,/compactDownloadedCover/);
+ const library=fs.readFileSync(new URL('../js/ui/media-library.js',import.meta.url),'utf8');
+ assert.match(library,/Download missing covers/);
+ assert.match(library,/findLibraryArtwork\(row,kind\)/);
+ assert.match(library,/return covers.download\(url\)/);
 });
 
 test('manga interior pages sync to shared settings and render as separate cards',()=>{

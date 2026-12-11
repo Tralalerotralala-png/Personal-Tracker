@@ -1019,4 +1019,4 @@ html[data-day-phase='dawn'] #app{
  min-width:0;cursor:pointer;background:var(--panel-2)
 }.game-platform-detail-choices .game-platform-choice input{
  flex:0 0 auto;width:17px;height:17px;accent-color:var(--accent)
-}.game-platform-detail-choices .game-platform-choice span{overflow-wrap:anywhere}.game-platform-label-panel{margin-top:14px}
+}.game-platform-detail-choices .game-platform-choice span{overflow-wrap:anywhere}.game-platform-label-panel{margin-top:14px}.shelf-order-handle{touch-action:none;cursor:grab;user-select:none}.shelf-order-handle:active{cursor:grabbing}

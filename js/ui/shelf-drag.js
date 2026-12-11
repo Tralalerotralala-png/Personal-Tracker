@@ -2,6 +2,15 @@
 import { h, replace, toast, openSheet } from './dom.js';
 import Ola from '../vendor/ola.js';
 
+export function reorderShelfItem(data,kind,id,target,shelf){
+ const rows=[...data[kind]];
+ const position=key=>rows.findIndex(row=>row.id===key&&(row.shelf||'Collection')===shelf);
+ const from=position(id),to=position(target);
+ if(from<0||to<0)throw Error('Item moved elsewhere');
+ rows.splice(to,0,...rows.splice(from,1));
+ return {...data,[kind]:rows};
+}
+
 export function moveShelfItem(data, kind, id, to, from) {
  if(!['games','books','films','albums'].includes(kind)||typeof to!=='string'||!to.trim())throw Error('Invalid shelf');
  const rows=data?.[kind];
@@ -41,17 +50,37 @@ export function removeLibraryShelf(data,kind,name,destination=null){
  return next;
 }
 
-export function shelfManagementButton({language,getData,kind,remove}){
+export function reorderLibraryShelf(data,kind,name,target){
+ const names=libraryShelfNames(data,kind);
+ const from=names.indexOf(name),to=names.indexOf(target);
+ if(from<0||to<0)throw Error('Shelf no longer exists');
+ names.splice(from,1);names.splice(to,0,name);
+ return kind==='games'?{...data,shelves:names}:{...data,shelvesByKind:{...data.shelvesByKind,[kind]:names}};
+}
+
+export function shelfManagementButton({language,getData,kind,remove,reorder}){
  const es=()=>language()==='es';
  const tr=(en,spanish)=>es()?spanish:en;
  const title=tr('Manage shelves','Administrar estantes');
  return h('button',{class:'btn small shelf-manage-button',type:'button',title,onclick:()=>{
   const current=getData(),names=libraryShelfNames(current,kind);
   const rows=Array.isArray(current?.[kind])?current[kind]:[];
-  const body=h('div',{class:'form shelf-manager'},h('p',{class:'hint'},tr('Remove a shelf without deleting any titles. Move its contents to another shelf first, or choose a destination below.','Elimina un estante sin borrar títulos. Mueve su contenido primero o elige un destino aquí.')));
+  const body=h('div',{class:'form shelf-manager'},h('p',{class:'hint'},tr('Drag a shelf by its handle, or focus the handle and use the arrow keys. To remove a shelf, choose where its titles should go.','Arrastra un estante desde su asa o usa las flechas al seleccionarla. Para eliminar un estante, elige adónde mover sus títulos.')));
   const sheet=openSheet({title,body,size:'small'});
   if(!names.length){body.append(h('p',{},tr('No shelves yet. Use New shelf to create one.','No hay estantes. Usa Nuevo estante para crear uno.')));return;}
   let saving=false;
+  const sections=new Map();
+  async function move(name,target){
+   if(saving||!target||name===target)return;
+   saving=true;
+   try{
+    await reorder(name,target);
+    for(const shelf of libraryShelfNames(getData(),kind)){
+     const section=sections.get(shelf);if(section)body.append(section);
+    }
+   }catch(error){toast(tr('Could not save shelf order.','No se pudo guardar el orden.'));}
+   finally{saving=false;}
+  }
   for(const name of names){
    const count=rows.filter(row=>(row.shelf||'Collection')===name).length;
    const others=names.filter(s=>s!==name);
@@ -67,10 +96,24 @@ export function shelfManagementButton({language,getData,kind,remove}){
     finally{saving=false;}
    }},tr('Remove shelf','Eliminar estante'));
    destination?.addEventListener('change',()=>{button.disabled=!destination.value;});
-   body.append(h('section',{class:'shelf-manager-row'},
-    h('div',{class:'shelf-manager-head'},h('strong',{},name),h('small',{},count+' '+tr(count===1?'title':'titles',count===1?'título':'títulos'))),
+   const handle=h('button',{type:'button',class:'btn small shelf-order-handle',
+    'aria-label':tr('Reorder ','Reordenar ')+name,title:tr('Drag to reorder or use arrow keys','Arrastra para reordenar o usa las flechas'),
+    onpointerdown:e=>{if(e.isPrimary&&e.button===0)handle.setPointerCapture(e.pointerId);},
+    onpointerup:e=>{
+     if(!handle.hasPointerCapture(e.pointerId))return;
+     const dest=document.elementFromPoint(e.clientX,e.clientY)?.closest('.shelf-manager-row');
+     if(dest&&body.contains(dest))void move(name,dest.dataset.shelf);
+    },
+    onkeydown:e=>{
+     if(!['ArrowUp','ArrowDown'].includes(e.key))return;
+     e.preventDefault();const order=libraryShelfNames(getData(),kind);
+     void move(name,order[order.indexOf(name)+(e.key==='ArrowUp'?-1:1)]).then(()=>handle.focus());
+    }},'↕');
+   const section=h('section',{class:'shelf-manager-row',dataset:{shelf:name}},
+    h('div',{class:'shelf-manager-head'},handle,h('strong',{},name),h('small',{},count+' '+tr(count===1?'title':'titles',count===1?'título':'títulos'))),
     blocked?h('p',{class:'hint'},tr('Create another shelf before removing this one.','Crea otro estante antes de eliminar este.')):null,
-    destination,button,error));
+    destination,button,error);
+   sections.set(name,section);body.append(section);
   }
  }},title);
 }
@@ -127,13 +170,14 @@ function makeAvatar(button,kind,title){
  return {node,object,w,ht};
 }
 
-export function createShelfDrag({host,language,kind='games',shelves,move,labelFor=name=>name}){
+export function createShelfDrag({host,language,kind='games',shelves,move,reorder,labelFor=name=>name}){
  const es=()=>language()==='es';
  const tr=(en,spanish)=>es()?spanish:en;
  const inventoryMode=kind==='inventory';
  const reduced=()=>document.documentElement.classList.contains('reduce-animations')||document.documentElement.dataset.spriteMotion==='static'||Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
  const dock=h('div',{class:'shelf-drag-dock',hidden:true});
  const hint=h('p',{class:'shelf-drag-hint'},inventoryMode?tr('Drag an item to a place, or focus it and press M.','Arrastra un objeto a un lugar o selecciónalo y pulsa M.'):tr('Drag a cover to another shelf. Focus a cover and press M to move it.','Arrastra una portada a otro estante. Selecciona una portada y pulsa M para moverla.'));
+ if(reorder)hint.textContent=tr('Drag a cover onto another cover to reorder it, or onto another shelf to move it.','Arrastra una portada sobre otra para reordenarla o a otro estante para moverla.');
  const destinations=h('div',{class:'shelf-drag-destinations'});
  const label=h('strong',{'aria-live':'polite'});
  const cancel=h('button',{type:'button',class:'btn small',onclick:()=>finish(true)},tr('Cancel','Cancelar'));
@@ -188,6 +232,12 @@ export function createShelfDrag({host,language,kind='games',shelves,move,labelFo
   setTimeout(()=>node.remove(),350);
  }
  function drop(to,node){
+  if(current&&reorder&&to===current.from&&node.dataset.orderId){
+   const {id,from}=current;
+   blockClickUntil=Date.now()+450;finish();busy=true;
+   Promise.resolve(reorder(id,node.dataset.orderId,from)).catch(()=>toast(tr('Could not reorder item','No se pudo reordenar'))).finally(()=>{busy=false;});
+   return;
+  }
   if(!current||to===current.from)return;
   const item=current;blockClickUntil=Date.now()+450;
   const g=clearGrab();if(g?.avatar)animateLanding(g,node);
@@ -197,7 +247,7 @@ export function createShelfDrag({host,language,kind='games',shelves,move,labelFo
  function begin(button,row,from,keyboard){
   if(busy)return false;
   const names=[...new Set(shelves())].filter(x=>x!==from);
-  if(!names.length){toast(inventoryMode?tr('Create another place first.','Crea otro lugar primero.'):tr('Create another shelf first.','Crea otro estante primero.'));return false;}
+  if(!names.length&&(keyboard||!reorder)){toast(inventoryMode?tr('Create another place first.','Crea otro lugar primero.'):tr('Create another shelf first.','Crea otro estante primero.'));return false;}
   current={id:row.id,title:row.title,from,button};
   label.textContent=tr('Move '+row.title+' to…','Mover '+row.title+' a…');
   replace(destinations,names.map(name=>{
@@ -212,7 +262,7 @@ export function createShelfDrag({host,language,kind='games',shelves,move,labelFo
  }
  function hit(g){
   const node=document.elementFromPoint(g.tx,g.ty)?.closest('[data-shelf-drop]');
-  const valid=node&&host.contains(node)&&node.dataset.shelfDrop!==current?.from?node:null;
+  const valid=node&&host.contains(node)&&(node.dataset.shelfDrop!==current?.from||node.dataset.orderId&&node!==current?.button)?node:null;
   if(g.over!==valid){g.over?.classList.remove('shelf-drag-over');valid?.classList.add('shelf-drag-over');g.over=valid;}
   return valid;
  }
@@ -261,13 +311,14 @@ export function createShelfDrag({host,language,kind='games',shelves,move,labelFo
   g.frame=requestAnimationFrame(tick);
  }
  function cover(button,row,from){
+  if(reorder){button.dataset.orderId=row.id;button.dataset.shelfDrop=from;button.style.touchAction='none';}
   button.draggable=false;button.classList.add('shelf-grabbable');
   button.title=inventoryMode?tr('Drag to another place, or press M to move','Arrastra a otro lugar o pulsa M para mover'):tr('Drag to another shelf, or press M to move','Arrastra a otro estante o pulsa M para mover');
   button.setAttribute('aria-keyshortcuts','M');
   button.querySelectorAll('img').forEach(img=>{img.draggable=false;});
   button.addEventListener('dragstart',e=>e.preventDefault());
   button.addEventListener('pointerdown',e=>{
-   if(e.button!==0||!e.isPrimary||e.pointerType==='touch'||busy)return;
+   if(e.button!==0||!e.isPrimary||(e.pointerType==='touch'&&!reorder)||busy)return;
    finish();
    grab={button,id:e.pointerId,startX:e.clientX,startY:e.clientY,tx:e.clientX,ty:e.clientY,active:false};
    try{button.setPointerCapture(e.pointerId);}catch{grab=null;return;}

@@ -1,11 +1,11 @@
 import { createLibraryWiki } from './library-wiki.js';
-import { createShelfDrag, moveShelfItem, libraryShelfNames, removeLibraryShelf, shelfManagementButton } from './shelf-drag.js';
+import { createShelfDrag, reorderShelfItem, moveShelfItem, libraryShelfNames, reorderLibraryShelf, removeLibraryShelf, shelfManagementButton } from './shelf-drag.js';
 // A small, synced personal game library. Reuses the existing settings store;
 // no new database tables, dependencies or private tokens.
 import { h, replace, confirmDialog, promptDialog, toast, libraryCoverButton } from './dom.js';
 import { language } from './language.js';
 import { uuid } from '../data/util.js';
-import {createCoverStorage,isStoredCover} from '../data/media-covers.js';
+import {createCoverStorage} from '../data/media-covers.js';
 import { mediaIcon, mediaCollectionToolbar, mediaStarRating } from './media-art.js';
 import { createGameBackupPanel } from './game-backup-panel.js';
 const KEY='game_library_v1';
@@ -17,90 +17,14 @@ const legacyPlatformLabels=value=>{
  return aliases.filter(([,terms])=>terms.some(term=>text.includes(term))).map(([label])=>label);
 };
 const GAME_PLATFORMS=['PC','Steam Deck','Xbox','Xbox 360','Xbox One','Xbox Series X|S','PlayStation','PS2','PS3','PS4','PS5','Nintendo Switch','Nintendo Switch 2','Wii','Wii U','GameCube','Nintendo 64','Game Boy','Game Boy Advance','Nintendo DS','Nintendo 3DS','NES','SNES','Sega Genesis / Mega Drive','Sega Saturn','Dreamcast','PS Vita','PSP','iOS','Android','Arcade'];
-export function createGamesView({store,backups=null,client=null}){
+export function createGamesView({store,backups=null,coverButton}){
  const el=h('div',{class:'view games-view'});let state={games:[],shelves:baseShelves,customShelves:[],mode:'shelf'};let page=null;let dirty=false;let query='',gameFilter='all';
  const L=()=>TEXT[language()];
  const covers=createCoverStorage(store);
- async function compactDownloadedCover(payload){
-  if(!payload?.base64||!['image/jpeg','image/png','image/webp'].includes(payload.mime))
-   throw Error('Downloaded file is not a supported image.');
-  const binary=atob(payload.base64),bytes=new Uint8Array(binary.length);
-  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
-  const bitmap=await createImageBitmap(new Blob([bytes],{type:payload.mime}));
-  try{
-   let scale=Math.min(1,1400/Math.max(bitmap.width,bitmap.height));
-   for(let attempt=0;attempt<9;attempt++){
-    const canvas=document.createElement('canvas');
-    canvas.width=Math.max(1,Math.round(bitmap.width*scale));
-    canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-    const ctx=canvas.getContext('2d');
-    if(!ctx)throw Error('Image conversion is unavailable.');
-    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',Math.max(.38,.88-attempt*.07)));
-    if(blob&&blob.size<=120*1024){
-     return await new Promise((resolve,reject)=>{
-      const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));
-      reader.onerror=reject;reader.readAsDataURL(blob);
-     });
-    }
-    scale*=.82;
-   }
-   throw Error('Could not compress this cover below 120 KB.');
-  }finally{bitmap.close?.();}
- }
- const coverDownloadJobs=new Map();
  const cleanupCover=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
- async function downloadRemoteCovers(){
-  const candidates=state.games.filter(game=>/^https:\/\/[^\s]+$/i.test(game.cover||'')&&/^media_cover:[a-f0-9-]{36}$/i.test(game.coverRef||''));
-  const runOne=async game=>{
-   if(coverDownloadJobs.has(game.id))return coverDownloadJobs.get(game.id);
-   const job=(async()=>{
-    try{
-     const stored=await store.getSetting(game.coverRef);
-     if(!isStoredCover(stored)){
-      let downloaded;
-      if(client?.functions?.invoke){
-       try{
-        const result=await client.functions.invoke('cover-import',{body:{url:game.cover}});
-        if(result.error)throw result.error;
-        if(result.data?.error)throw Error(result.data.error);
-        downloaded=await compactDownloadedCover(result.data);
-       }catch(serverError){
-        console.warn('Server cover import unavailable; trying browser download:',game.title,serverError);
-        downloaded=await covers.download(game.cover);
-       }
-      }else downloaded=await covers.download(game.cover);
-      await covers.storeDownloaded(game.coverRef,downloaded);
-     }
-     const latest=await store.updateSetting(KEY,current=>({
-      ...(current||{}),
-      games:(Array.isArray(current?.games)?current.games:[]).map(row=>row.id===game.id?{...row,cover:'',coverRef:game.coverRef}:row)
-     }),state);
-     state=latest;
-     return true;
-    }catch(error){
-     console.warn('Game cover download deferred:',game.title,error);
-     return false;
-    }finally{coverDownloadJobs.delete(game.id);}
-   })();
-   coverDownloadJobs.set(game.id,job);
-   return job;
-  };
-  // Keep edge-function traffic small and reliable on both mobile and desktop.
-  const results=[];
-  for(let offset=0;offset<candidates.length;offset+=3)
-   results.push(...await Promise.all(candidates.slice(offset,offset+3).map(runOne)));
-  if(!page)render();
-  else{
-   const selected=state.games.find(row=>row.id===page?.entryId);
-   if(selected)detail(selected);
-  }
-  return {downloaded:results.filter(Boolean).length,failed:results.filter(value=>!value).length,total:candidates.length};
- }
  const clean=(s,n=3000)=>String(s??'').trim().slice(0,n);
  const safeUrl=s=>/^https:\/\/[^\s]+$/i.test(s||'')?s:'';
- async function load(){page=null;const saved=await store.getSetting(KEY);if(saved&&typeof saved==='object')state={...saved,games:Array.isArray(saved.games)?saved.games:[],shelves:Array.isArray(saved.shelves)?saved.shelves:baseShelves,customShelves:Array.isArray(saved.customShelves)?saved.customShelves:[],mode:saved.mode==='grid'?'grid':'shelf'};await covers.prime(state.games);render();void downloadRemoteCovers();}
+ async function load(){page=null;const saved=await store.getSetting(KEY);if(saved&&typeof saved==='object')state={...saved,games:Array.isArray(saved.games)?saved.games:[],shelves:Array.isArray(saved.shelves)?saved.shelves:baseShelves,customShelves:Array.isArray(saved.customShelves)?saved.customShelves:[],mode:saved.mode==='grid'?'grid':'shelf'};await covers.prime(state.games);render();}
  async function save(next=state){
   const base=state;
   const saved=await store.updateSetting(KEY,current=>{
@@ -250,12 +174,20 @@ export function createGamesView({store,backups=null,client=null}){
   onAdd:()=>editor()
  });
  header.querySelector('.media-collection-actions').prepend(shelfManagementButton({language,kind:'games',getData:()=>state,
+  reorder:async(name,target)=>{
+   state=await store.updateSetting(KEY,raw=>reorderLibraryShelf(raw,'games',name,target),state);
+   if(!page)render();
+  },
   remove:async(name,destination)=>{
    state=await store.updateSetting(KEY,raw=>removeLibraryShelf(raw,'games',name,destination),state);
    if(!page)render();
-  }}));
+  }}),coverButton('games'));
  const results=h('div',{class:'game-filter-results'});
  const drag=createShelfDrag({host:results,language,kind:'games',shelves:()=>libraryShelfNames(state,'games'),
+  reorder:async(id,target,shelf)=>{
+   state=await store.updateSetting(KEY,raw=>reorderShelfItem(raw,'games',id,target,shelf),state);
+   if(!page)render();
+  },
   move:async(id,to,from)=>{
    const next=await store.updateSetting(KEY,raw=>moveShelfItem(raw,'games',id,to,from),state);
    state=next;if(!page)render();
@@ -272,19 +204,7 @@ export function createGamesView({store,backups=null,client=null}){
  }
  const search=h('input',{type:'search',placeholder:language()==='es'?'Buscar juegos':'Search games',value:query,'aria-label':'Search games',oninput:e=>{query=e.target.value;updateResults();}});
  const filter=h('select',{'aria-label':'Filter games by status',onchange:e=>{gameFilter=e.target.value;updateResults();}},[['all',language()==='es'?'Todos':'All statuses'],['Backlog',language()==='es'?'Pendientes':'Backlog'],['Playing',language()==='es'?'Jugando':'Playing'],['Completed',language()==='es'?'Terminados':'Completed'],['On hold',language()==='es'?'En pausa':'On hold'],['Dropped',language()==='es'?'Abandonados':'Dropped']].map(([value,title])=>h('option',{value,selected:value===gameFilter},title)));
- const coverRetryStatus=h('small',{class:'hint cover-retry-status',role:'status','aria-live':'polite'});
- const coverRetry=h('button',{class:'btn small ghost',type:'button',onclick:async()=>{
-  coverRetry.disabled=true;coverRetryStatus.textContent=language()==='es'?'Descargando portadas…':'Downloading covers…';
-  try{
-   const result=await downloadRemoteCovers();
-   const status=el.querySelector('.cover-retry-status')||coverRetryStatus;
-   status.textContent=result.failed
-    ?(language()==='es'?result.downloaded+' guardadas; '+result.failed+' pendientes.':result.downloaded+' saved; '+result.failed+' still pending.')
-    :(language()==='es'?'Portadas guardadas: '+result.downloaded:'Covers saved: '+result.downloaded);
-  }catch(error){console.warn('Cover retry failed',error);const status=el.querySelector('.cover-retry-status')||coverRetryStatus;status.textContent=language()==='es'?'No se pudieron descargar las portadas.':'Cover download failed.';}
-  finally{coverRetry.disabled=false;}
- }},language()==='es'?'Descargar portadas':'Download missing covers');
- updateResults();replace(el,header,h('div',{class:'media-search-filters'},search,filter,coverRetry,coverRetryStatus),results);
+ updateResults();replace(el,header,h('div',{class:'media-search-filters'},search,filter),results);
  }
  window.addEventListener('tracker-quick-capture-saved',async e=>{if(e.detail?.kind!=='game')return;const saved=await store.getSetting(KEY);if(!saved)return;const known=new Set(state.games.map(x=>x.id));state.games=[...state.games,...(Array.isArray(saved.games)?saved.games:[]).filter(x=>!known.has(x.id))];if(Array.isArray(saved.shelves))state.shelves=[...saved.shelves];if(Array.isArray(saved.customShelves))state.customShelves=[...saved.customShelves];if(!page)render();});
  async function refreshCovers(){
@@ -293,10 +213,9 @@ export function createGamesView({store,backups=null,client=null}){
   if(!changed||dirty)return;
   const selected=state.games.find(row=>row.id===page?.entryId);
   if(selected)detail(selected);else if(!page)render();
-  void downloadRemoteCovers();
  }
  store.subscribe(event=>{if(event.type==='change'&&event.source==='sync'&&event.tables?.includes('settings'))void refreshCovers().catch(console.warn);});
- return {el,mount:load,show:()=>{if(!dirty)render();void refreshCovers().catch(console.warn);void downloadRemoteCovers();},hide:()=>{},
+ return {el,mount:load,async reloadArtwork(){state={...state,...await store.getSetting(KEY)};await covers.prime(state.games);if(!page)render();},show:()=>{if(!dirty)render();void refreshCovers().catch(console.warn);},hide:()=>{},
    async canNavigate(){if(!dirty)return true;const discard=await confirmDialog({title:L().cancel,message:language()==='es'?'Se perderán los cambios no guardados.':'Discard unsaved game changes?',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true});if(discard){dirty=false;page=null;render();}return discard;},
   openById(id){
    const game=state.games.find(x=>x.id===id);
