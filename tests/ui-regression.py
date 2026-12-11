@@ -900,6 +900,8 @@ for width,height in [(390,844),(1280,900)]:
           });
         }""")
         platform_trigger.click()
+        first_platform=platform_menu.locator(".game-platform-choice").first
+        expect(first_platform).to_have_text("PC")
         platform=platform_menu.get_by_role("checkbox",name="PS5",exact=True)
         platform_choice=platform.locator("..")
         platform_choice.scroll_into_view_if_needed()
@@ -915,6 +917,7 @@ for width,height in [(390,844),(1280,900)]:
         expect(game_detail.locator(".game-platform-tag")).to_have_count(0)
         page.mouse.click(label_x,label_y)
         expect(game_detail.locator(".game-platform-tag")).to_have_text(["PS5"])
+        expect(first_platform).to_have_text("PC")
         expect(platform_menu).to_have_js_property("open",True)
         expect(journal_draft).to_have_value("Unsubmitted draft")
         page.evaluate("""() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))""")
@@ -925,6 +928,8 @@ for width,height in [(390,844),(1280,900)]:
         expect(platform_menu).to_have_js_property("open",False)
         expect(platform_trigger).to_be_focused()
         platform_trigger.click()
+        expect(first_platform).to_have_text("PS5")
+        assert platform_menu.locator(".game-platform-detail-choices").evaluate("panel=>panel.scrollTop") == 0
         game_heading.get_by_role("heading").click()
         expect(platform_menu).to_have_js_property("open",False)
         quick_edit=page.locator(".library-quick-edit[open]")
@@ -963,6 +968,10 @@ for width,height in [(390,844),(1280,900)]:
         expect(game_save).to_be_in_viewport()
         game_save.click()
         expect(game_detail.locator(".game-platform-tag")).to_have_text(["PS5","PS4"])
+        platform_trigger.click()
+        expect(platform_menu.locator(".game-platform-choice").nth(0)).to_have_text("PS4")
+        expect(platform_menu.locator(".game-platform-choice").nth(1)).to_have_text("PS5")
+        platform_trigger.press("Escape")
         expect(game_detail.locator(".media-quick-status")).to_have_text("Status: Completed")
         expect(game_detail.locator(".media-stars-score")).to_have_text("9.4 / 10")
         assert game_detail.locator(".media-case-front").evaluate("face=>getComputedStyle(face).animationName==='none'")

@@ -163,6 +163,12 @@ export function createGamesView({store,backups=null,coverButton}){
   }));
   const platformTrigger=h('summary',{class:'btn small'},labelsHeading);
   const platformMenu=h('details',{class:'game-platform-dropdown',
+   ontoggle:()=>{
+    if(!platformMenu.open)return;
+    const ordered=[...platformInputs.values()].sort((a,b)=>Number(b.checked)-Number(a.checked));
+    platformChoices.append(...ordered.map(input=>input.parentElement));
+    platformChoices.scrollTop=0;
+   },
    onkeydown:event=>{
     if(event.key!=='Escape'||!platformMenu.open)return;
     event.preventDefault();
