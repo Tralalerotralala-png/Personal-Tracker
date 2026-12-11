@@ -762,7 +762,9 @@ button.w-forecast-day{appearance:none;font:inherit;color:inherit;cursor:pointer;
 }
 @media(max-width:420px){
 }
-@media(prefers-reduced-motion:reduce){}.album-song-panel{display:grid;gap:10px;margin-top:20px;padding-top:16px;border-top:2px solid var(--edge)}.album-song-panel h3{font-size:1rem}.album-song-panel input[type=file]{width:min(100%,350px);min-width:0}.album-song-panel .album-song-list{display:grid;gap:8px}.album-song-panel .album-song-row{display:flex;align-items:center;justify-content:space-between;gap:8px;
+@media(prefers-reduced-motion:reduce){}/* Interior artwork is displayed as two independent page cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+@media(hover:hover){}
+@media(max-width:520px){}.album-song-panel{display:grid;gap:10px;margin-top:20px;padding-top:16px;border-top:2px solid var(--edge)}.album-song-panel h3{font-size:1rem}.album-song-panel input[type=file]{width:min(100%,350px);min-width:0}.album-song-panel .album-song-list{display:grid;gap:8px}.album-song-panel .album-song-row{display:flex;align-items:center;justify-content:space-between;gap:8px;
  padding:6px 8px;background:var(--panel-2);border:1px solid var(--edge);min-width:0}.album-song-row .btn:first-child{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;justify-content:flex-start;text-align:left}.album-song-link{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.album-song-link select{flex:1 1 180px;width:auto}.audio-list-row{flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--edge)}.audio-list-row .audio-list-play{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;text-align:left;justify-content:flex-start}.audio-list-row .audio-list-play small{display:block;color:var(--ink-dim);font-size:.72rem}
 @media(max-width:700px){.album-song-panel .inline-actions>*{max-width:100%}
 }/* Library details: real interior images belong to the opening miniature{display:none}
