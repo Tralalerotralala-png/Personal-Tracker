@@ -90,7 +90,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
  }
  let active='games',data={books:[],films:[],albums:[],shelvesByKind:{books:[],films:[],albums:[]}},shelfMode=true,page=null,dirty=false,query='',statusFilter='all',sortBy='default',pendingSearch=null;
   const categoryUi=Object.fromEntries(KINDS.map(kind=>[kind,{page:null,query:'',statusFilter:'all',shelfMode:true,sortBy:'default'}]));
-  const bookSpreads=new Map();
+  const bookSpreads=new Map(),interiorDownloadJobs=new Map();
  // Retain actual DOM nodes and decoded image resources when changing categories.
  const cachedViews=new Map(),warmedCovers=new Map();
  let mountedKind=null,headerNode=null;
@@ -147,15 +147,62 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   (/^data:image\/(?:webp|png|jpeg);base64,/.test(page.src)&&page.src.length<=520000)||
   (/^https:\/\//i.test(page.src)&&page.src.length<=2048)
  );
+ async function compactInteriorPayload(payload){
+  if(!payload?.base64||!['image/jpeg','image/png','image/webp'].includes(payload.mime))
+   throw Error('Downloaded interior image is not a supported format.');
+  const binary=atob(payload.base64),bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  const bitmap=await createImageBitmap(new Blob([bytes],{type:payload.mime}));
+  try{
+   let scale=Math.min(1,1100/Math.max(bitmap.width,bitmap.height));
+   for(let attempt=0;attempt<10;attempt++){
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+    canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image conversion is unavailable.');
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',Math.max(.38,.8-attempt*.045)));
+    if(blob&&blob.size<=380*1024){
+     return await new Promise((resolve,reject)=>{
+      const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));
+      reader.onerror=reject;reader.readAsDataURL(blob);
+     });
+    }
+    scale*=.84;
+   }
+   throw Error('Interior image could not be compressed below the sync limit.');
+  }finally{bitmap.close?.();}
+ }
  const pagesFor=async (id,maxPages=8)=>{
   if(!id)return [];
-  // Explicitly synced pages coexist with older device-only image uploads.
-  // Never silently upload previously local pages.
   const [synced,local]=await Promise.all([
    store.getSetting(syncedPagesKey(id),[]),store.meta.get(localPagesKey(id))
   ]);
+  let cloudPages=Array.isArray(synced)?synced.filter(validPage).map(page=>({...page,cloud:true})):[];
+  if(client?.functions?.invoke){
+   cloudPages=await Promise.all(cloudPages.map(async page=>{
+    if(!/^https:\/\//i.test(page.src))return page;
+    const jobKey=id+':'+page.id;
+    if(interiorDownloadJobs.has(jobKey))return interiorDownloadJobs.get(jobKey);
+    const job=(async()=>{
+     try{
+      const result=await client.functions.invoke('cover-import',{body:{url:page.src}});
+      if(result.error)throw result.error;
+      if(result.data?.error)throw Error(result.data.error);
+      const src=await compactInteriorPayload(result.data);
+      await store.updateSetting(syncedPagesKey(id),current=>
+       (Array.isArray(current)?current:[]).map(item=>item.id===page.id?{...item,src}:item),[]);
+      return {...page,src};
+     }catch(error){console.warn('Interior page download deferred:',page.id,error);return page;}
+     finally{interiorDownloadJobs.delete(jobKey);}
+    })();
+    interiorDownloadJobs.set(jobKey,job);
+    return job;
+   }));
+  }
   return [
-   ...(Array.isArray(synced)?synced.filter(validPage).map(page=>({...page,cloud:true})):[]),
+   ...cloudPages,
    ...(Array.isArray(local)?local.filter(validPage).map(page=>({...page,cloud:false})):[])
   ].slice(0,maxPages);
  };
