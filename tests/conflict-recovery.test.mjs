@@ -25,6 +25,36 @@ test('library differences identify titles by ID and show reordering separately',
  assert.deepEqual(changes.map(x=>x.path),[['value','books','Before','title'],['value','books','Order']]);
 });
 
+test('identical downloaded values do not create conflicts despite new sync stamps',async()=>{
+ const adapter=createMemoryAdapter();
+ const local={key:'game_library_v1',value:{games:[{id:'g',title:'Game'}]},updated_at:'2026-01-01',synced_at:null};
+ await adapter.put('settings',local);
+ await adapter.put('outbox',{key:'settings:'+local.key});
+ await adapter.applyRemoteRow('settings',{...local,value:{games:[{title:'Game',id:'g'}]},updated_at:'2026-01-02',synced_at:'2026-01-02'});
+ assert.deepEqual(await getSyncConflicts({adapter}),[]);
+ assert.equal(await adapter.get('outbox','settings:'+local.key),undefined);
+});
+
+test('old identical conflicts clear only after a settled cloud download; real edits remain',async()=>{
+ const adapter=createMemoryAdapter(),store={adapter};
+ const local={key:'example',value:{books:[{id:'a',title:'A'},{id:'b',title:'B'}]},updated_at:'2026-01-01'};
+ const key='sync-conflict:settings:example:old';
+ await adapter.put('meta',{key,value:{table:'settings',id:'example',local}});
+ await adapter.put('settings',{...local,updated_at:'2026-01-02'});
+ assert.equal((await getSyncConflicts(store)).length,1);
+ await adapter.put('settings',{...local,updated_at:'2026-01-02',synced_at:'2026-01-02'});
+ await adapter.put('outbox',{key:'settings:example'});
+ assert.equal((await getSyncConflicts(store)).length,1);
+ await adapter.del('outbox','settings:example');
+ assert.deepEqual(await getSyncConflicts(store),[]);
+ assert.equal(await adapter.get('meta',key),undefined);
+ await adapter.put('meta',{key,value:{table:'settings',id:'example',local}});
+ await adapter.put('settings',{...local,value:{books:[...local.value.books].reverse()},synced_at:'2026-01-02'});
+ assert.equal((await getSyncConflicts(store)).length,1);
+ await adapter.put('settings',{...local,deleted_at:'2026-01-02',synced_at:'2026-01-02'});
+ assert.equal((await getSyncConflicts(store)).length,1);
+});
+
 test('restoration queues the reviewed device edit and rejects stale or pending revisions',async()=>{
  const adapter=createMemoryAdapter();
  const store=createStore({adapter,remote:{},autoSync:false});

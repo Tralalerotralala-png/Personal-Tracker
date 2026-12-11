@@ -231,6 +231,10 @@ function reviewSyncConflict(item,onResolve){
     ]):[];
     const ready=current?.synced_at&&current.synced_at!==item.local?.synced_at&&!pending;
     const differences=ready?conflictDifferences(item.table,item.local,current):[];
+    if(ready&&!differences.length){
+      await dismissSyncConflict(store,item.key);
+      sheet.close();onResolve();return;
+    }
     const protectedRecord=comparable&&!canRestoreSyncConflict(item);
     const detail=differences.map(({path,device,current})=>h('div',{class:'sync-review-change'},
       h('h3',{},path.join(' / ')),

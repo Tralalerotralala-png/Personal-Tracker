@@ -3,8 +3,20 @@ import { TABLES } from './schema.js';
 // local meta storage and can be exported by the owner. Never sync these snapshots.
 export async function getSyncConflicts(store){
  const rows=await store.adapter.getAll('meta');
- return rows.filter(r=>r.key?.startsWith('sync-conflict:')).map(r=>({...r.value,key:r.key}))
-   .sort((a,b)=>String(b.savedAt).localeCompare(String(a.savedAt)));
+ const conflicts=[];
+ for(const row of rows.filter(r=>r.key?.startsWith('sync-conflict:'))){
+  const item={...row.value,key:row.key};
+  if(canReviewSyncConflict(item)){
+   const current=await store.adapter.get(item.table,item.id);
+   const pending=await store.adapter.get('outbox',item.table+':'+item.id);
+   if(current?.synced_at&&current.synced_at!==item.local.synced_at&&!pending&&sameConflictValues(item.table,item.local,current)){
+    await store.adapter.del('meta',row.key);
+    continue;
+   }
+  }
+  conflicts.push(item);
+ }
+ return conflicts.sort((a,b)=>String(b.savedAt).localeCompare(String(a.savedAt)));
 }
 export async function exportSyncConflicts(store){
  const conflicts=await getSyncConflicts(store);
@@ -68,4 +80,9 @@ export function conflictDifferences(table,device,current){
   compare([field],field==='deleted_at'?Boolean(device[field]):device[field],field==='deleted_at'?Boolean(current[field]):current[field]);
  }
  return changes;
+}
+
+// Compare editable fields and deletion state, never transport timestamps.
+export function sameConflictValues(table,device,current){
+ return Boolean(TABLES[table]&&device&&current&&conflictDifferences(table,device,current).length===0);
 }

@@ -5,6 +5,7 @@
 // Stores: one per table (keyed by that table's pk), plus 'outbox' and 'meta'.
 import { TABLES, TABLE_NAMES } from './schema.js';
 import { clone } from './util.js';
+import { sameConflictValues } from './conflicts.js';
 
 const keyOf = (store, value) =>
   store === 'outbox' || store === 'meta' ? value.key : value[TABLES[store].pk];
@@ -93,7 +94,7 @@ export function createMemoryAdapter() {
       const id=keyOf(table,row),current=s(table).get(id),key=table+':'+id;
       if(current && current.updated_at>row.updated_at)return false;
       const same=current&&current.updated_at===row.updated_at&&current.synced_at===row.synced_at;
-      if(current&&s('outbox').has(key)&&!same){
+      if(current&&s('outbox').has(key)&&!same&&!sameConflictValues(table,current,row)){
         const copy=remoteConflict(table,id,current);
         s('meta').set(copy.key,clone(copy));
       }
@@ -208,7 +209,7 @@ export async function openIdbAdapter(dbName) {
         // deleting the only record of the unsynced edit.
         const marker=tx.objectStore('outbox').get(key);
         marker.onsuccess=()=>{
-          if(current&&marker.result&&!same)
+          if(current&&marker.result&&!same&&!sameConflictValues(table,current,row))
             tx.objectStore('meta').put(remoteConflict(table,id,current));
           if(!same)tx.objectStore(table).put(row);
           tx.objectStore('outbox').delete(key);
