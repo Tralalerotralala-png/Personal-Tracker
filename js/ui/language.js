@@ -2,6 +2,7 @@
 export const language = () => {try{return localStorage.getItem('tracker-language')==='es'?'es':'en';}catch{return globalThis.document?.documentElement?.lang?.startsWith('es')?'es':'en';}};
 export const locale = () => language() === 'es' ? 'es-MX' : 'en-US';
 const pairs = [
+ ['Could not save navigation order','No se pudo guardar el orden de navegación'],
  ['Owner lock','Bloqueo de propietario'],
  ['Local mode — not applicable','Modo local — no aplica'],
  ['New user sign-up is enabled in this app. Finish Section 8, disable public sign-ups in Supabase Auth, and set ALLOW_NEW_USER: false.','El registro de usuarios está habilitado en esta app. Completa la sección 8, deshabilita los registros públicos en Supabase Auth y configura ALLOW_NEW_USER: false.'],
