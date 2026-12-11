@@ -133,7 +133,7 @@ export function createGamesView({store,backups=null,client=null}){
   const art=src?h('img',{src,alt:game.title,loading:'lazy',referrerpolicy:'no-referrer'}):h('span',{class:'game-placeholder media-cover-placeholder','aria-hidden':'true'},mediaIcon('games',game.title));
   const labels=Array.isArray(game.platformLabels)?game.platformLabels:legacyPlatformLabels(game.platform);
   return h('div',{class:'game-cover-art',style:'position:relative;width:100%;height:100%;'},
-    art,game.showPlatformLabels!==false&&labels.length?h('div',{class:'game-platform-overlay',style:'position:absolute;left:6px;right:6px;bottom:6px;display:flex;flex-wrap:wrap;gap:3px;pointer-events:none;'},labels.map(label=>h('span',{class:'game-platform-tag',style:'background:rgba(12,16,24,.88);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:3px;padding:2px 5px;font-size:10px;font-weight:700;line-height:1.2;'},label))):null);
+    art,labels.length?h('div',{class:'game-platform-overlay',style:'position:absolute;left:6px;right:6px;bottom:6px;display:flex;flex-wrap:wrap;gap:3px;pointer-events:none;'},labels.map(label=>h('span',{class:'game-platform-tag',style:'background:rgba(12,16,24,.88);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:3px;padding:2px 5px;font-size:10px;font-weight:700;line-height:1.2;'},label))):null);
  }
  async function closePageFromHistory(){if(dirty&&!await confirmDialog({title:L().cancel,message:language()==='es'?'Se perderán los cambios no guardados.':'Discard unsaved changes?',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true})){history.pushState({...history.state,trackerLibraryPage:'games'},'');return;}dirty=false;page=null;render();}
  window.addEventListener('popstate',event=>{if(page&&event.state?.trackerLibraryPage!=='games')void closePageFromHistory();});
@@ -168,26 +168,37 @@ export function createGamesView({store,backups=null,client=null}){
  function detail(game){
   if (!game.lastOpened || Date.now()-Date.parse(game.lastOpened)>1500) { const openedAt=new Date().toISOString();game.lastOpened=openedAt;store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===game.id?{...row,lastOpened:openedAt}:row)}),state).then(saved=>{state=saved;}).catch(()=>{}); }
   const edit=h('button',{class:'btn primary',onclick:()=>editor(game)},L().edit);
-  const platformVisibility=h('label',{class:'game-platform-visibility-toggle',style:'display:flex;align-items:center;gap:8px;margin:8px 0;'},
-   h('input',{type:'checkbox',checked:game.showPlatformLabels!==false,onchange:async event=>{
-    const enabled=event.target.checked;
+  const selectedPlatformLabels=new Set(Array.isArray(game.platformLabels)?game.platformLabels:[]);
+  const platformChoices=h('div',{class:'game-platform-choices game-platform-detail-choices'});
+  replace(platformChoices,...GAME_PLATFORMS.map(name=>h('label',{class:'game-platform-choice',style:'display:flex;align-items:center;gap:7px;padding:6px 8px;border:1px solid var(--border-color,#8885);border-radius:6px;'},
+   h('input',{type:'checkbox',checked:selectedPlatformLabels.has(name),onchange:async event=>{
+    const enabled=event.currentTarget.checked;
+    if(enabled)selectedPlatformLabels.add(name);else selectedPlatformLabels.delete(name);
+    event.currentTarget.disabled=true;
     try{
-     state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===game.id?{...row,showPlatformLabels:enabled}:row)}),state);
+     state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===game.id?{...row,platformLabels:[...selectedPlatformLabels]}:row)}),state);
      const latest=state.games.find(row=>row.id===game.id);
      if(latest)detail(latest);
-    }catch(error){event.target.checked=!enabled;toast(language()==='es'?'No se pudo guardar el ajuste.':'Could not save this setting.');}
-   }}),
-   h('span',{},language()==='es'?'Mostrar etiquetas de plataforma en la portada':'Show platform labels on cover'));
+    }catch(error){
+     if(enabled)selectedPlatformLabels.delete(name);else selectedPlatformLabels.add(name);
+     event.currentTarget.checked=!enabled;event.currentTarget.disabled=false;
+     toast(language()==='es'?'No se pudo guardar la etiqueta.':'Could not save this platform label.');
+    }
+   }}),h('span',{},name))));
+  const platformLabelPanel=h('section',{class:'game-platform-label-panel game-journal'},
+   h('h3',{},language()==='es'?'Etiquetas de plataforma':'Platform labels'),
+   h('p',{class:'hint'},language()==='es'?'Activa cada plataforma por separado. Todas empiezan desactivadas.':'Turn each platform label on separately. All start switched off.'),
+   platformChoices);
   const remove=h('button',{class:'btn small danger',onclick:async()=>{if(backups){try{const attached=await backups.list(game.id);if(attached.length){toast(language()==='es'?'Elimina primero las copias de este juego para no dejar archivos huérfanos en Supabase.':'Delete this game’s saved backups first to avoid orphaned Supabase files.');return;}}catch(err){toast(language()==='es'?'No se pudo verificar las copias; intenta de nuevo.':'Could not verify game backups. Try again before deleting.');return;}}if(!await confirmDialog({title:L().delete,message:`Delete ${game.title}?`,confirmLabel:L().delete,danger:true}))return;const next={...state,games:state.games.filter(g=>g.id!==game.id)};page=null;await save(next);await cleanupCover(game.coverRef);}},L().delete);
   const journalText=h('textarea',{rows:3,maxlength:5000,placeholder:language()==='es'?'Anota tu progreso...':'Record your progress...'});
   const journalEntries=(game.journal||[]).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   const journalPanel=h('section',{class:'game-journal'},h('h3',{},language()==='es'?'Diario de juego':'Game journal'),
     journalText,h('button',{class:'btn small',onclick:async()=>{if(!journalText.value.trim())return;game.journal=[{id:uuid(),date:new Date().toISOString(),text:journalText.value.trim().slice(0,5000)},...(game.journal||[])];state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===game.id?{...row,journal:game.journal}:row)}),state);detail(state.games.find(row=>row.id===game.id)||game);}},language()==='es'?'Agregar nota':'Add journal note'),
     ...journalEntries.map(x=>h('div',{class:'game-journal-entry'},h('small',{},new Date(x.date).toLocaleDateString()),h('p',{},x.text))));
-  showPage(h('section',{class:'media-detail game-detail'},caseArt(game),h('div',{class:'media-detail-info'},h('h2',{},game.title),h('p',{},`${L().platform}: ${game.platform||'—'}`),platformVisibility,h('p',{},`${L().status}: ${game.status||'—'}`),h('div',{class:'media-rating-detail'},h('span',{},L().rating),mediaStarRating(game.rating,{label:L().rating}).el),createLibraryWiki({store,kind:'games',row:game,language}),formatNotes(game.notes||'—'),journalPanel,createGameBackupPanel({backups,gameId:game.id}),h('div',{class:'inline-actions'},edit,remove))),game.title);page.entryId=game.id;
+  showPage(h('section',{class:'media-detail game-detail'},caseArt(game),h('div',{class:'media-detail-info'},h('h2',{},game.title),h('p',{},`${L().platform}: ${game.platform||'—'}`),platformLabelPanel,h('p',{},`${L().status}: ${game.status||'—'}`),h('div',{class:'media-rating-detail'},h('span',{},L().rating),mediaStarRating(game.rating,{label:L().rating}).el),createLibraryWiki({store,kind:'games',row:game,language}),formatNotes(game.notes||'—'),journalPanel,createGameBackupPanel({backups,gameId:game.id}),h('div',{class:'inline-actions'},edit,remove))),game.title);page.entryId=game.id;
  }
  async function editor(existing=null){const title=h('input',{type:'text',maxlength:120,value:existing?.title||'',required:true});
- const selectedPlatforms=new Set(Array.isArray(existing?.platformLabels)?existing.platformLabels:legacyPlatformLabels(existing?.platform));
+ const selectedPlatforms=new Set(Array.isArray(existing?.platformLabels)?existing.platformLabels:[]);
  const platformChoices=h('div',{class:'game-platform-choices',style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:6px;'});
  function renderPlatformChoices(){
   replace(platformChoices,...GAME_PLATFORMS.map(name=>h('label',{class:'game-platform-choice',style:'display:flex;align-items:center;gap:7px;padding:5px 7px;border:1px solid var(--border-color,#8885);border-radius:6px;'},h('input',{type:'checkbox',checked:selectedPlatforms.has(name),onchange:e=>{if(e.target.checked)selectedPlatforms.add(name);else selectedPlatforms.delete(name);dirty=true;}}),h('span',{},name))));
@@ -209,7 +220,7 @@ export function createGamesView({store,backups=null,client=null}){
  let prepared;
  try{
   prepared=await covers.prepare(existing,image);
-  const item={...existing,id:existing?.id||uuid(),title:clean(title.value,120),platform:[...selectedPlatforms].join(', '),platformLabels:[...selectedPlatforms],notes:clean(notes.value,10000),...prepared,shelf:shelf.value,status:status.value,rating:value,journal:existing?.journal||[],lastOpened:existing?.lastOpened||null,showPlatformLabels:existing?.showPlatformLabels!==false};
+  const item={...existing,id:existing?.id||uuid(),title:clean(title.value,120),platform:[...selectedPlatforms].join(', '),platformLabels:[...selectedPlatforms],notes:clean(notes.value,10000),...prepared,shelf:shelf.value,status:status.value,rating:value,journal:existing?.journal||[],lastOpened:existing?.lastOpened||null,showPlatformLabels:false};
   const next={...state,games:[...state.games]};const ix=next.games.findIndex(g=>g.id===item.id);if(ix>=0)next.games[ix]=item;else next.games.push(item);
   await save(next);
   if(existing?.coverRef!==item.coverRef)await cleanupCover(existing?.coverRef);
