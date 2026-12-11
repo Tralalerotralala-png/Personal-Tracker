@@ -131,7 +131,7 @@ export function createGamesView({store,backups=null,client=null}){
  function cover(game){
   const src=covers.source(game);
   const art=src?h('img',{src,alt:game.title,loading:'lazy',referrerpolicy:'no-referrer'}):h('span',{class:'game-placeholder media-cover-placeholder','aria-hidden':'true'},mediaIcon('games',game.title));
-  const labels=Array.isArray(game.platformLabels)?game.platformLabels:legacyPlatformLabels(game.platform);
+  const labels=Array.isArray(game.platformLabels)?game.platformLabels:[];
   return h('div',{class:'game-cover-art',style:'position:relative;width:100%;height:100%;'},
     art,labels.length?h('div',{class:'game-platform-overlay',style:'position:absolute;left:6px;right:6px;bottom:6px;display:flex;flex-wrap:wrap;gap:3px;pointer-events:none;'},labels.map(label=>h('span',{class:'game-platform-tag',style:'background:rgba(12,16,24,.88);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:3px;padding:2px 5px;font-size:10px;font-weight:700;line-height:1.2;'},label))):null);
  }
