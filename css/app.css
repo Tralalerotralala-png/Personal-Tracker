@@ -942,15 +942,15 @@ html[data-layout-width="compact"] main{max-width:1100px}
 .widget-title-action:hover,.widget-title-action:focus-visible,.w-headline-link:hover,.w-headline-link:focus-visible{text-decoration:underline;text-underline-offset:3px}
 .w-headline-link{color:inherit;text-decoration:none;display:block}
 
-/* Game entries are first-class pages; the optional dock is resizable. */
-.games-view .game-page-head{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
-.games-view .game-page-head h2{flex:1;min-width:160px;overflow-wrap:anywhere}
-.games-view .game-page-body{max-width:1100px;width:100%;min-width:0}
+/* Library entries share a back row and a full-width detail page. */
+.media-library-view .game-page-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.media-library-view .game-page-head h2{flex:1;min-width:0;overflow-wrap:anywhere}
+.media-library-view .game-page-body{width:100%;min-width:0}
 .games-view .game-notes{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;max-height:none}
 .games-view .game-editor-layout{max-width:850px}
 .games-view .game-editor-form textarea{min-height:230px;resize:vertical}
 .games-view .game-editor-actions{display:flex;justify-content:flex-end;padding:14px 0}
-@media(max-width:849px){.games-view .game-page-body{width:100%}}
+@media(max-width:899px){.games-view .game-editor-actions{justify-content:flex-start}}
 
 /* Unified compact daily weather + ground cards. */
 .wx-unified{gap:7px}
@@ -1717,7 +1717,6 @@ dialog.item-editor .sheet-body { padding:10px 14px 14px; }
  box-shadow:inset 0 0 0 2px #c5e2f488,inset 0 0 14px #0a1f43aa,4px 5px 0 #0006;
  animation:mediaOpticalDiscReveal 1.2s .18s cubic-bezier(.16,.74,.2,1) both;
 }
-@media(max-width:650px){.media-library-view .games-view .media-case-game{width:min(56vw,210px);margin-right:0;}}
 .game-backups .backup-upload{margin:0 0 14px;padding:12px;border:1px solid var(--edge);background:var(--panel-2);}
 .game-backups [hidden]{display:none!important;}
 
@@ -2717,7 +2716,7 @@ button.w-forecast-day:hover,button.w-forecast-day:focus-visible{border-color:var
 .media-library-view .media-case-stage .media-replay{
  position:relative;z-index:6;flex:0 0 auto;margin:0;min-height:39px}
 .media-library-view .media-case-stage .media-case-books{margin:0 0 0 16px}
-.media-library-view .media-case-stage .media-case-films{margin:0 16px 0 0}
+.media-library-view .media-case-stage :is(.media-case-films,.media-case-game){margin:0 16px 0 0}
 /* Both a DVD/TV box and the game jewel case use the new holographic
    optical disc rather than the discontinued flat disc animation. */
 .media-case-films .media-case-disc,.media-case-game .media-case-disc{
@@ -2745,6 +2744,9 @@ button.w-forecast-day:hover,button.w-forecast-day:focus-visible{border-color:var
 @keyframes mediaDvdCoverReveal{
  0%{transform:rotateY(0)}
  100%{transform:rotateY(-44deg)}}
+/* A detail refresh or editor save can return directly to the revealed pose. */
+.media-case-game.media-case-resting .media-case-front{animation:none;transform:rotateY(-44deg)}
+.media-case-game.media-case-resting .media-case-disc{animation:none;transform:translateX(50%) rotate(146deg)}
 .media-empty-shelf{
  grid-column:1/-1;min-height:82px;margin:0;padding:17px 12px;
  display:flex;align-items:center;justify-content:center;
@@ -2925,10 +2927,6 @@ button.w-forecast-day:hover,button.w-forecast-day:focus-visible{border-color:var
 @media(hover:hover){.media-inner-page-card:hover{transform:translateY(-3px);box-shadow:0 14px 30px #0004}}
 @media(max-width:520px){.media-inner-gallery{grid-template-columns:1fr}.media-inner-page-card img{max-height:520px}}
 
-/* Shared Library detail geometry; games use the same art/info columns as books. */
-.media-library-view .games-view .media-detail{grid-template-columns:minmax(290px,360px) minmax(0,1fr)}
-.media-library-view .games-view .media-case-stage .media-case-game{margin-right:14px}
-.media-library-view .games-view .media-detail-info>h2{margin:0 0 12px;overflow-wrap:anywhere}
 .media-detail-info>.game-journal,.media-detail-info>.game-backups{margin-top:18px}
 .album-song-panel{display:grid;gap:10px;margin-top:20px;padding-top:16px;border-top:2px solid var(--edge)}
 .album-song-panel h3{font-size:1rem}
@@ -2943,8 +2941,6 @@ button.w-forecast-day:hover,button.w-forecast-day:focus-visible{border-color:var
 .audio-list-row .audio-list-play{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;text-align:left;justify-content:flex-start}
 .audio-list-row .audio-list-play small{display:block;color:var(--ink-dim);font-size:.72rem}
 @media(max-width:700px){
- .media-library-view .games-view .media-detail{grid-template-columns:1fr;gap:20px}
- .media-library-view .games-view .media-case-stage{justify-items:start}
  .album-song-panel .inline-actions>*{max-width:100%}
 }
 
@@ -3515,13 +3511,18 @@ html[data-day-phase='night'] #app {
  display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:7px;
 }
 .game-platform-detail-choices .game-platform-choice{
- min-width:0;cursor:pointer;background:var(--panel-2)
+ display:flex;align-items:center;gap:7px;min-width:0;padding:6px 8px;
+ border:1px solid var(--edge);border-radius:6px;cursor:pointer;background:var(--panel-2)
 }
 .game-platform-detail-choices .game-platform-choice input{
  flex:0 0 auto;width:17px;height:17px;accent-color:var(--accent)
 }
 .game-platform-detail-choices .game-platform-choice span{overflow-wrap:anywhere}
-.game-platform-label-panel{margin-top:14px}
+.game-cover-art{position:relative;width:100%;height:100%}
+.media-case-front .game-cover-art>img{display:block;width:100%;height:100%;max-width:none;object-fit:cover}
+.game-platform-overlay{position:absolute;inset:auto 6px 6px;display:flex;flex-wrap:wrap;gap:3px;pointer-events:none}
+.game-platform-tag{background:#0c1018e0;color:#fff;border:1px solid #ffffff80;border-radius:3px;
+ padding:2px 5px;font-size:10px;font-weight:700;line-height:1.2}
 
 .shelf-order-handle{touch-action:none;cursor:grab;user-select:none}
 .shelf-order-handle:active{cursor:grabbing}

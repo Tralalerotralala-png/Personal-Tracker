@@ -8,7 +8,7 @@ import { language } from './language.js';
 import { uuid } from '../data/util.js';
 import {createCoverStorage} from '../data/media-covers.js';
 import { createGamesView } from './games.js';
-import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaStarRating } from './media-art.js';
+import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaDetailLayout, mediaStarRating } from './media-art.js';
 import { parseSongbridgeCsv, planSongbridgeImport, exportSongbridgeCsv, SONG_CSV_LIMIT } from './songbridge-import.js';
 const KEY='other_media_library_v1';
 const KINDS=['books','films','albums'];
@@ -527,12 +527,6 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    h('h3',{},language()==='es'?'Páginas interiores':'Interior pages'),
    h('p',{class:'media-inner-privacy'},language()==='es'?'Dos imágenes independientes, guardadas y sincronizadas con tu biblioteca.':'Two independent interior images, saved and synced with your library.'),
    interiorGrid):null;
-  const heading=h('div',{class:'media-detail-heading'},h('h2',{},row.title));
-  const info=h('div',{class:'media-detail-info'},heading,h('p',{},row.creator||'—'),
-   h('p',{},`${L().status}: ${row.status||'—'}`),
-   h('div',{class:'media-rating-detail'},h('span',{},L().rating),mediaStarRating(row.rating,{label:L().rating}).el),
-   createLibraryWiki({store,kind,row,language}),h('p',{class:'media-notes'},row.notes||''),journalPanel);
-  if(interiorGallery)info.append(interiorGallery);
   if(kind==='books'){
    const casing=stage.querySelector('.media-case-books');
    const left=casing.querySelector('.media-mini-left'),right=casing.querySelector('.media-mini-right');
@@ -572,11 +566,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    pagesFor(row.id,['comic','manga'].includes(row.mediaType)?2:8,displayPages).then(displayPages)
     .catch(error=>console.warn('Could not load private book images',error));
   }
-  if(kind==='albums'){
-    info.append(albumTracklistPanel(row));
-    info.append(albumSongPanel(row));
-   }
-  heading.append(h('div',{class:'inline-actions'},
+  const actions=[
    h('button',{class:'btn primary',type:'button',onclick:()=>edit(row)},L().edit),
    h('button',{class:'btn danger',type:'button',onclick:async()=>{
     if(!await confirmDialog({title:L().delete,message:row.title,confirmLabel:L().delete,danger:true}))return;
@@ -598,8 +588,13 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
      }
      dirty=false;page=null;render();
     }catch(error){console.error('Could not delete media entry',error);toast(language()==='es'?'No se pudo eliminar.':'Could not delete entry.');}
-   }},L().delete)));
-  return h('section',{class:'media-detail game-detail'},stage,info);
+   }},L().delete)];
+  return mediaDetailLayout({
+   stage,title:row.title,byline:row.creator||'—',status:`${L().status}: ${row.status||'—'}`,
+   rating:row.rating,ratingLabel:L().rating,wiki:createLibraryWiki({store,kind,row,language}),
+   notes:h('p',{class:'media-notes'},row.notes||''),journal:journalPanel,actions,
+   extras:kind==='albums'?[albumTracklistPanel(row),albumSongPanel(row)]:[interiorGallery],
+  });
  }
  function renderEditor(row){
   const kind=active,draftId=row?.id||uuid();

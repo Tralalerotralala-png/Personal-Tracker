@@ -5,8 +5,9 @@ import { createShelfDrag, createShelfOrder, shelfHeader, reorderShelfItem, moveS
 import { h, replace, confirmDialog, promptDialog, toast, libraryCoverButton } from './dom.js';
 import { language } from './language.js';
 import { uuid } from '../data/util.js';
+import { sameJson } from '../data/library-sync.js';
 import {createCoverStorage} from '../data/media-covers.js';
-import { mediaIcon, mediaCollectionToolbar, mediaStarRating } from './media-art.js';
+import { mediaIcon, mediaCollectionToolbar, mediaDetailLayout, mediaStarRating } from './media-art.js';
 import { createGameBackupPanel } from './game-backup-panel.js';
 const KEY='game_library_v1';
 const TEXT={en:{title:'Game Library',add:'Add game',empty:'Your shelves are empty. Add a game to begin.',shelf:'Shelf',notes:'Notes',status:'Status',platform:'Platform',cover:'Cover URL (HTTPS)',upload:'Or upload a cover (up to 120 KB)',save:'Save',delete:'Delete',lookup:'Look up cover',grid:'Grid view',wood:'Bookshelves',edit:'Edit',rating:'Rating (optional)',newShelf:'New shelf',name:'Title',cancel:'Cancel'},es:{title:'Biblioteca de juegos',add:'Agregar juego',empty:'Tus estantes están vacíos. Agrega un juego para empezar.',shelf:'Estante',notes:'Notas',status:'Estado',platform:'Plataforma',cover:'URL de portada (HTTPS)',upload:'O subir portada (máximo 120 KB)',save:'Guardar',delete:'Eliminar',lookup:'Buscar portada',grid:'Vista de cuadrícula',wood:'Estantes',edit:'Editar',rating:'Calificación (opcional)',newShelf:'Nuevo estante',name:'Título',cancel:'Cancelar'}};
@@ -53,24 +54,39 @@ export function createGamesView({store,backups=null,coverButton}){
   state=saved;render();return saved;
  }
  function cover(game){
+  const surface=h('div',{class:'game-cover-art'},h('div',{class:'game-platform-overlay'}));
+  updateCover(surface,game);
+  return surface;
+ }
+ function updateCover(surface,game){
   const src=covers.source(game);
-  const art=src?h('img',{src,alt:game.title,loading:'lazy',referrerpolicy:'no-referrer'}):h('span',{class:'game-placeholder media-cover-placeholder','aria-hidden':'true'},mediaIcon('games',game.title));
+  const overlay=surface.lastElementChild;
+  const current=overlay.previousElementSibling;
+  if(!current||(current.getAttribute('src')||'')!==(src||'')){
+   const art=src?h('img',{src,alt:game.title,loading:'lazy',referrerpolicy:'no-referrer'}):
+    h('span',{class:'game-placeholder media-cover-placeholder','aria-hidden':'true'},mediaIcon('games',game.title));
+   if(current)current.replaceWith(art);else overlay.before(art);
+  }
   const labels=Array.isArray(game.platformLabels)?game.platformLabels:[];
-  return h('div',{class:'game-cover-art',style:'position:relative;width:100%;height:100%;'},
-    art,labels.length?h('div',{class:'game-platform-overlay',style:'position:absolute;left:6px;right:6px;bottom:6px;display:flex;flex-wrap:wrap;gap:3px;pointer-events:none;'},labels.map(label=>h('span',{class:'game-platform-tag',style:'background:rgba(12,16,24,.88);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:3px;padding:2px 5px;font-size:10px;font-weight:700;line-height:1.2;'},label))):null);
+  overlay.hidden=!labels.length;
+  if(!sameJson([...overlay.children].map(chip=>chip.textContent),labels))
+   replace(overlay,labels.map(label=>h('span',{class:'game-platform-tag'},label)));
  }
  async function closePageFromHistory(){if(dirty&&!await confirmDialog({title:L().cancel,message:language()==='es'?'Se perderán los cambios no guardados.':'Discard unsaved changes?',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true})){history.pushState({...history.state,trackerLibraryPage:'games'},'');return;}dirty=false;page=null;render();}
  window.addEventListener('popstate',event=>{if(page&&event.state?.trackerLibraryPage!=='games')void closePageFromHistory();});
  async function goBack(){if(history.state?.trackerLibraryPage==='games'){history.back();return;}await closePageFromHistory();}
  function showPage(body,title,editing=false){
   if(!page)history.pushState({...history.state,trackerLibraryPage:'games'},'');
-  const back=h('button',{class:'btn small',type:'button',onclick:goBack},L().cancel);
-  function renderPage(){replace(el,h('div',{class:'game-page-head'},back,h('h2',{},title)),h('section',{class:'game-page-body'},body));}
+  const backLabel=editing?L().cancel:language()==='es'?'Volver':'Back';
+  const back=h('button',{class:'btn small',type:'button',onclick:goBack},backLabel);
+  const head=h('div',{class:'game-page-head'},back,h('h2',{},title));
+  const content=h('div',{class:'game-page-body'},body);
+  function renderPage(){if(head.parentNode!==el)replace(el,head,content);}
   page={render:renderPage,editing};renderPage();
  }
  function formatNotes(text){
   const lines=String(text||'').split(/\r?\n/);
-  return h('div',{class:'game-notes'},lines.map(line=>{
+  return h('div',{class:'game-notes media-notes'},lines.map(line=>{
    const match=line.match(/^(#{1,4})\s+(.+)$/);
    if(match)return h('h3',{},match[2]);
    const task=line.match(/^\s*[-*]\s+\[([ xX])\]\s*(.*)$/);
@@ -78,52 +94,134 @@ export function createGamesView({store,backups=null,coverButton}){
    return h('p',{},line||' ');
   }));
  }
- function caseArt(game){
-  const casing=h('div',{class:'media-case media-case-game','aria-label':'Game case'},
-   h('div',{class:'media-case-disc','aria-hidden':'true'}),h('div',{class:'media-case-front'},cover(game)));
+ function caseArt(game,reveal){
+  const art=cover(game);
+  const casing=h('div',{class:'media-case media-case-game'+(reveal?'':' media-case-resting'),
+   'aria-label':language()==='es'?'Estuche del juego':'Game case'},
+   h('div',{class:'media-case-disc','aria-hidden':'true'}),h('div',{class:'media-case-front'},art));
   const replay=h('button',{class:'btn small media-replay',type:'button',onclick:()=>{
    const parts=casing.querySelectorAll('.media-case-front,.media-case-disc');
    parts.forEach(node=>node.style.animation='none');
+   casing.classList.remove('media-case-resting');
    void casing.offsetWidth;
    parts.forEach(node=>node.style.removeProperty('animation'));
   }},language()==='es'?'Repetir apertura':'Replay reveal');
-  return h('div',{class:'media-case-stage'},casing,replay);
+  return {stage:h('div',{class:'media-case-stage'},casing,replay),update:next=>updateCover(art,next)};
  }
- function detail(game,{recordOpen=true}={}){
-  if (recordOpen&&(!game.lastOpened||Date.now()-Date.parse(game.lastOpened)>1500)) { const openedAt=new Date().toISOString();game.lastOpened=openedAt;store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===game.id?{...row,lastOpened:openedAt}:row)}),state).then(saved=>{state=saved;}).catch(()=>{}); }
-  const edit=h('button',{class:'btn primary',onclick:()=>editor(game)},L().edit);
+ function detail(game,{reveal=true,journalDraft=''}={}){
+  const id=game.id;
+  if (reveal&&(!game.lastOpened||Date.now()-Date.parse(game.lastOpened)>1500)) {
+   const openedAt=new Date().toISOString();
+   store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===id?{...row,lastOpened:openedAt}:row)}),state)
+    .then(saved=>{state=saved;}).catch(()=>{});
+  }
+  const es=language()==='es';
+  const artwork=caseArt(game,reveal);
+  const edit=h('button',{class:'btn primary',type:'button',onclick:()=>editor(game)},L().edit);
   const selectedPlatformLabels=new Set(Array.isArray(game.platformLabels)?game.platformLabels:[]);
+  const platformInputs=new Map(),pendingLabels=new Map();
   const platformChoices=h('div',{class:'game-platform-choices game-platform-detail-choices'});
-  replace(platformChoices,...GAME_PLATFORMS.map(name=>h('label',{class:'game-platform-choice',style:'display:flex;align-items:center;gap:7px;padding:6px 8px;border:1px solid var(--border-color,#8885);border-radius:6px;'},
-   h('input',{type:'checkbox',checked:selectedPlatformLabels.has(name),onchange:async event=>{
-    const checkbox=event.currentTarget;
-    const enabled=checkbox.checked;
-    checkbox.disabled=true;
+  async function saveLabel(name,enabled){
+    const change=Symbol(name);
+    pendingLabels.set(name,change);
     try{
      state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>{
-      if(row.id!==game.id)return row;
+      if(row.id!==id)return row;
       const selectedPlatformLabels=new Set(Array.isArray(row.platformLabels)?row.platformLabels:[]);
       if(enabled)selectedPlatformLabels.add(name);else selectedPlatformLabels.delete(name);
       return {...row,platformLabels:[...selectedPlatformLabels]};
      })}),state);
-     const latest=state.games.find(row=>row.id===game.id);
-     if(latest&&page?.entryId===game.id&&!dirty)detail(latest,{recordOpen:false});
     }catch(error){
-     checkbox.checked=!enabled;checkbox.disabled=false;
-     toast(language()==='es'?'No se pudo guardar la etiqueta.':'Could not save this platform label.');
+     console.warn('Platform label save failed',error);
+     toast(es?'No se pudo guardar la etiqueta.':'Could not save this platform label.');
+    }finally{
+     if(pendingLabels.get(name)===change)pendingLabels.delete(name);
+     const latest=state.games.find(row=>row.id===id);
+     if(latest&&page?.entryId===id)page.refresh(latest);
     }
-   }}),h('span',{},name))));
+  }
+  replace(platformChoices,GAME_PLATFORMS.map(name=>{
+   const input=h('input',{type:'checkbox',checked:selectedPlatformLabels.has(name),
+    onchange:event=>void saveLabel(name,event.currentTarget.checked)});
+   platformInputs.set(name,input);
+   return h('label',{class:'game-platform-choice'},input,h('span',{},name));
+  }));
   const platformLabelPanel=h('section',{class:'game-platform-label-panel game-journal'},
-   h('h3',{},language()==='es'?'Etiquetas de plataforma':'Platform labels'),
-   h('p',{class:'hint'},language()==='es'?'Activa cada plataforma por separado. Todas empiezan desactivadas.':'Turn each platform label on separately. All start switched off.'),
+   h('h3',{},es?'Etiquetas de plataforma':'Platform labels'),
+   h('p',{class:'hint'},es?'Elige las etiquetas que aparecen en la portada.':'Choose the labels shown on the cover.'),
    platformChoices);
-  const remove=h('button',{class:'btn small danger',onclick:async()=>{if(backups){try{const attached=await backups.list(game.id);if(attached.length){toast(language()==='es'?'Elimina primero las copias de este juego para no dejar archivos huérfanos en Supabase.':'Delete this game’s saved backups first to avoid orphaned Supabase files.');return;}}catch(err){toast(language()==='es'?'No se pudo verificar las copias; intenta de nuevo.':'Could not verify game backups. Try again before deleting.');return;}}if(!await confirmDialog({title:L().delete,message:`Delete ${game.title}?`,confirmLabel:L().delete,danger:true}))return;const next={...state,games:state.games.filter(g=>g.id!==game.id)};page=null;await save(next);await cleanupCover(game.coverRef);}},L().delete);
-  const journalText=h('textarea',{rows:3,maxlength:5000,placeholder:language()==='es'?'Anota tu progreso...':'Record your progress...'});
-  const journalEntries=(game.journal||[]).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-  const journalPanel=h('section',{class:'game-journal'},h('h3',{},language()==='es'?'Diario de juego':'Game journal'),
-    journalText,h('button',{class:'btn small',onclick:async()=>{if(!journalText.value.trim())return;game.journal=[{id:uuid(),date:new Date().toISOString(),text:journalText.value.trim().slice(0,5000)},...(game.journal||[])];state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===game.id?{...row,journal:game.journal}:row)}),state);detail(state.games.find(row=>row.id===game.id)||game);}},language()==='es'?'Agregar nota':'Add journal note'),
-    ...journalEntries.map(x=>h('div',{class:'game-journal-entry'},h('small',{},new Date(x.date).toLocaleDateString()),h('p',{},x.text))));
-  showPage(h('section',{class:'media-detail game-detail'},caseArt(game),h('div',{class:'media-detail-info'},h('h2',{},game.title),h('p',{},`${L().platform}: ${game.platform||'—'}`),platformLabelPanel,h('p',{},`${L().status}: ${game.status||'—'}`),h('div',{class:'media-rating-detail'},h('span',{},L().rating),mediaStarRating(game.rating,{label:L().rating}).el),createLibraryWiki({store,kind:'games',row:game,language}),formatNotes(game.notes||'—'),journalPanel,createGameBackupPanel({backups,gameId:game.id}),h('div',{class:'inline-actions'},edit,remove))),game.title);page.entryId=game.id;
+  const remove=h('button',{class:'btn danger',type:'button',onclick:async()=>{
+   if(backups){
+    try{
+     const attached=await backups.list(game.id);
+     if(attached.length){
+      toast(es?'Elimina primero las copias de este juego para no dejar archivos huérfanos en Supabase.':
+       'Delete this game’s saved backups first to avoid orphaned Supabase files.');
+      return;
+     }
+    }catch(error){
+     console.warn('Could not check game backups',error);
+     toast(es?'No se pudo verificar las copias; intenta de nuevo.':'Could not verify game backups. Try again before deleting.');
+     return;
+    }
+   }
+   if(!await confirmDialog({title:L().delete,message:game.title,confirmLabel:L().delete,danger:true}))return;
+   try{
+    await save({...state,games:state.games.filter(row=>row.id!==id)});
+    if(page?.entryId===id){page=null;render();}
+    await cleanupCover(game.coverRef);
+   }catch(error){
+    console.warn('Could not delete game',error);
+    toast(es?'No se pudo eliminar.':'Could not delete entry.');
+   }
+  }},L().delete);
+  const journalText=h('textarea',{rows:3,maxlength:5000,placeholder:es?'Una nota de hoy...':'A note from today...'},journalDraft);
+  const journalList=h('div');
+  function drawJournal(entries=[]){
+   const ordered=[...entries].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+   replace(journalList,ordered.map(entry=>h('p',{class:'game-journal-entry'},
+    h('small',{},new Date(entry.date).toLocaleDateString()),' ',entry.text)));
+  }
+  drawJournal(game.journal);
+  const addNote=h('button',{class:'btn small',type:'button',onclick:async()=>{
+   const draft=journalText.value,text=draft.trim().slice(0,5000);
+   if(!text)return;
+   const entry={id:uuid(),date:new Date().toISOString(),text};
+   addNote.disabled=true;
+   try{
+    state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>
+     row.id===id?{...row,journal:[entry,...(row.journal||[])]}:row)}),state);
+    if(journalText.value===draft)journalText.value='';
+    const latest=state.games.find(row=>row.id===id);
+    if(latest&&page?.entryId===id)page.refresh(latest);
+   }catch(error){
+    console.warn('Could not save game journal',error);
+    toast(es?'No se pudo guardar la nota.':'Could not save note.');
+   }finally{addNote.disabled=false;}
+  }},es?'Agregar nota':'Add note');
+  const journal=h('div',{class:'game-journal'},h('h3',{},es?'Diario personal':'Personal journal'),journalText,addNote,journalList);
+  const layout=mediaDetailLayout({
+   stage:artwork.stage,title:game.title,byline:`${L().platform}: ${game.platform||'—'}`,
+   status:`${L().status}: ${game.status||'—'}`,rating:game.rating,ratingLabel:es?'Calificación':'Rating',
+   wiki:createLibraryWiki({store,kind:'games',row:game,language}),
+   notes:formatNotes(game.notes||''),journal,actions:[edit,remove],
+   extras:[platformLabelPanel,createGameBackupPanel({backups,gameId:id})],
+  });
+  function refresh(next){
+   const summary=row=>[row.title,row.platform,row.status,row.rating,row.notes,row.wikiUrl];
+   if(!sameJson(summary(game),summary(next))){
+    detail(next,{reveal:false,journalDraft:journalText.value});
+    return;
+   }
+   if(!sameJson(game.journal,next.journal))drawJournal(next.journal);
+   game=next;
+   artwork.update(game);
+   const labels=new Set(Array.isArray(game.platformLabels)?game.platformLabels:[]);
+   for(const [name,input] of platformInputs)if(!pendingLabels.has(name))input.checked=labels.has(name);
+  }
+  showPage(layout,game.title);
+  page.entryId=id;
+  page.refresh=refresh;
  }
  async function editor(existing=null){const title=h('input',{type:'text',maxlength:120,value:existing?.title||'',required:true});
  const selectedPlatforms=new Set(Array.isArray(existing?.platformLabels)?existing.platformLabels:[]);
@@ -152,7 +250,7 @@ export function createGamesView({store,backups=null,coverButton}){
   const next={...state,games:[...state.games]};const ix=next.games.findIndex(g=>g.id===item.id);if(ix>=0)next.games[ix]=item;else next.games.push(item);
   await save(next);
   if(existing?.coverRef!==item.coverRef)await cleanupCover(existing?.coverRef);
-  dirty=false;detail(state.games.find(game=>game.id===item.id)||item);toast(L().save);
+  dirty=false;detail(state.games.find(game=>game.id===item.id)||item,{reveal:!existing});toast(L().save);
  }catch{if(prepared?.coverRef!==existing?.coverRef)await cleanupCover(prepared?.coverRef);dirty=true;feedback.textContent='Could not save. Try a smaller cover image.';}
  }},L().save);
  form.addEventListener('input',()=>{dirty=true;});
@@ -228,7 +326,7 @@ export function createGamesView({store,backups=null,coverButton}){
   const changed=await covers.prime(state.games);
   if(!changed||dirty)return;
   const selected=state.games.find(row=>row.id===page?.entryId);
-  if(selected)detail(selected,{recordOpen:false});else if(!page)render();
+  if(selected)page.refresh(selected);else if(!page)render();
  }
  async function refreshFromCloud(){
   const saved=await store.getSetting(KEY);
@@ -237,7 +335,7 @@ export function createGamesView({store,backups=null,coverButton}){
   await covers.prime(state.games);
   if(dirty)return;
   const selected=state.games.find(row=>row.id===page?.entryId);
-  if(selected)detail(selected,{recordOpen:false});
+  if(selected)page.refresh(selected);
   else if(!page||page.entryId){page=null;render();}
  }
  store.subscribe(event=>{

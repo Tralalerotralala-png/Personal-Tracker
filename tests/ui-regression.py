@@ -867,19 +867,45 @@ for width,height in [(390,844),(1280,900)]:
         page.locator(".pixel-search-toggle").click()
         page.locator(".global-search-input").fill("Unique test game")
         page.locator(".global-search-result").first.click()
-        page.wait_for_timeout(500)
-        print("GAME_DEBUG",page.evaluate("location.hash"),"detail",page.locator(".game-detail").count(),
-              "games",page.locator(".games-view").count(),
-              "visible",page.locator(".games-view").first.is_visible() if page.locator(".games-view").count() else False,
-              "excerpt",page.locator(".media-library-view").inner_text()[:450])
         page.locator(".game-detail").first.wait_for(timeout=10000)
         assert "Unique test game" in page.locator(".games-view").inner_text()
         assert page.locator(".games-view .game-detail .media-case-stage").count()==1
         assert page.locator(".games-view .game-detail .media-detail-info").count()==1
         assert page.locator(".games-view .media-case-stage .media-replay").count()==1
         assert page.locator(".games-view .game-page-head button").count()==1,"Game details should only have Back, no side-panel toggle"
+        game_detail=page.locator(".games-view .game-detail")
+        game_heading=game_detail.locator(".media-detail-heading")
+        expect(game_heading.get_by_role("button")).to_have_text(["Edit","Delete"])
+        expect(game_detail.locator(".media-detail-info > p").first).to_have_text("Platform: PC")
+        journal_draft=game_detail.locator(".game-journal textarea")
+        journal_draft.fill("Unsubmitted draft")
+        page.evaluate("""async () => {
+          const view=document.querySelector('.games-view .game-detail');
+          const front=view.querySelector('.media-case-front'), disc=view.querySelector('.media-case-disc');
+          await Promise.allSettled([...front.getAnimations(),...disc.getAnimations()].map(animation=>animation.finished));
+          window.gameRevealProbe={front,disc,starts:0};
+          view.addEventListener('animationstart',event=>{
+            if(['mediaDvdCoverReveal','mediaOpticalDiscReveal'].includes(event.animationName))window.gameRevealProbe.starts++;
+          });
+        }""")
+        platform=game_detail.get_by_role("checkbox",name="PS5",exact=True)
+        platform.check()
+        expect(game_detail.locator(".game-platform-tag")).to_have_text(["PS5"])
+        expect(journal_draft).to_have_value("Unsubmitted draft")
+        page.evaluate("""() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))""")
+        assert game_detail.evaluate("""view=>window.gameRevealProbe.starts===0 &&
+          view.querySelector('.media-case-front')===window.gameRevealProbe.front &&
+          view.querySelector('.media-case-disc')===window.gameRevealProbe.disc"""),"A platform label restarted the case reveal"
         page.locator(".games-view .media-case-stage .media-replay").click()
         assert page.locator(".games-view .game-detail").is_visible(),"Replay must keep the selected game open"
+        page.wait_for_function("()=>window.gameRevealProbe.starts>0")
+        game_heading.get_by_role("button",name="Edit",exact=True).click()
+        page.locator(".game-editor-form").get_by_role("checkbox",name="PS4",exact=True).check()
+        game_save=page.locator(".game-editor-actions").get_by_role("button",name="Save",exact=True)
+        game_save.evaluate("button=>button.scrollIntoView({block:'center'})")
+        game_save.click()
+        expect(game_detail.locator(".game-platform-tag")).to_have_text(["PS5","PS4"])
+        assert game_detail.locator(".media-case-front").evaluate("face=>getComputedStyle(face).animationName==='none'")
         page.locator(".media-library-view .hub-tabs button",has_text="Books").click()
         page.locator(".media-library-view .hub-tabs button",has_text="Games").click()
         assert "Unique test game" in page.locator(".games-view .game-page-head").inner_text()

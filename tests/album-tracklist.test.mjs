@@ -12,7 +12,7 @@ test('album details expose a persistent per-track checklist and optional hybrid 
   assert.match(source, /mediaStarRating\(track\.rating,\{editable:true/);
   assert.match(source, /target\.rating=value/);
   assert.match(source, /saved\.tracklist/);
-  assert.match(source, /info\.append\(albumTracklistPanel\(row\)\)/);
+  assert.match(source, /extras:\s*kind==='albums'\?\[albumTracklistPanel\(row\),albumSongPanel\(row\)\]/);
 });
 
 test('tracklist controls have responsive, scoped presentation', () => {

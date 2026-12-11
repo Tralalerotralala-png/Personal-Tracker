@@ -128,6 +128,16 @@ export function mediaCollectionToolbar({viewLabel,newShelfLabel,addLabel,onToggl
    action(addLabel,onAdd,true)));
 }
 
+// All Library entries share the same heading, actions and information order.
+export function mediaDetailLayout({stage,title,byline,status,rating,ratingLabel,wiki,notes,journal,actions,extras=[]}){
+ return h('section',{class:'media-detail game-detail'},stage,
+  h('div',{class:'media-detail-info'},
+   h('div',{class:'media-detail-heading'},h('h2',{},title),h('div',{class:'inline-actions'},actions)),
+   h('p',{},byline),h('p',{},status),
+   h('div',{class:'media-rating-detail'},h('span',{},ratingLabel),mediaStarRating(rating,{label:ratingLabel}).el),
+   wiki,notes,journal,extras));
+}
+
 // One precise 0–10 rating treatment for all four Library categories.
 // 9.7 / 10 renders as 4.85 of five stars, preserving tenth-point precision.
 export function ratingNumber(value){
