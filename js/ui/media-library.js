@@ -339,6 +339,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     (language()==='es'?'Escuchada: ':'Listened: ')+track.title,
     onchange:async event=>{
      const completed=event.currentTarget.checked;
+     track.completed=completed;
      trackRow?.classList.toggle('is-complete',completed);
      await persist(rows=>{
       const target=rows.find(item=>item.id===trackId)||rows[index];
@@ -360,6 +361,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
       const target=rows.find(item=>item.id===trackId)||rows[index];
       if(target)target.rating=value;
      });
+     track.rating=value;
      save.disabled=false;
     }},language()==='es'?'Guardar':'Save');
    trackRow=h('li',{class:'album-track-row'+(track.completed?' is-complete':'')},
