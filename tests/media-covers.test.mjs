@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {createStore} from '../js/data/store.js';
 import {createMemoryAdapter} from '../js/data/adapters.js';
 import {createCoverStorage,isStoredCover} from '../js/data/media-covers.js';
@@ -39,4 +40,23 @@ test('legacy URLs remain direct and uploaded image limit is enforced',async()=>{
  assert.equal(isStoredCover(image),true);
  assert.equal(isStoredCover('data:image/svg+xml;base64,AAAA'),false);
  assert.equal(isStoredCover('data:image/png;base64,'+'A'.repeat(164000)),false);
+});
+
+test('downloaded cover payloads can be written to a stable shared reference',async()=>{
+ const store=makeStore(),covers=createCoverStorage(store);
+ const ref='media_cover:12345678-1234-1234-1234-123456789abc';
+ await covers.storeDownloaded(ref,image);
+ assert.equal(await store.getSetting(ref),image);
+ assert.equal(covers.source({coverRef:ref}),image);
+});
+test('remote cover downloads reject insecure URLs before network access',async()=>{
+ const covers=createCoverStorage(makeStore());
+ await assert.rejects(()=>covers.download('http://example.test/cover.jpg'),/secure cover URL/);
+});
+test('game detail has a persistent platform-label toggle and merge-safe writes',()=>{
+ const games=fs.readFileSync(new URL('../js/ui/games.js',import.meta.url),'utf8');
+ assert.match(games,/showPlatformLabels!==false/);
+ assert.match(games,/Show platform labels on cover/);
+ assert.match(games,/store\.updateSetting\(KEY/);
+ assert.match(games,/downloadRemoteCovers/);
 });
