@@ -135,10 +135,12 @@ export function createSupabaseRemote(client, expectedUserId=null) {
       }
       await currentUserId();
       const server=new Map(data.map(r=>[String(r[TABLES[table].pk]),r]));
+      const expectedRows=new Map(outgoing.map(row=>[String(row[TABLES[table].pk]),row]));
       const conflicts=rows.filter(row=>{
         if (alreadyCurrent.has(String(row[TABLES[table].pk]))) return false;
+        const expected=expectedRows.get(String(row[TABLES[table].pk])) || row;
         const returned=server.get(String(row[TABLES[table].pk]));
-        return !returned || Date.parse(returned.updated_at)>Date.parse(row.updated_at)+1;
+        return !returned || Date.parse(returned.updated_at)>Date.parse(expected.updated_at)+1;
       }).map(row=>String(row[TABLES[table].pk]));
       return {conflicts};
     },
