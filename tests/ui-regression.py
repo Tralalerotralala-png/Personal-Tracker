@@ -702,7 +702,7 @@ for width,height in [(390,844),(1280,900)]:
         assert "mediaBookCover" in page.locator(".media-case-books .media-case-front").evaluate("(el)=>getComputedStyle(el).animationName")
         page.locator(".media-case-books.has-interior-art .media-mini-left img").wait_for(state="visible",timeout=10000)
         assert page.locator(".media-case-books .media-mini-right img").count()==1
-        assert page.locator(".media-library-view .media-interiors").count()==0,"Pages belong inside the miniature, not below the journal"
+        assert page.locator(".media-library-view .media-inner-gallery .media-inner-page-card").count()==2,"Interior images should appear as two separate page cards"
         assert "7.5 / 10" in page.locator(".media-detail-info .media-stars-score").inner_text()
         assert page.locator(".media-detail-info .media-stars-filled").evaluate("(el)=>el.style.width")=="75%"
         # Preserve the actual cover element, not just the selected title.
