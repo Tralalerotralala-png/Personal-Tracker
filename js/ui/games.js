@@ -5,7 +5,7 @@ import { createShelfDrag, moveShelfItem, libraryShelfNames, removeLibraryShelf, 
 import { h, replace, confirmDialog, promptDialog, toast, libraryCoverButton } from './dom.js';
 import { language } from './language.js';
 import { uuid } from '../data/util.js';
-import {createCoverStorage} from '../data/media-covers.js';
+import {createCoverStorage,isStoredCover} from '../data/media-covers.js';
 import { mediaIcon, mediaCollectionToolbar, mediaStarRating } from './media-art.js';
 import { createGameBackupPanel } from './game-backup-panel.js';
 const KEY='game_library_v1';
@@ -21,17 +21,75 @@ export function createGamesView({store,backups=null}){
  const el=h('div',{class:'view games-view'});let state={games:[],shelves:baseShelves,customShelves:[],mode:'shelf'};let page=null;let dirty=false;let query='',gameFilter='all';
  const L=()=>TEXT[language()];
  const covers=createCoverStorage(store);
+ const coverDownloadJobs=new Map();
  const cleanupCover=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
+ async function downloadRemoteCovers(){
+  const candidates=state.games.filter(game=>/^https:\/\/[^\s]+$/i.test(game.cover||'')&&/^media_cover:[a-f0-9-]{36}$/i.test(game.coverRef||''));
+  await Promise.all(candidates.map(async game=>{
+   if(coverDownloadJobs.has(game.id))return coverDownloadJobs.get(game.id);
+   const job=(async()=>{
+    try{
+     const stored=await store.getSetting(game.coverRef);
+     if(!isStoredCover(stored)){
+      const downloaded=await covers.download(game.cover);
+      await covers.storeDownloaded(game.coverRef,downloaded);
+     }
+     const latest=await store.updateSetting(KEY,current=>({
+      ...(current||{}),
+      games:(Array.isArray(current?.games)?current.games:[]).map(row=>row.id===game.id?{...row,cover:'',coverRef:game.coverRef}:row)
+     }),state);
+     state=latest;
+     return true;
+    }catch(error){
+     console.warn('Game cover download deferred:',game.title,error);
+     return false;
+    }finally{coverDownloadJobs.delete(game.id);}
+   })();
+   coverDownloadJobs.set(game.id,job);
+   return job;
+  }));
+  if(!page)render();
+  else{
+   const selected=state.games.find(row=>row.id===page?.entryId);
+   if(selected)detail(selected);
+  }
+ }
  const clean=(s,n=3000)=>String(s??'').trim().slice(0,n);
  const safeUrl=s=>/^https:\/\/[^\s]+$/i.test(s||'')?s:'';
- async function load(){page=null;const saved=await store.getSetting(KEY);if(saved&&typeof saved==='object')state={...saved,games:Array.isArray(saved.games)?saved.games:[],shelves:Array.isArray(saved.shelves)?saved.shelves:baseShelves,customShelves:Array.isArray(saved.customShelves)?saved.customShelves:[],mode:saved.mode==='grid'?'grid':'shelf'};await covers.prime(state.games);render();}
- async function save(next=state){await store.setSetting(KEY,next);state=next;render();}
+ async function load(){page=null;const saved=await store.getSetting(KEY);if(saved&&typeof saved==='object')state={...saved,games:Array.isArray(saved.games)?saved.games:[],shelves:Array.isArray(saved.shelves)?saved.shelves:baseShelves,customShelves:Array.isArray(saved.customShelves)?saved.customShelves:[],mode:saved.mode==='grid'?'grid':'shelf'};await covers.prime(state.games);render();void downloadRemoteCovers();}
+ async function save(next=state){
+  const base=state;
+  const saved=await store.updateSetting(KEY,current=>{
+   const latest=Array.isArray(current?.games)?current.games:[];
+   const before=new Map((base.games||[]).map(game=>[game.id,game]));
+   const incoming=new Map((next.games||[]).map(game=>[game.id,game]));
+   const removed=new Set([...before.keys()].filter(id=>!incoming.has(id)));
+   const games=latest.filter(game=>!removed.has(game.id)).map(game=>{
+    const updated=incoming.get(game.id);
+    if(!updated)return game;
+    const original=before.get(game.id);
+    if(!original)return updated;
+    const patch={};
+    for(const [key,value] of Object.entries(updated)){
+     if(JSON.stringify(value)!==JSON.stringify(original[key]))patch[key]=value;
+    }
+    return {...game,...patch};
+   });
+   for(const [id,game] of incoming)if(!before.has(id))games.push(game);
+   return {
+    ...(current||{}),...next,games,
+    shelves:[...new Set([...(current?.shelves||base.shelves||baseShelves),...(next.shelves||[])])],
+    customShelves:[...new Set([...(current?.customShelves||[]),...(next.customShelves||[])])]
+   };
+  },base);
+  state=saved;render();return saved;
+ }
  function cover(game){
   const src=covers.source(game);
   const art=src?h('img',{src,alt:game.title,loading:'lazy',referrerpolicy:'no-referrer'}):h('span',{class:'game-placeholder media-cover-placeholder','aria-hidden':'true'},mediaIcon('games',game.title));
   const labels=Array.isArray(game.platformLabels)?game.platformLabels:legacyPlatformLabels(game.platform);
   return h('div',{class:'game-cover-art',style:'position:relative;width:100%;height:100%;'},
-    art,labels.length?h('div',{class:'game-platform-overlay',style:'position:absolute;left:6px;right:6px;bottom:6px;display:flex;flex-wrap:wrap;gap:3px;pointer-events:none;'},labels.map(label=>h('span',{class:'game-platform-tag',style:'background:rgba(12,16,24,.88);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:3px;padding:2px 5px;font-size:10px;font-weight:700;line-height:1.2;'},label))):null);
+    art,game.showPlatformLabels!==false&&labels.length?h('div',{class:'game-platform-overlay',style:'position:absolute;left:6px;right:6px;bottom:6px;display:flex;flex-wrap:wrap;gap:3px;pointer-events:none;'},labels.map(label=>h('span',{class:'game-platform-tag',style:'background:rgba(12,16,24,.88);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:3px;padding:2px 5px;font-size:10px;font-weight:700;line-height:1.2;'},label))):null);
  }
  async function closePageFromHistory(){if(dirty&&!await confirmDialog({title:L().cancel,message:language()==='es'?'Se perderán los cambios no guardados.':'Discard unsaved changes?',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true})){history.pushState({...history.state,trackerLibraryPage:'games'},'');return;}dirty=false;page=null;render();}
  window.addEventListener('popstate',event=>{if(page&&event.state?.trackerLibraryPage!=='games')void closePageFromHistory();});
@@ -64,15 +122,25 @@ export function createGamesView({store,backups=null}){
   return h('div',{class:'media-case-stage'},casing,replay);
  }
  function detail(game){
-  if (!game.lastOpened || Date.now()-Date.parse(game.lastOpened)>1500) { game.lastOpened=new Date().toISOString();store.setSetting(KEY,state).catch(()=>{}); }
+  if (!game.lastOpened || Date.now()-Date.parse(game.lastOpened)>1500) { const openedAt=new Date().toISOString();game.lastOpened=openedAt;store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===game.id?{...row,lastOpened:openedAt}:row)}),state).then(saved=>{state=saved;}).catch(()=>{}); }
   const edit=h('button',{class:'btn primary',onclick:()=>editor(game)},L().edit);
+  const platformVisibility=h('label',{class:'game-platform-visibility-toggle',style:'display:flex;align-items:center;gap:8px;margin:8px 0;'},
+   h('input',{type:'checkbox',checked:game.showPlatformLabels!==false,onchange:async event=>{
+    const enabled=event.target.checked;
+    try{
+     state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===game.id?{...row,showPlatformLabels:enabled}:row)}),state);
+     const latest=state.games.find(row=>row.id===game.id);
+     if(latest)detail(latest);
+    }catch(error){event.target.checked=!enabled;toast(language()==='es'?'No se pudo guardar el ajuste.':'Could not save this setting.');}
+   }}),
+   h('span',{},language()==='es'?'Mostrar etiquetas de plataforma en la portada':'Show platform labels on cover'));
   const remove=h('button',{class:'btn small danger',onclick:async()=>{if(backups){try{const attached=await backups.list(game.id);if(attached.length){toast(language()==='es'?'Elimina primero las copias de este juego para no dejar archivos huérfanos en Supabase.':'Delete this game’s saved backups first to avoid orphaned Supabase files.');return;}}catch(err){toast(language()==='es'?'No se pudo verificar las copias; intenta de nuevo.':'Could not verify game backups. Try again before deleting.');return;}}if(!await confirmDialog({title:L().delete,message:`Delete ${game.title}?`,confirmLabel:L().delete,danger:true}))return;const next={...state,games:state.games.filter(g=>g.id!==game.id)};page=null;await save(next);await cleanupCover(game.coverRef);}},L().delete);
   const journalText=h('textarea',{rows:3,maxlength:5000,placeholder:language()==='es'?'Anota tu progreso...':'Record your progress...'});
   const journalEntries=(game.journal||[]).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   const journalPanel=h('section',{class:'game-journal'},h('h3',{},language()==='es'?'Diario de juego':'Game journal'),
-    journalText,h('button',{class:'btn small',onclick:async()=>{if(!journalText.value.trim())return;game.journal=[{id:uuid(),date:new Date().toISOString(),text:journalText.value.trim().slice(0,5000)},...(game.journal||[])];await store.setSetting(KEY,state);detail(game);}},language()==='es'?'Agregar nota':'Add journal note'),
+    journalText,h('button',{class:'btn small',onclick:async()=>{if(!journalText.value.trim())return;game.journal=[{id:uuid(),date:new Date().toISOString(),text:journalText.value.trim().slice(0,5000)},...(game.journal||[])];state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(row=>row.id===game.id?{...row,journal:game.journal}:row)}),state);detail(state.games.find(row=>row.id===game.id)||game);}},language()==='es'?'Agregar nota':'Add journal note'),
     ...journalEntries.map(x=>h('div',{class:'game-journal-entry'},h('small',{},new Date(x.date).toLocaleDateString()),h('p',{},x.text))));
-  showPage(h('section',{class:'media-detail game-detail'},caseArt(game),h('div',{class:'media-detail-info'},h('h2',{},game.title),h('p',{},`${L().platform}: ${game.platform||'—'}`),h('p',{},`${L().status}: ${game.status||'—'}`),h('div',{class:'media-rating-detail'},h('span',{},L().rating),mediaStarRating(game.rating,{label:L().rating}).el),createLibraryWiki({store,kind:'games',row:game,language}),formatNotes(game.notes||'—'),journalPanel,createGameBackupPanel({backups,gameId:game.id}),h('div',{class:'inline-actions'},edit,remove))),game.title);page.entryId=game.id;
+  showPage(h('section',{class:'media-detail game-detail'},caseArt(game),h('div',{class:'media-detail-info'},h('h2',{},game.title),h('p',{},`${L().platform}: ${game.platform||'—'}`),platformVisibility,h('p',{},`${L().status}: ${game.status||'—'}`),h('div',{class:'media-rating-detail'},h('span',{},L().rating),mediaStarRating(game.rating,{label:L().rating}).el),createLibraryWiki({store,kind:'games',row:game,language}),formatNotes(game.notes||'—'),journalPanel,createGameBackupPanel({backups,gameId:game.id}),h('div',{class:'inline-actions'},edit,remove))),game.title);page.entryId=game.id;
  }
  async function editor(existing=null){const title=h('input',{type:'text',maxlength:120,value:existing?.title||'',required:true});
  const selectedPlatforms=new Set(Array.isArray(existing?.platformLabels)?existing.platformLabels:legacyPlatformLabels(existing?.platform));
@@ -97,11 +165,11 @@ export function createGamesView({store,backups=null}){
  let prepared;
  try{
   prepared=await covers.prepare(existing,image);
-  const item={...existing,id:existing?.id||uuid(),title:clean(title.value,120),platform:[...selectedPlatforms].join(', '),platformLabels:[...selectedPlatforms],notes:clean(notes.value,10000),...prepared,shelf:shelf.value,status:status.value,rating:value,journal:existing?.journal||[],lastOpened:existing?.lastOpened||null};
+  const item={...existing,id:existing?.id||uuid(),title:clean(title.value,120),platform:[...selectedPlatforms].join(', '),platformLabels:[...selectedPlatforms],notes:clean(notes.value,10000),...prepared,shelf:shelf.value,status:status.value,rating:value,journal:existing?.journal||[],lastOpened:existing?.lastOpened||null,showPlatformLabels:existing?.showPlatformLabels!==false};
   const next={...state,games:[...state.games]};const ix=next.games.findIndex(g=>g.id===item.id);if(ix>=0)next.games[ix]=item;else next.games.push(item);
   await save(next);
   if(existing?.coverRef!==item.coverRef)await cleanupCover(existing?.coverRef);
-  dirty=false;detail(item);toast(L().save);
+  dirty=false;detail(state.games.find(game=>game.id===item.id)||item);toast(L().save);
  }catch{if(prepared?.coverRef!==existing?.coverRef)await cleanupCover(prepared?.coverRef);dirty=true;feedback.textContent='Could not save. Try a smaller cover image.';}
  }},L().save);
  form.addEventListener('input',()=>{dirty=true;});
@@ -157,9 +225,10 @@ export function createGamesView({store,backups=null}){
   if(!changed||dirty)return;
   const selected=state.games.find(row=>row.id===page?.entryId);
   if(selected)detail(selected);else if(!page)render();
+  void downloadRemoteCovers();
  }
  store.subscribe(event=>{if(event.type==='change'&&event.source==='sync'&&event.tables?.includes('settings'))void refreshCovers().catch(console.warn);});
- return {el,mount:load,show:()=>{if(!dirty)render();void refreshCovers().catch(console.warn);},hide:()=>{},
+ return {el,mount:load,show:()=>{if(!dirty)render();void refreshCovers().catch(console.warn);void downloadRemoteCovers();},hide:()=>{},
    async canNavigate(){if(!dirty)return true;const discard=await confirmDialog({title:L().cancel,message:language()==='es'?'Se perderán los cambios no guardados.':'Discard unsaved game changes?',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true});if(discard){dirty=false;page=null;render();}return discard;},
   openById(id){
    const game=state.games.find(x=>x.id===id);
