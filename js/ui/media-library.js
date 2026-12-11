@@ -11,7 +11,7 @@ import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaStarRating } from 
 import { parseSongbridgeCsv, planSongbridgeImport, exportSongbridgeCsv, SONG_CSV_LIMIT } from './songbridge-import.js';
 const KEY='other_media_library_v1';
 const KINDS=['books','films','albums'];
-const LABELS={en:{games:'Games',books:'Books',films:'Films & TV',albums:'Albums',library:'Media Library',add:'Add',name:'Title',creator:'Author / Director / Artist',status:'Status',notes:'Notes',cover:'Cover URL (HTTPS)',save:'Save',cancel:'Back',edit:'Edit',delete:'Delete',journal:'Personal journal',entry:'Add note',shelf:'Shelf',view:'Toggle shelf/grid',rating:'Rating',grid:'Cover grid',shelves:'Bookshelves',replay:'Replay reveal',empty:'Build your collection',noResults:'No matching entries',items:'titles',newShelf:'New shelf'},es:{games:'Juegos',books:'Libros',films:'Películas y TV',albums:'Álbumes',library:'Biblioteca multimedia',add:'Agregar',name:'Título',creator:'Autor / Director / Artista',status:'Estado',notes:'Notas',cover:'URL de portada (HTTPS)',save:'Guardar',cancel:'Volver',edit:'Editar',delete:'Eliminar',journal:'Diario personal',entry:'Agregar nota',shelf:'Estante',view:'Cambiar estantes/cuadrícula',rating:'Calificación',grid:'Cuadrícula',shelves:'Estantes',replay:'Repetir apertura',empty:'Crea tu colección',noResults:'Sin resultados',items:'títulos',newShelf:'Nuevo estante'}};
+const LABELS={en:{games:'Games',books:'Books',films:'Films & TV',albums:'Albums',library:'Media Library',add:'Add',name:'Title',creator:'Author / Director / Artist',status:'Status',notes:'Notes',cover:'Cover URL (HTTPS)',save:'Save',cancel:'Back',edit:'Edit',delete:'Delete',journal:'Personal journal',entry:'Add note',shelf:'Shelf',view:'Toggle shelf/grid',rating:'Rating',grid:'Grid view',shelves:'Bookshelves',replay:'Replay reveal',empty:'Build your collection',noResults:'No matching entries',items:'titles',newShelf:'New shelf'},es:{games:'Juegos',books:'Libros',films:'Películas y TV',albums:'Álbumes',library:'Biblioteca multimedia',add:'Agregar',name:'Título',creator:'Autor / Director / Artista',status:'Estado',notes:'Notas',cover:'URL de portada (HTTPS)',save:'Guardar',cancel:'Volver',edit:'Editar',delete:'Eliminar',journal:'Diario personal',entry:'Agregar nota',shelf:'Estante',view:'Cambiar estantes/cuadrícula',rating:'Calificación',grid:'Vista de cuadrícula',shelves:'Estantes',replay:'Repetir apertura',empty:'Crea tu colección',noResults:'Sin resultados',items:'títulos',newShelf:'Nuevo estante'}};
 const names={books:{en:['To read','Reading','Finished'],es:['Por leer','Leyendo','Terminado']},films:{en:['To watch','Watching','Watched'],es:['Por ver','Viendo','Vista']},albums:{en:['To listen','Listening','Listened'],es:['Por escuchar','Escuchando','Escuchado']}};
 const clamp=(x,max)=>String(x??'').slice(0,max);
 export function encodeInteriorCanvas(canvas,maxLength=520000){
@@ -80,7 +80,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   }finally{bitmap.close?.();}
  }
  let coverImportRunning=false;
- function coverButton(kind){
+ function coverButton(){
   const es=language()==='es';
   return h('button',{class:'btn small',type:'button',onclick:()=>{
    const status=h('p',{role:'status',class:'hint'});
@@ -89,15 +89,23 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     coverImportRunning=true;
     for(const button of body.querySelectorAll('button'))button.disabled=true;
     try{
-     await migrateCovers(kind,missing,status,es);
-     if(kind==='games')await games.reloadArtwork();
-     else if(await refreshCollection()&&!page)render();
+     let saved=0,skipped=0;
+     const pending=[];
+     for(const kind of ['games',...KINDS]){
+      const result=await migrateCovers(kind,missing,status,es);
+      saved+=result.saved;skipped+=result.skipped;
+      pending.push(...result.pending.map(title=>L()[kind]+' · '+title));
+     }
+     await games.reloadArtwork();
+     if(await refreshCollection()&&active!=='games'&&!page)render();
+     status.textContent=(es?'Guardadas: ':'Saved: ')+saved+(es?'. Omitidas: ':'. Skipped: ')+skipped+'.';
+     if(pending.length)status.textContent+=(es?' Sin resolver: ':' Still missing: ')+pending.join(', ');
     }catch(error){status.textContent=String(error.message||error);}
     finally{coverImportRunning=false;for(const button of body.querySelectorAll('button'))button.disabled=false;}
    };
    const body=h('div',{class:'form'},h('button',{class:'btn',onclick:()=>run(true)},es?'Buscar portadas faltantes':'Download missing covers'),
     h('button',{class:'btn',onclick:()=>run(false)},es?'Guardar portadas en la base de datos':'Download covers to database'),status);
-   openSheet({title:(es?'Portadas · ':'Covers · ')+L()[kind],body,size:'small'});
+   openSheet({title:es?'Portadas de toda la biblioteca':'Covers for the entire library',body,size:'small'});
   }},es?'Portadas':'Covers');
  }
  async function downloadArtwork(url){
@@ -113,7 +121,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   let saved=0,skipped=0;
   const pending=[];
   for(const row of rows){
-   status.textContent=(es?'Comprobando ':'Checking ')+row.title;
+   status.textContent=L()[kind]+' · '+(es?'Comprobando ':'Checking ')+row.title;
    if(row.cover?.startsWith('data:image/')||row.coverRef&&await covers.resolve({...row,cover:''})){skipped++;continue;}
    const urls=[...new Set([row.cover,...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])].filter(url=>/^https:\/\//i.test(url)))];
    if(missing&&urls.length&&await artworkLoads(urls[0])){skipped++;continue;}
@@ -133,8 +141,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     else{skipped++;await cleanupCover(prepared.coverRef);}
    }catch(error){await cleanupCover(prepared.coverRef);throw error;}
   }
-  status.textContent=(es?'Guardadas: ':'Saved: ')+saved+(es?'. Omitidas: ':'. Skipped: ')+skipped+'.';
-  if(pending.length)status.textContent+=(es?' Sin resolver: ':' Still missing: ')+pending.join(', ');
+  return {saved,skipped,pending};
  }
  let active='games',data={books:[],films:[],albums:[],shelvesByKind:{books:[],films:[],albums:[]}},shelfMode=true,page=null,dirty=false,query='',statusFilter='all',sortBy='default',pendingSearch=null;
   const categoryUi=Object.fromEntries(KINDS.map(kind=>[kind,{page:null,query:'',statusFilter:'all',shelfMode:true,sortBy:'default'}]));
@@ -301,8 +308,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   const book=active==='books',vinyl=active==='albums',comic=book&&row.mediaType==='comic';
   const media=book?h('div',{class:'media-book-pages',role:'group','aria-label':row.title+' interior preview'},
     h('span',{class:'media-page-flip'}),
-    h('span',{class:'media-page-flip second'},comic?null:h('span',{class:'media-mini-left'})),
-    comic?h('span',{class:'media-mini-left'}):null,
+    h('span',{class:'media-page-flip second'},h('span',{class:'media-mini-left'})),
     comic?h('span',{class:'media-comic-panel'}):null,
     h('span',{class:'media-mini-right'})):
    vinyl?h('div',{class:'media-vinyl-record','aria-hidden':'true'},
@@ -770,7 +776,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     remove:async(name,destination)=>{
      await commit(draft=>Object.assign(draft,removeLibraryShelf(draft,dragKind,name,destination)));
      if(active===dragKind&&!page)render();
-    }}),coverButton(dragKind));
+    }}),coverButton());
    const drag=createShelfDrag({host:results,language,kind:dragKind,shelves:()=>shelfNames(dragKind),
     reorder:async(id,target,shelf)=>{
      await commit(draft=>Object.assign(draft,reorderShelfItem(draft,dragKind,id,target,shelf)));

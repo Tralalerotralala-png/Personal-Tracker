@@ -1,3 +1,4 @@
+import { TABLES } from './schema.js';
 // Losing versions of concurrent multi-device edits are kept in account-scoped
 // local meta storage and can be exported by the owner. Never sync these snapshots.
 export async function getSyncConflicts(store){
@@ -24,4 +25,47 @@ export async function clearSyncConflicts(store,keys){
   let count=0;
   for(const key of new Set(keys??(await getSyncConflicts(store)).map(c=>c.key)))if(await dismissSyncConflict(store,key))count++;
   return count;
+}
+
+export function canReviewSyncConflict(conflict){
+ const def=TABLES[conflict.table];
+ return Boolean(def&&conflict.local&&conflict.id!=null&&conflict.local[def.pk]===conflict.id);
+}
+export function canRestoreSyncConflict(conflict){
+ return canReviewSyncConflict(conflict)&&!(conflict.table==='settings'&&/^private_journal/.test(conflict.id));
+}
+
+export function conflictDifferences(table,device,current){
+ const changes=[];
+ const object=value=>value&&typeof value==='object'&&!Array.isArray(value);
+ function compare(path,a,b){
+  if(a===b)return;
+  if(object(a)&&object(b)){
+   for(const key of new Set([...Object.keys(a),...Object.keys(b)]))compare([...path,key],a[key],b[key]);
+   return;
+  }
+  if(Array.isArray(a)&&Array.isArray(b)){
+   const entries=rows=>new Map(rows.filter(row=>typeof row?.id==='string').map(row=>[row.id,row]));
+   const left=entries(a),right=entries(b);
+   if(left.size===a.length&&right.size===b.length){
+    for(const id of new Set([...left.keys(),...right.keys()])){
+     const old=left.get(id),next=right.get(id);
+     compare([...path,old?.title||next?.title||old?.name||next?.name||id],old,next);
+    }
+    const sharedLeft=[...left.keys()].filter(id=>right.has(id));
+    const sharedRight=[...right.keys()].filter(id=>left.has(id));
+    if(JSON.stringify(sharedLeft)!==JSON.stringify(sharedRight)){
+     const labels=(ids,rows)=>ids.map(id=>rows.get(id).title||rows.get(id).name||id);
+     changes.push({path:[...path,'Order'],device:labels(sharedLeft,left),current:labels(sharedRight,right)});
+    }
+    return;
+   }
+  }
+  if(JSON.stringify(a)!==JSON.stringify(b))changes.push({path,device:a,current:b});
+ }
+ for(const field of [...TABLES[table].columns,'deleted_at']){
+  if(field===TABLES[table].pk)continue;
+  compare([field],field==='deleted_at'?Boolean(device[field]):device[field],field==='deleted_at'?Boolean(current[field]):current[field]);
+ }
+ return changes;
 }

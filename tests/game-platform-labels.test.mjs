@@ -16,10 +16,11 @@ test('every game exposes independent platform-label checkboxes that persist per 
   assert.doesNotMatch(games, /game\.showPlatformLabels!==false/);
 });
 
-test('comic interior scans fill both simulated pages without cropping or mirroring', () => {
+test('comic interior scans use the same page-turn geometry as regular books', () => {
+  assert.match(media, /media-page-flip second'},h\('span',\{class:'media-mini-left'\}\)/);
   assert.match(css, /\.media-case-comic\.has-interior-art \.media-mini-left/);
   assert.match(css, /\.media-case-comic\.has-interior-art \.media-mini-right/);
-  assert.match(css, /object-fit:contain;object-position:center;background:#fff/);
-  assert.match(css, /\.media-case-comic\.has-interior-art \.media-page-flip/);
+  assert.match(css, /object-fit:contain;object-position:center;\s*background:#fff/);
+  assert.doesNotMatch(css, /\.media-case-comic\.has-interior-art \.media-page-flip\{display:none/);
   assert.match(media, /pages\.slice\(index,index\+2\)/);
 });

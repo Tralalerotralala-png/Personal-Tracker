@@ -1019,4 +1019,6 @@ html[data-day-phase='dawn'] #app{
  min-width:0;cursor:pointer;background:var(--panel-2)
 }.game-platform-detail-choices .game-platform-choice input{
  flex:0 0 auto;width:17px;height:17px;accent-color:var(--accent)
-}.game-platform-detail-choices .game-platform-choice span{overflow-wrap:anywhere}.game-platform-label-panel{margin-top:14px}.shelf-order-handle{touch-action:none;cursor:grab;user-select:none}.shelf-order-handle:active{cursor:grabbing}
+}.game-platform-detail-choices .game-platform-choice span{overflow-wrap:anywhere}.game-platform-label-panel{margin-top:14px}.shelf-order-handle{touch-action:none;cursor:grab;user-select:none}.shelf-order-handle:active{cursor:grabbing}.sync-conflict-list{list-style:none;padding:0;display:grid;gap:8px}.sync-conflict-list li,.sync-review-change{padding:10px;border:2px solid var(--edge);overflow-wrap:anywhere}.sync-conflict-list button{margin-top:6px}.sync-review{display:grid;gap:10px}.sync-review-change,.sync-review-versions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.sync-review-change h3{grid-column:1/-1;font-size:1rem}.sync-review-change pre{margin:4px 0 0;padding:6px;background:var(--input-bg);white-space:pre-wrap;overflow-wrap:anywhere;max-height:16rem;overflow:auto}
+@media (min-width:900px){dialog.sheet.sync-review-sheet{width:min(820px,94vw);height:auto;max-height:88dvh;margin:auto;border:3px solid var(--edge-hi)}
+}

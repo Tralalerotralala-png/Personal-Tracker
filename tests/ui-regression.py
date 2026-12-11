@@ -618,7 +618,7 @@ for width,height in [(390,844),(1280,900)]:
         game_bounds=game_toolbar.bounding_box()
         assert game_toolbar.locator(".media-collection-actions button").count()==5
         game_action_names=[x.strip() for x in game_toolbar.locator(".media-collection-actions button").all_inner_texts()]
-        assert game_action_names==["Manage shelves","Covers","Cover grid","New shelf","Add game"],game_action_names
+        assert game_action_names==["Manage shelves","Covers","Grid view","New shelf","Add game"],game_action_names
         assert game_toolbar.locator(".media-collection-title").count()==0
         assert game_toolbar.locator(".media-pixel-icon").count()==0
         controller=page.locator(".media-category-tabs button",has_text="Games").locator(".media-pixel-icon img.media-pixel-image")
@@ -647,7 +647,7 @@ for width,height in [(390,844),(1280,900)]:
         def action_names(toolbar):
             return [s.strip() for s in toolbar.locator(".media-collection-actions button").all_inner_texts()]
         assert game_action_names[:3]==action_names(books_toolbar)[:3],(game_action_names,action_names(books_toolbar))
-        assert action_names(books_toolbar)==["Manage shelves","Covers","Cover grid","New shelf","Add book"],action_names(books_toolbar)
+        assert action_names(books_toolbar)==["Manage shelves","Covers","Grid view","New shelf","Add book"],action_names(books_toolbar)
         books_toolbar.locator("button",has_text="New shelf").click()
         shelf_prompt=page.locator("dialog.sheet[open]").last
         shelf_prompt.locator("input[type=text]").fill("Example comics shelf")
@@ -729,7 +729,7 @@ for width,height in [(390,844),(1280,900)]:
         page.locator(".media-library-view .game-page-head button",has_text="Back").click()
         page.locator(".media-library-view .hub-tabs button",has_text="Films").click()
         films_toolbar=page.locator(".media-library-view > .media-collection-toolbar")
-        assert action_names(films_toolbar)==["Manage shelves","Covers","Cover grid","New shelf","Add title"],action_names(films_toolbar)
+        assert action_names(films_toolbar)==["Manage shelves","Covers","Grid view","New shelf","Add title"],action_names(films_toolbar)
         films_toolbar.locator(".btn.primary").click()
         page.locator(".media-editor input[type=text]").first.fill("Example TV Series")
         page.locator(".media-editor input[type=number]").fill("4.0")
@@ -766,7 +766,7 @@ for width,height in [(390,844),(1280,900)]:
         album_bounds=albums_toolbar.bounding_box()
         assert abs(game_bounds["x"]-album_bounds["x"])<=4,(game_bounds,album_bounds)
         assert abs(game_bounds["width"]-album_bounds["width"])<=4,(game_bounds,album_bounds)
-        assert action_names(albums_toolbar)==["Manage shelves","Covers","Cover grid","New shelf","Add album"],action_names(albums_toolbar)
+        assert action_names(albums_toolbar)==["Manage shelves","Covers","Grid view","New shelf","Add album"],action_names(albums_toolbar)
         assert page.locator(".media-library-view .media-search-filters select[aria-label=\"Filter by status\"]").input_value()=="all"
         more=page.locator(".media-library-view .media-collection-more")
         more.locator("summary").click()

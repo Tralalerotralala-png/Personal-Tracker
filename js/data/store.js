@@ -9,6 +9,7 @@
 // the cache immediately and are synced in the background.
 import { TABLES, TABLE_NAMES, normalizeRow } from './schema.js';
 import { DEFAULT_SETTINGS } from './defaults.js';
+import { canRestoreSyncConflict } from './conflicts.js';
 import { createSync } from './sync.js';
 import { nextTimestamp, uuid } from './util.js';
 
@@ -225,6 +226,27 @@ export function createStore({
       return clean;
     });
   }
+  async function restoreSyncConflict(key,reviewed){
+    assertWritable();
+    if(!sync||!key.startsWith('sync-conflict:')||!reviewed?.synced_at)return false;
+    const conflict=(await adapter.get('meta',key))?.value;
+    if(!conflict||!canRestoreSyncConflict(conflict))return false;
+    const {table,id,local}=conflict,def=tableDef(table);
+    if(reviewed[def.pk]!==id||reviewed.synced_at===local.synced_at)return false;
+    return serialize(table,id,async()=>{
+      const now=nextTimestamp(clock,reviewed.updated_at);
+      const fields=Object.fromEntries(def.columns.map(name=>[name,local[name]]).filter(([,value])=>value!==undefined));
+      const row=normalizeRow(table,{...fields,created_at:local.created_at??reviewed.created_at??now,
+        updated_at:now,deleted_at:local.deleted_at?now:null});
+      const entry={key:table+':'+id,table,id,queuedAt:clock()};
+      const written=await adapter.putWithMeta(table,row,entry,[{key,remove:true}],{key,current:reviewed});
+      if(written){
+        sync.noteLocalWrite();
+        emit({type:'change',tables:[table],ids:[id],source:'local'});
+      }
+      return written;
+    });
+  }
   // A validated restore plan commits all affected tables and upload markers in
   // one IndexedDB transaction. It cannot leave a half-written local restore.
   async function applyRestorePlan(operations){
@@ -288,6 +310,6 @@ export function createStore({
     subscribe,
     list, get, upsert, upsertWithMeta, moveItemLocation, remove, removeLocation, removeCategory,
     getSetting, setSetting, updateSetting,
-    importRow, applyRestorePlan, resetCache, eraseDeviceCache,
+    importRow, restoreSyncConflict, applyRestorePlan, resetCache, eraseDeviceCache,
   };
 }

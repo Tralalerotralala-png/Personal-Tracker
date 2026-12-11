@@ -1,6 +1,6 @@
 // App shell: header, navigation, sign-in gate, sync indicator, service worker.
 import { initData, readRuntimeConfig, saveRuntimeConfig } from './data/app-data.js';
-import { startTranslations, t, locale } from './ui/language.js';
+import { startTranslations, t, locale, language } from './ui/language.js';
 import {normalizeRoute,resolveRoute,orderedNavRoutes,readNavOrder,persistNavOrder,createViewMountController} from './ui/navigation.js';
 document.documentElement.lang = locale();
 import { createPhotos } from './photos.js';
@@ -22,7 +22,7 @@ import { createLogin } from './ui/login.js';
 import { openSettings, createAnalogClockSettings } from './ui/settings.js';
 import { openQuickCapture } from './ui/quick-capture.js';
 import { exportAll, downloadBackup } from './data/backup.js';
-import { getSyncConflicts, exportSyncConflicts, clearSyncConflicts, conflictLabel, newConflictKeys } from './data/conflicts.js';
+import { getSyncConflicts, exportSyncConflicts, dismissSyncConflict, conflictLabel, newConflictKeys, conflictDifferences, canReviewSyncConflict, canRestoreSyncConflict } from './data/conflicts.js';
 import { startParts } from './calendar/recurrence.js';
 
 const hubModule=()=>import('./ui/personal-hub.js');
@@ -208,6 +208,73 @@ function renderPill(s) {
   }
   if(conflictCount){pill.className='pill s-error';pill.textContent+=` · ${conflictCount} ${t('conflicts')}`; }
 }
+function reviewSyncConflict(item,onResolve){
+  const label=(en,es)=>language()==='es'?es:en;
+  const deviceTitle=label('Saved device edit','Edición guardada del dispositivo');
+  const cloudTitle=label('Latest downloaded cloud version','Última versión descargada de la nube');
+  const body=h('div',{class:'sync-review'});
+  const status=h('p',{role:'status',class:'hint'});
+  const sheet=openSheet({title:conflictLabel(item)||t('Review conflicts'),size:'sync-review-sheet',body});
+  const edited=row=>row?.updated_at?new Date(row.updated_at).toLocaleString(locale()):label('Unknown edit time','Hora de edición desconocida');
+  function display(value){
+    if(value===undefined)return label('Field absent','Campo ausente');
+    if(value===null)return label('Empty','Vacío');
+    if(typeof value==='string'&&/^(data:|[A-Za-z0-9+/=]{300,}$)/.test(value))
+      return label('Encoded data','Datos codificados');
+    return typeof value==='string'?(value||label('Empty','Vacío')):JSON.stringify(value,null,2);
+  }
+  async function render(){
+    replace(body,h('p',{role:'status'},label('Loading versions…','Cargando versiones…')));
+    const comparable=canReviewSyncConflict(item);
+    const [current,pending]=comparable?await Promise.all([
+      store.get(item.table,item.id,{includeDeleted:true}),store.adapter.get('outbox',item.table+':'+item.id)
+    ]):[];
+    const ready=current?.synced_at&&current.synced_at!==item.local?.synced_at&&!pending;
+    const differences=ready?conflictDifferences(item.table,item.local,current):[];
+    const protectedRecord=comparable&&!canRestoreSyncConflict(item);
+    const detail=differences.map(({path,device,current})=>h('div',{class:'sync-review-change'},
+      h('h3',{},path.join(' / ')),
+      ...[[deviceTitle,device],[cloudTitle,current]].map(([title,value])=>h('div',{},
+        h('strong',{},title),h('pre',{},path[0]==='deleted_at'
+          ?(value?label('Deleted','Eliminado'):label('Active','Activo'))
+          :(protectedRecord?label('Encrypted journal data','Datos cifrados del diario'):display(value)))))));
+    const keep=h('button',{class:'btn',type:'button',onclick:()=>choose(false)},ready
+      ?label('Keep cloud version','Conservar versión de la nube'):label('Discard saved edit','Descartar edición guardada'));
+    const restore=h('button',{class:'btn primary',type:'button',onclick:()=>choose(true)},
+      item.local?.deleted_at?label('Apply device deletion','Aplicar eliminación del dispositivo'):label('Restore device edit','Restaurar edición del dispositivo'));
+    const actions=h('div',{class:'inline-actions'},keep,ready&&!protectedRecord?restore:null);
+    async function choose(useDevice){
+      keep.disabled=restore.disabled=true;
+      try{
+        const confirmed=await confirmDialog({
+          title:useDevice?restore.textContent:keep.textContent,
+          message:useDevice?label('This replaces the entire record with the saved device version and queues it for sync.','Esto reemplaza todo el registro con la versión guardada y lo pone en cola para sincronizar.'):
+            label('This permanently discards the saved device edit.','Esto descarta permanentemente la edición guardada.'),
+          confirmLabel:useDevice?restore.textContent:keep.textContent,danger:true
+        });
+        if(!confirmed)return;
+        const done=useDevice?await store.restoreSyncConflict(item.key,current):await dismissSyncConflict(store,item.key);
+        if(!done){
+          await render();
+          status.textContent=label('The record changed. Review the updated comparison before choosing again.','El registro cambió. Revisa la comparación actualizada antes de volver a elegir.');
+          return;
+        }
+        sheet.close();onResolve();
+        toast(useDevice?label('Device edit queued for sync.','Edición del dispositivo en cola.'):label('Saved edit discarded.','Edición guardada descartada.'));
+      }catch(error){status.textContent=label('Could not resolve this conflict.','No se pudo resolver este conflicto.');console.warn(error);}
+      finally{keep.disabled=restore.disabled=false;}
+    }
+    replace(body,h('p',{class:'hint'},item.table),
+      h('div',{class:'sync-review-versions'},h('p',{},h('strong',{},deviceTitle),h('br'),edited(item.local)),
+        h('p',{},h('strong',{},cloudTitle),h('br'),ready?edited(current):label('Unavailable','No disponible'))),
+      ready?(detail.length?detail:h('p',{},label('Both versions contain the same values.','Ambas versiones contienen los mismos valores.'))):
+        h('p',{},label('Sync first to download the cloud version or finish uploading pending edits, then reopen this comparison.','Sincroniza para descargar la versión de la nube o terminar de subir cambios pendientes y vuelve a abrir la comparación.')),
+      protectedRecord?h('p',{class:'hint'},label('Use the private journal to restore encrypted records.','Usa el diario privado para restaurar registros cifrados.')):null,
+      actions,status);
+  }
+  void render().catch(()=>replace(body,h('p',{role:'alert'},t('Conflict details unavailable.'))));
+}
+
 async function showSyncInfo() {
   if (store.adapter.kind === 'memory') {
     const body = h('p', { class: 'prose', role: 'alert' },
@@ -235,21 +302,24 @@ async function showSyncInfo() {
   let conflicts=[];
   try{conflicts=await getSyncConflicts(store);}catch{body.push(h('p',{class:'hint'},t('Conflict details unavailable.')));}
   if(conflicts.length){
-    const section=h('section',{},h('h3',{},t('Review conflicts')),
-      h('p',{class:'prose'},t('These device-only recovery copies are not synced. Export them before clearing if you need the old edits.')),
-      h('ul',{style:'overflow-wrap:anywhere'},...conflicts.map(item=>h('li',{},
-        h('strong',{},item.table+' / '+conflictLabel(item)),
-        h('p',{class:'hint'},new Date(item.savedAt).toLocaleString(locale())+' — '+t(item.reason||'Conflict'))))),
-      h('div',{class:'inline-actions'},
-        h('button',{class:'btn small',type:'button',onclick:async()=>{
-          try{downloadBackup(await exportSyncConflicts(store),'personal-tracker-sync-conflicts.json');}
-          catch{toast(t('Could not export conflicting edits'));}
-        }},t('Export conflicting edits')),
-        h('button',{class:'btn small danger',type:'button',onclick:async()=>{
-          if(!await confirmDialog({title:t('Clear reviewed conflicts?'),message:t('This permanently deletes the displayed recovery copies on this device. Export them first if needed.'),confirmLabel:t('Clear reviewed conflicts'),danger:true}))return;
-          try{await clearSyncConflicts(store,conflicts.map(item=>item.key));await refreshPendingWarnings();section.remove();toast(t('Reviewed conflicts cleared'));}
-          catch{toast(t('Could not clear conflicts'));}
-        }},t('Clear reviewed conflicts'))));
+    const list=h('ul',{class:'sync-conflict-list'});
+    const section=h('section',{},h('h3',{},t('Review conflicts')),list,
+      h('button',{class:'btn small',type:'button',onclick:async()=>{
+        try{downloadBackup(await exportSyncConflicts(store),'personal-tracker-sync-conflicts.json');}
+        catch{toast(t('Could not export conflicting edits'));}
+      }},t('Export conflicting edits')));
+    const resolved=row=>{
+      row.remove();
+      if(!list.childElementCount)section.remove();
+      void refreshPendingWarnings().catch(console.warn);
+    };
+    for(const item of conflicts){
+      const row=h('li',{},h('strong',{},conflictLabel(item)||item.table),
+        h('p',{class:'hint'},new Date(item.savedAt).toLocaleString(locale())),
+        h('button',{class:'btn small',type:'button',onclick:()=>reviewSyncConflict(item,()=>resolved(row))},
+          language()==='es'?'Comparar versiones':'Compare versions'));
+      list.append(row);
+    }
     body.push(section);
   }
   if (s.error) body.push(h('p', { class: 'prose' }, `Details: ${s.error}`));

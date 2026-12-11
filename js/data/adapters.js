@@ -9,6 +9,8 @@ import { clone } from './util.js';
 const keyOf = (store, value) =>
   store === 'outbox' || store === 'meta' ? value.key : value[TABLES[store].pk];
 
+const sameRevision=(row,expected)=>row&&row.updated_at===expected.updated_at&&row.synced_at===expected.synced_at;
+
 // Preserve a losing offline edit before applying a newer server row. The same
 // record shape is exported by Settings > Export conflicting edits. Keep this
 // separate from the push-conflict path, because a user may edit a record while
@@ -62,13 +64,18 @@ export function createMemoryAdapter() {
     },
     // One synchronous transaction for a record, its pending upload, and
     // associated device metadata (e.g. a selected image and retry marker).
-    async putWithMeta(name,value,entry,changes) {
+    async putWithMeta(name,value,entry,changes,guard) {
+      if(guard){
+        const current=s(name).get(entry.id);
+        if(!sameRevision(current,guard.current)||s('outbox').has(entry.key)||!s('meta').has(guard.key))return false;
+      }
       s(name).set(keyOf(name,value),clone(value));
       if(entry)s('outbox').set(entry.key,clone(entry));
       for(const change of changes){
         if(change.remove)s('meta').delete(change.key);
         else s('meta').set(change.key,{key:change.key,value:clone(change.value)});
       }
+      return true;
     },
     async putBatchWithOutbox(changes) {
       // Memory adapter's synchronous loop cannot be interrupted by a browser task.
@@ -138,14 +145,23 @@ export async function openIdbAdapter(dbName) {
     putWithOutbox:(name,value,entry)=>atomic([name,'outbox'],tx=>{
       tx.objectStore(name).put(value);tx.objectStore('outbox').put(entry);
     }),
-    putWithMeta:(name,value,entry,changes)=>atomic([name,'meta',...(entry?['outbox']:[])],tx=>{
-      tx.objectStore(name).put(value);
-      if(entry)tx.objectStore('outbox').put(entry);
-      const meta=tx.objectStore('meta');
-      for(const change of changes){
-        if(change.remove)meta.delete(change.key);
-        else meta.put({key:change.key,value:change.value});
-      }
+    putWithMeta:(name,value,entry,changes,guard)=>atomic([name,'meta',...(entry?['outbox']:[])],(tx,done)=>{
+      const table=tx.objectStore(name),meta=tx.objectStore('meta');
+      const write=()=>{
+        table.put(value);
+        if(entry)tx.objectStore('outbox').put(entry);
+        for(const change of changes){
+          if(change.remove)meta.delete(change.key);
+          else meta.put({key:change.key,value:change.value});
+        }
+        done(true);
+      };
+      if(!guard){write();return;}
+      const current=table.get(entry.id),pending=tx.objectStore('outbox').get(entry.key),copy=meta.get(guard.key);
+      copy.onsuccess=()=>{
+        if(sameRevision(current.result,guard.current)&&!pending.result&&copy.result)write();
+        else done(false);
+      };
     }),
     putBatchWithOutbox:changes=>changes.length?atomic([...changes.map(c=>c.table),'outbox'],tx=>{
       for(const {table,row,entry} of changes){
