@@ -20,6 +20,14 @@ const legacyPlatformLabels=value=>{
  return aliases.filter(([,terms])=>terms.some(term=>text.includes(term))).map(([label])=>label);
 };
 const GAME_PLATFORMS=['PC','Steam Deck','Xbox','Xbox 360','Xbox One','Xbox Series X|S','PlayStation','PS2','PS3','PS4','PS5','Nintendo Switch','Nintendo Switch 2','Wii','Wii U','GameCube','Nintendo 64','Game Boy','Game Boy Advance','Nintendo DS','Nintendo 3DS','NES','SNES','Sega Genesis / Mega Drive','Sega Saturn','Dreamcast','PS Vita','PSP','iOS','Android','Arcade'];
+function togglePlatformChoice(event){
+ const checkbox=event.currentTarget.control;
+ if(event.target===checkbox)return;
+ // Forward a click on the label text or padding exactly once.
+ event.preventDefault();
+ checkbox.focus({preventScroll:true});
+ checkbox.click();
+}
 export function createGamesView({store,backups=null,coverButton}){
  const el=h('div',{class:'view games-view'});let state={games:[],shelves:baseShelves,customShelves:[],mode:'shelf'};let page=null;let dirty=false;let query='',gameFilter='all';
  const L=()=>TEXT[language()];
@@ -148,7 +156,10 @@ export function createGamesView({store,backups=null,coverButton}){
    const input=h('input',{type:'checkbox',checked:selectedPlatformLabels.has(name),
     onchange:event=>void saveLabel(name,event.currentTarget.checked)});
    platformInputs.set(name,input);
-   return h('label',{class:'game-platform-choice'},input,h('span',{},name));
+   return h('label',{class:'game-platform-choice',onclick:togglePlatformChoice,onmousedown:event=>{
+    // Keep the menu open until the label click moves focus to its checkbox.
+    if(event.button===0&&event.target!==input)event.preventDefault();
+   }},input,h('span',{},name));
   }));
   const platformTrigger=h('summary',{class:'btn small'},labelsHeading);
   const platformMenu=h('details',{class:'game-platform-dropdown',
@@ -275,7 +286,7 @@ export function createGamesView({store,backups=null,coverButton}){
   const platformOptions=h('details',{class:'library-editor-options'},
    h('summary',{},es?'Etiquetas de plataforma':'Platform labels',platformCount),
    h('div',{class:'game-platform-choices game-editor-platform-choices'},
-    GAME_PLATFORMS.map(name=>h('label',{class:'game-platform-choice'},
+    GAME_PLATFORMS.map(name=>h('label',{class:'game-platform-choice',onclick:togglePlatformChoice},
      h('input',{type:'checkbox',checked:selectedPlatforms.has(name),onchange:event=>{
       if(event.target.checked)selectedPlatforms.add(name);else selectedPlatforms.delete(name);
       updatePlatformCount();dirty=true;
