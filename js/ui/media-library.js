@@ -539,7 +539,8 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    h('h3',{},language()==='es'?'Páginas interiores':'Interior pages'),
    h('p',{class:'media-inner-privacy'},language()==='es'?'Dos imágenes independientes, guardadas y sincronizadas con tu biblioteca.':'Two independent interior images, saved and synced with your library.'),
    interiorGrid):null;
-  const info=h('div',{class:'media-detail-info'},h('h2',{},row.title),h('p',{},row.creator||'—'),
+  const heading=h('div',{class:'media-detail-heading'},h('h2',{},row.title));
+  const info=h('div',{class:'media-detail-info'},heading,h('p',{},row.creator||'—'),
    h('p',{},`${L().status}: ${row.status||'—'}`),
    h('div',{class:'media-rating-detail'},h('span',{},L().rating),mediaStarRating(row.rating,{label:L().rating}).el),
    createLibraryWiki({store,kind,row,language}),h('p',{class:'media-notes'},row.notes||''),journalPanel);
@@ -587,7 +588,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     info.append(albumTracklistPanel(row));
     info.append(albumSongPanel(row));
    }
-  info.append(h('div',{class:'inline-actions'},
+  heading.append(h('div',{class:'inline-actions'},
    h('button',{class:'btn primary',type:'button',onclick:()=>edit(row)},L().edit),
    h('button',{class:'btn danger',type:'button',onclick:async()=>{
     if(!await confirmDialog({title:L().delete,message:row.title,confirmLabel:L().delete,danger:true}))return;

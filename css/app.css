@@ -2870,6 +2870,9 @@ button.w-forecast-day:hover,button.w-forecast-day:focus-visible{border-color:var
 /* Privately attached book pages. Two readable images are shown together
    without placing copyrighted or personal images in the public source tree. */
 .media-detail-info{min-width:0}
+.media-detail-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.media-detail-heading>h2{margin:0;min-width:0;overflow-wrap:anywhere;flex:1 1 180px}
+.media-detail-heading>.inline-actions{margin:0;flex-wrap:wrap}
 .media-interiors{margin:20px 0;padding-top:17px;border-top:1px solid var(--edge-hi)}
 .media-interiors h3,.media-interior-editor h3{font-size:.95rem;margin:0 0 9px}
 .media-inner-privacy{font-size:.76rem;color:var(--ink-dim);margin:0 0 12px;line-height:1.4}
