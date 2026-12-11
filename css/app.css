@@ -3469,3 +3469,24 @@ html[data-day-phase='night'] #app {
 .wx-aqi-meter.compact{display:inline-flex;align-items:center;gap:5px;margin:0;padding:2px 7px;width:max-content;max-width:100%}
 .wx-aqi-meter.compact .aqi-bar{width:60px;height:7px;gap:2px;flex:0 0 auto}
 .wx-aqi-compact-label{font-size:.74rem;font-weight:600;color:var(--ink);white-space:nowrap}
+
+
+/* Album tracklists: per-song listening state and optional hybrid ratings */
+.album-tracklist { display: grid; gap: 10px; margin: 14px 0; padding: 14px; border: 2px solid var(--edge); background: var(--panel); }
+.album-tracklist-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.album-tracklist-head h3 { margin: 0; }
+.album-tracklist-progress { margin: 0; color: var(--ink-dim); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.album-tracklist-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; counter-reset: album-track; }
+.album-track-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 9px 10px; border: 1px solid var(--edge); background: var(--panel-2); counter-increment: album-track; }
+.album-track-check { display: flex; align-items: center; gap: 9px; min-width: 0; cursor: pointer; }
+.album-track-check::before { content: counter(album-track, decimal-leading-zero); color: var(--ink-dim); font-size: .72rem; font-variant-numeric: tabular-nums; }
+.album-track-check input { width: 18px; height: 18px; flex: 0 0 auto; accent-color: var(--accent); }
+.album-track-title { overflow-wrap: anywhere; }
+.album-track-row.is-complete .album-track-title { color: var(--ink-dim); text-decoration: line-through; }
+.album-track-rating { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-left: 28px; }
+.album-track-rating .media-star-rating { min-width: 0; }
+.album-track-rating-save { flex: 0 0 auto; }
+@media (min-width: 680px) {
+ .album-track-row { grid-template-columns: minmax(180px, .8fr) minmax(260px, 1.2fr); align-items: center; }
+ .album-track-rating { padding-left: 0; }
+}
