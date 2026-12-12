@@ -622,7 +622,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    h('option',{value:name,selected:(row?.status||names[kind].en[0])===name},names[kind][language()][i])));
   const shelf=h('input',{type:'text',maxlength:60,value:row?.shelf||shelfNames(kind).at(-1)||'Collection'});
   const choices=kind==='books'?[['book','Book','Libro'],['comic','Comic book','Cómic'],['manga','Manga','Manga']]:
-   kind==='films'?[['film','Film','Película'],['series','TV series','Serie de TV']]:
+   kind==='films'?[['film','Film','Película'],['series','TV series','Serie de TV'],['anime','Anime','Anime']]:
    [['vinyl','Vinyl record','Disco de vinilo'],['digital','Digital album','Álbum digital']];
   const mediaType=h('select',{},choices.map(([value,en,es])=>
    h('option',{value,selected:(row?.mediaType||choices[0][0])===value},language()==='es'?es:en)));
