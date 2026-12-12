@@ -464,6 +464,82 @@ const bytes=match[1].length*3/4-(match[1].endsWith('==')?2:match[1].endsWith('='
 return bytes>0&&bytes<=MEDIA_COVER_MAX_BYTES;
 }
 const legacyCover=value=>typeof value==='string'&&(/^(https:\/\/|data:image\/)/i.test(value))?value:'';
+function artworkTitles(row,kind){
+const terms={games:['video game'],books:['comic book','novel','book','manga'],films:['film','TV series'],albums:['album']};
+const title=row.title.trim().replace(/\s+[–—]\s+/g,': ');
+const suffix=title.match(/\s*\((\d{4})(?:\s+remake)?\)$/i);
+const year=suffix?.[1];
+const base=suffix?title.slice(0,suffix.index):title;
+const names=new Set();
+try{
+const wiki=new URL(row.wikiUrl);
+if(wiki.hostname==='en.wikipedia.org'&&wiki.pathname.startsWith('/wiki/'))
+names.add(decodeURIComponent(wiki.pathname.slice(6)).replaceAll('_',' '));
+}catch{}
+if(year)for(const term of terms[kind])names.add(base+' ('+year+' '+term+')');
+for(const term of terms[kind])names.add(base+' ('+term+')');
+names.add(base);
+names.add(base.replace(/: /g,' '));
+names.add(row.title.replace(/\s*\(\d{4}(?: remake)?\)$/i,''));
+if(kind==='games'&&year&&base.includes(': '))names.add(base.slice(base.indexOf(': ')+2));
+names.add(title);
+return {names,year};
+}
+async function lookupArtwork(names,fetcher){
+const params=new URLSearchParams({action:'query',titles:[...names].join('|'),redirects:'1',
+prop:'pageimages|pageprops|extracts',exintro:'1',explaintext:'1',exlimit:'max',exchars:'600',
+piprop:'thumbnail|original',pithumbsize:'600',pilicense:'any',format:'json',origin:'*'});
+const request=()=>fetcher('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(15000)});
+let response=await request();
+if(response.status===429){
+const wait=Number(response.headers.get('retry-after'))||5;
+if(wait<=30){
+await new Promise(resolve=>setTimeout(resolve,wait*1000));
+response=await request();
+}
+}
+if(!response.ok)throw Error('Artwork lookup HTTP '+response.status);
+const {query,error}=await response.json();
+if(error)throw Error(error.info);
+return query;
+}
+function selectArtwork({names,year},kind,query){
+const pages=Object.values(query?.pages||{});
+const types={games:/\b(video game|game)\b/i,films:/\b(film|movie|television|series|anime)\b/i,books:/\b(book|novel|comic|manga)\b/i,albums:/\b(album|ep|recording)\b/i};
+for(const name of names){
+const norm=query?.normalized?.find(item=>item.from===name)?.to||name;
+const redirect=query?.redirects?.find(item=>item.from===norm);
+if(redirect?.tofragment)continue;
+const target=redirect?.to||norm;
+const page=pages.find(p=>p.title===target);
+if(!page||Object.hasOwn(page.pageprops||{},'disambiguation'))continue;
+const description=page.title+' '+(page.pageprops?.['wikibase-shortdesc']||'')+' '+(page.extract||'');
+const edition=page.title.match(/\((\d{4})\b/)?.[1];
+if(year&&(edition?edition!==year:!description.includes(year)))continue;
+if(!types[kind].test(description))continue;
+const source=page.thumbnail?.source||page.original?.source;
+if(source)return source;
+}
+return '';
+}
+async function findLibraryArtwork(rows,kind,fetcher=fetch){
+const results=new Map();
+let names=new Set(),batch=[];
+async function flush(){
+const query=await lookupArtwork(names,fetcher);
+for(const [row,options] of batch)results.set(row,selectArtwork(options,kind,query));
+names=new Set();
+batch=[];
+}
+for(const row of rows){
+const options=artworkTitles(row,kind);
+if(names.size+options.names.size>45)await flush();
+for(const name of options.names)names.add(name);
+batch.push([row,options]);
+}
+if(batch.length)await flush();
+return results;
+}
 function createCoverStorage(store){
 const cache=new Map();
 const refOf=row=>isRef(row?.coverRef)?row.coverRef:null;
@@ -556,7 +632,7 @@ cache.delete(ref);return true;
 }
 };
 }
-Object.assign(__exports, { MEDIA_COVER_PREFIX, MEDIA_COVER_MAX_BYTES, isStoredCover, createCoverStorage });
+Object.assign(__exports, { MEDIA_COVER_PREFIX, MEDIA_COVER_MAX_BYTES, isStoredCover, findLibraryArtwork, createCoverStorage });
 });
 __define("js/data/util.js", function (__require, __exports) {
 "use strict";

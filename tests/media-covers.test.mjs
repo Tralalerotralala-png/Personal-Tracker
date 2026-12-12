@@ -3,7 +3,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {createStore} from '../js/data/store.js';
 import {createMemoryAdapter} from '../js/data/adapters.js';
-import {createCoverStorage,isStoredCover} from '../js/data/media-covers.js';
+import {createCoverStorage,isStoredCover,findLibraryArtwork} from '../js/data/media-covers.js';
+test('cover lookup groups editions and rejects redirects to an unrelated game section',async()=>{
+ const rows=[{title:'Example (1996)'},{title:'Example (2002 Remake)'},{title:'Spin-off (2002)'}];
+ const matches=await findLibraryArtwork(rows,'games',async url=>{
+  const titles=new URL(url).searchParams.get('titles').split('|');
+  assert.ok(titles.includes('Example (1996 video game)'));
+  assert.ok(titles.includes('Example (2002 video game)'));
+  return Response.json({query:{redirects:[{from:'Spin-off',to:'Example (2002 video game)',tofragment:'Gameplay'}],
+   pages:{1:{title:'Example (1996 video game)',thumbnail:{source:'original'}},
+    2:{title:'Example (2002 video game)',thumbnail:{source:'remake'}}}}});
+ });
+ assert.deepEqual([...matches.values()],['original','remake','']);
+});
 import {exportPortableArchive,restorePortableArchive} from '../js/data/portable-archive.js';
 const image='data:image/png;base64,iVBORw0KGgo=';
 const makeStore=()=>createStore({adapter:createMemoryAdapter()});
@@ -63,7 +75,7 @@ test('game detail has independent platform-label checkboxes defaulted off and me
  assert.match(games,/store\.updateSetting\(KEY/);
  const library=fs.readFileSync(new URL('../js/ui/media-library.js',import.meta.url),'utf8');
  assert.match(library,/Download missing covers/);
- assert.match(library,/findLibraryArtwork\(row,kind\)/);
+ assert.match(library,/findLibraryArtwork\(unresolved,kind\)/);
  assert.match(library,/return covers.download\(url\)/);
 });
 
