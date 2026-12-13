@@ -3608,3 +3608,5 @@ button.library-insights-row{cursor:pointer}
 .library-random-result{display:grid;gap:8px;min-height:24px}
 .library-random-result>strong{font-size:1.15rem}
 @media(min-width:650px){.library-insights-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+@media(min-width:900px){dialog.sheet.large{width:min(760px,90vw)}}
