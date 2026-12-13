@@ -91,9 +91,11 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     }catch(error){status.textContent=String(error.message||error);}
     finally{coverImportRunning=false;for(const button of body.querySelectorAll('button'))button.disabled=false;}
    };
-   const body=h('div',{class:'form'},h('button',{class:'btn',onclick:()=>run(true)},es?'Buscar portadas faltantes':'Download missing covers'),
-    h('button',{class:'btn',onclick:()=>run(false)},es?'Guardar portadas en la base de datos':'Download covers to database'),status);
-   openSheet({title:es?'Portadas de toda la biblioteca':'Covers for the entire library',body,size:'small'});
+   const body=h('div',{class:'form'},
+    h('p',{class:'hint'},es?'Buscando y guardando automáticamente las portadas que faltan en todas las colecciones.':'Automatically finding and saving missing covers across all collections.'),
+    status);
+   openSheet({title:es?'Reparar portadas de toda la biblioteca':'Repair covers across the library',body,size:'small'});
+   void run(false);
   }},es?'Reparar portadas':'Repair covers');
  }
  async function downloadArtwork(url){
