@@ -21,10 +21,6 @@ const franchiseFor = row => {
     [/ace combat/i,'Ace Combat'],
     [/alien|aliens/i,'Alien'],
     [/amnesia/i,'Amnesia'],
-    [/limp bizkit/i,'Limp Bizkit'],
-    [/pink floyd/i,'Pink Floyd'],
-    [/black sabbath/i,'Black Sabbath'],
-    [/badbadnotgood/i,'BADBADNOTGOOD']
   ];
   return rules.find(([pattern])=>pattern.test(title))?.[1] || '';
 };
