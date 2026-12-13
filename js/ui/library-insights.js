@@ -93,9 +93,15 @@ export async function createLibraryInsightsPanel({store,openEntry}) {
    dashboard,creatorsSection,franchiseSection,randomSection);
  }
  function drawGroup(name,items,type){
-  replace(root,h('div',{class:'library-insights-page'},backButton(),heading(name,type+' · '+items.length+' '+tr('entries','entradas')),
-   h('div',{class:'library-insights-list'},...items.slice().sort((a,b)=>String(a.title).localeCompare(String(b.title))).map(row=>
-    h('div',{class:'library-insights-row'},h('span',{},row.title),h('small',{},[row.kind==='game'?'Game':row.kind,row.status,row.creator].filter(Boolean).join(' · ')),openButton(row)))));
+  const title=heading(name,type+' · '+items.length+' '+tr('entries','entradas'));
+  const entries=h('div',{class:'library-insights-list'},
+   ...items.slice().sort((a,b)=>String(a.title).localeCompare(String(b.title))).map(row=>{
+    const meta=[row.kind==='game'?'Game':row.kind,row.status,row.creator].filter(Boolean).join(' · ');
+    return h('div',{class:'library-insights-row'},
+     h('span',{},row.title),h('small',{},meta),openButton(row));
+   })
+  );
+  replace(root,h('div',{class:'library-insights-page'},backButton(),title,entries));
  }
  drawHome();
  return root;
