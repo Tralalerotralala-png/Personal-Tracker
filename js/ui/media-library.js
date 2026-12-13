@@ -10,6 +10,7 @@ import {createCoverStorage,findLibraryArtwork} from '../data/media-covers.js';
 import { createGamesView } from './games.js';
 import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaEntryTracking, mediaPageHeader, mediaStarRating } from './media-art.js';
 import { parseSongbridgeCsv, planSongbridgeImport, exportSongbridgeCsv, SONG_CSV_LIMIT } from './songbridge-import.js';
+import { createLibraryInsightsPanel } from './library-insights.js';
 const KEY='other_media_library_v1';
 const KINDS=['books','films','albums'];
 const LABELS={en:{games:'Games',books:'Books',films:'Films & TV',albums:'Albums',library:'Media Library',add:'Add',name:'Title',creator:'Author / Director / Artist',status:'Status',notes:'Notes',cover:'Cover URL (HTTPS)',save:'Save',cancel:'Back',edit:'Edit',delete:'Delete',journal:'Personal journal',entry:'Add note',shelf:'Shelf',view:'Toggle shelf/grid',rating:'Rating',grid:'Grid view',shelves:'Bookshelves',replay:'Replay reveal',empty:'Build your collection',noResults:'No matching entries',items:'titles',newShelf:'New shelf'},es:{games:'Juegos',books:'Libros',films:'Películas y TV',albums:'Álbumes',library:'Biblioteca multimedia',add:'Agregar',name:'Título',creator:'Autor / Director / Artista',status:'Estado',notes:'Notas',cover:'URL de portada (HTTPS)',save:'Guardar',cancel:'Volver',edit:'Editar',delete:'Eliminar',journal:'Diario personal',entry:'Agregar nota',shelf:'Estante',view:'Cambiar estantes/cuadrícula',rating:'Calificación',grid:'Vista de cuadrícula',shelves:'Estantes',replay:'Repetir apertura',empty:'Crea tu colección',noResults:'Sin resultados',items:'títulos',newShelf:'Nuevo estante'}};
@@ -798,6 +799,29 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    h('small',{class:'hint'},es?'Compatible con Songbridge; no conecta cuentas.':
     'Songbridge-compatible metadata; no account connections.'));
  }
+ async function openInsightEntry(kind,id){
+  if(dirty){toast(language()==='es'?'Guarda o descarta los cambios antes de abrir otro título.':'Save or discard the editor before opening another title.');return;}
+  if(kind==='game'){
+   if(active!=='games'&&!await games.canNavigate())return;
+   if(active!=='games')categoryUi[active]={page,query,statusFilter,shelfMode,sortBy};
+   active='games';page=null;render();await games.mount();games.openById(id);return;
+  }
+  if(active!=='games')categoryUi[active]={page,query,statusFilter,shelfMode,sortBy};
+  const latest=await store.getSetting(KEY);
+  if(latest)data=normalizeData(latest);
+  const row=list(kind).find(item=>item.id===id);
+  if(!row)return;
+  active=kind;page={entry:row,editing:false};query='';statusFilter='all';render();
+ }
+ function insightsButton(){
+  return h('button',{class:'btn small',type:'button',onclick:async()=>{
+   if(dirty){toast(language()==='es'?'Guarda o descarta los cambios primero.':'Save or discard your edits first.');return;}
+   try{
+    const panel=await createLibraryInsightsPanel({store,openEntry:openInsightEntry});
+    openSheet({title:language()==='es'?'Explorar biblioteca':'Explore library',body:panel,size:'large'});
+   }catch(error){toast((language()==='es'?'No se pudieron cargar las herramientas: ':'Could not load library tools: ')+(error.message||error));}
+  }},language()==='es'?'Explorar':'Explore');
+ }
  function render({reuse=false}={}){
    if(mountedKind!==null&&mountedKind!==active){
     const fragment=document.createDocumentFragment();
@@ -821,7 +845,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
         }}catch(error){console.warn('Could not refresh media library',error);}
        }
      }},mediaIcon(k),h('span',{},L()[k]))));
-   const top=h('div',{class:'panel-head media-library-header'},h('h2',{},L().library),tabs,wikiButton());
+   const top=h('div',{class:'panel-head media-library-header'},h('h2',{},L().library),tabs,h('div',{class:'inline-actions'},insightsButton(),wikiButton()));
    games.el.hidden=active!=='games';
    if(reuse&&mountedKind===active&&headerNode?.parentNode===el){
     headerNode.replaceWith(top);headerNode=top;return;
