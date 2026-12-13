@@ -94,7 +94,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    const body=h('div',{class:'form'},h('button',{class:'btn',onclick:()=>run(true)},es?'Buscar portadas faltantes':'Download missing covers'),
     h('button',{class:'btn',onclick:()=>run(false)},es?'Guardar portadas en la base de datos':'Download covers to database'),status);
    openSheet({title:es?'Portadas de toda la biblioteca':'Covers for the entire library',body,size:'small'});
-  }},es?'Portadas':'Covers');
+  }},es?'Reparar portadas':'Repair covers');
  }
  async function downloadArtwork(url){
   if(client?.functions?.invoke)try{
