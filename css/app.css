@@ -3585,3 +3585,26 @@ html[data-day-phase='night'] #app {
 @media (min-width:900px){
  dialog.sheet.sync-review-sheet{width:min(820px,94vw);height:auto;max-height:88dvh;margin:auto;border:3px solid var(--edge-hi)}
 }
+
+/* Library insights: creator/studio indexes, franchise pages, progress dashboard and random backlog picker. */
+.library-insights{display:grid;gap:18px;max-height:min(78vh,900px);overflow:auto;padding:2px}
+.library-insights-nav{display:flex;align-items:center;justify-content:space-between;padding-bottom:10px;border-bottom:2px solid var(--edge)}
+.library-insights-heading{display:grid;gap:4px;margin-bottom:10px}
+.library-insights-heading h2{font-size:1.05rem}
+.library-insights-section{display:grid;gap:10px}
+.library-insights-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.library-insights-stat{display:grid;gap:3px;padding:12px;background:var(--panel);border:2px solid var(--edge);min-width:0}
+.library-insights-stat strong{font-size:1.45rem;color:var(--accent);font-variant-numeric:tabular-nums}
+.library-insights-stat span{font-weight:650;overflow-wrap:anywhere}
+.library-insights-stat small{color:var(--ink-dim);font-size:.78rem}
+.library-insights-list{display:grid;gap:6px;max-height:340px;overflow:auto}
+.library-insights-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-width:0;padding:10px 12px;text-align:left;background:var(--panel);border:2px solid var(--edge);color:var(--ink);font:inherit}
+button.library-insights-row{cursor:pointer}
+.library-insights-row>span{min-width:0;overflow-wrap:anywhere}
+.library-insights-row small{flex:none;color:var(--ink-dim);font-size:.78rem;text-align:right}
+.library-insights-page{display:grid;gap:12px}
+.library-insights-open{flex:none}
+.library-random-card{display:grid;gap:10px;padding:14px;background:var(--panel);border:2px solid var(--edge)}
+.library-random-result{display:grid;gap:8px;min-height:24px}
+.library-random-result>strong{font-size:1.15rem}
+@media(min-width:650px){.library-insights-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
