@@ -42,6 +42,11 @@ export async function createLibraryInsightsPanel({store,openEntry}) {
    const creator=String(row.creator||row.artist||row.author||row.developer||'Unknown creator').trim();
    if(!groups.has(creator))groups.set(creator,[]);
    groups.get(creator).push(row);
+   const studio=String(row.studio||'').trim();
+   if(studio&&studio!==creator){
+    if(!groups.has(studio))groups.set(studio,[]);
+    groups.get(studio).push(row);
+   }
   }
   const franchises=new Map();
   for(const row of rows){
