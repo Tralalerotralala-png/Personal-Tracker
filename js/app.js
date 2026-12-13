@@ -51,7 +51,7 @@ function cloudRecoveryForm(existing={}){
   const key=h('input',{type:'password',value:existing?.SUPABASE_ANON_KEY||'',placeholder:'Publishable or anon key',autocomplete:'off',required:true});
   const ai=h('input',{type:'checkbox',checked:existing?.ENABLE_AI_ICONS===true});
   const feedProxy=h('input',{type:'checkbox',checked:existing?.ENABLE_FEED_PROXY===true});
-  const esRecovery=document.documentElement.lang==='es';
+  const esRecovery=language()==='es';
   const status=h('p',{class:'hint',role:'alert'});
   return h('form',{class:'form',onsubmit:event=>{
     event.preventDefault();
@@ -87,7 +87,7 @@ if(mode==='cloud'&&!store){
   const login=createLogin({auth});root.replaceChildren(login.el);
   if(ctx.accessError)login.el.append(h('p',{class:'hint'},ctx.accessError));
   const connection=h('details',{class:'cloud-setup-details'},
-    h('summary',{},document.documentElement.lang==='es'?'Cambiar conexión a la nube':'Change cloud connection'),
+    h('summary',{},language()==='es'?'Cambiar conexión a la nube':'Change cloud connection'),
     cloudRecoveryForm(ctx.config));
   // Keep this outside the existing sign-in form (nested forms are invalid).
   login.el.querySelector('.login-card')?.after(connection);
@@ -420,7 +420,7 @@ function refreshPackIcon(){
 }
 function customizePack(){
  if(packSheet)return;
- let draft=readPack();const es=document.documentElement.lang.startsWith('es'),tr=(a,b)=>es?b:a;
+ let draft=readPack();const es=language()==='es',tr=(a,b)=>es?b:a;
  const preview=h('div',{class:'pack-icon-preview'}),choices=h('div',{class:'pack-icon-choices'}),colors=h('div',{class:'pack-color-choices'});
  const picker=h('input',{type:'color',value:draft.color,'aria-label':tr('Custom backpack color','Color personalizado de mochila')});
  const names=[['Classic','Clásica'],['Rucksack','Excursionismo'],['Satchel','Bolso'],['Tactical','Táctica'],['Rolltop','Mochila enrollable'],['Messenger','Mensajero']];

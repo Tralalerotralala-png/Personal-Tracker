@@ -25,7 +25,7 @@ import * as _m20 from '../js/data/conflicts.js';
   // ==== cloud-config-fallback.test.mjs ====
   const test = _m0.default ?? _m0;
   const assert = _m1.default ?? _m1;
-  const { resolveStorageMode, saveRuntimeConfig, readRuntimeConfig, clearRuntimeConfig, RUNTIME_CONFIG_KEY } = _m2;
+  const { resolveStorageMode, saveRuntimeConfig, readRuntimeConfig, clearRuntimeConfig, RUNTIME_CONFIG_KEY, shouldLoadLocalConfigFile } = _m2;
   const { readFileSync } = _m3;
 
 const cloud = {SUPABASE_URL:'https://example.supabase.co',SUPABASE_ANON_KEY:'public-project-key'};
@@ -55,6 +55,13 @@ test('runtime Supabase config validates URL/key and round-trips safely',()=>{
   assert.throws(() => saveRuntimeConfig({ SUPABASE_URL: 'https://demo.supabase.co', SUPABASE_ANON_KEY: 'sb_secret_123' }), /secret key/i);
   const serviceKey='header.'+btoa(JSON.stringify({role:'service_role'}))+'.signature';
   assert.throws(()=>saveRuntimeConfig({SUPABASE_URL:'https://demo.supabase.co',SUPABASE_ANON_KEY:serviceKey}),/secret key/i);
+  const unpaddedAnon='header.'+btoa(JSON.stringify({role:'anon',iss:'supabase'})).replace(/=+$/,'').replace(/\+/g,'-').replace(/\//g,'_')+'.sig';
+  assert.notEqual(unpaddedAnon.split('.')[1].length % 4, 0);
+  assert.equal(saveRuntimeConfig({SUPABASE_URL:'https://demo.supabase.co',SUPABASE_ANON_KEY:unpaddedAnon}).SUPABASE_ANON_KEY, unpaddedAnon);
+  clearRuntimeConfig();
+  assert.equal(shouldLoadLocalConfigFile('localhost'), true);
+  assert.equal(shouldLoadLocalConfigFile('127.0.0.1'), true);
+  assert.equal(shouldLoadLocalConfigFile('tralalerotralala-png.github.io'), false);
   assert.throws(()=>saveRuntimeConfig({SUPABASE_URL:'https://demo.supabase.co@evil.example',SUPABASE_ANON_KEY:'sb_publishable_demo'}),/https:\/\//);
   assert.throws(()=>resolveStorageMode({config:null,previouslyCloud:true}),{code:'TRACKER_CLOUD_CONFIG_MISSING'});
   const saved = saveRuntimeConfig({ SUPABASE_URL: 'https://demo.supabase.co/', SUPABASE_ANON_KEY: 'sb_publishable_demo', ALLOW_NEW_USER: true });

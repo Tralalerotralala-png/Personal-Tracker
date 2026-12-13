@@ -30,6 +30,12 @@ export function readRuntimeConfig() {
   }
 }
 
+function decodeJwtPayload(segment) {
+  const body = String(segment).replace(/-/g, '+').replace(/_/g, '/');
+  const padded = body + '='.repeat((4 - (body.length % 4)) % 4);
+  return JSON.parse(atob(padded));
+}
+
 // Keep options when editing the same connection; never copy flags to a new project.
 export function saveRuntimeConfig(cfg = {}) {
   const url = String(cfg.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
@@ -44,7 +50,7 @@ export function saveRuntimeConfig(cfg = {}) {
   let isPublic=/^sb_publishable_[A-Za-z0-9_-]+$/.test(key);
   if(!isPublic&&key.split('.').length===3){
     try{
-      const payload=JSON.parse(atob(key.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+      const payload=decodeJwtPayload(key.split('.')[1]);
       isPublic=payload.role==='anon';
     }catch{}
   }
@@ -68,13 +74,19 @@ export function clearRuntimeConfig() {
   try { localStorage.removeItem(CLOUD_CONFIG_MARKER); } catch {}
 }
 
+export function shouldLoadLocalConfigFile(hostname = globalThis.location?.hostname ?? '') {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname === '[::1]';
+}
+
 async function loadConfig() {
   const runtime = readRuntimeConfig();
   if (runtime) return runtime;
-  try {
-    const localMod = await import(new URL('../../config.local.js', import.meta.url).href);
-    if (isRealConfig(localMod.CONFIG)) return localMod.CONFIG;
-  } catch {}
+  if (shouldLoadLocalConfigFile()) {
+    try {
+      const localMod = await import(new URL('../../config.local.js', import.meta.url).href);
+      if (isRealConfig(localMod.CONFIG)) return localMod.CONFIG;
+    } catch {}
+  }
   try {
     const mod = await import(new URL('../../config.js', import.meta.url).href);
     return mod.CONFIG ?? null;
