@@ -12,9 +12,19 @@ const franchiseFor = row => {
     [/urusei yatsura/i,'Urusei Yatsura'],
     [/digimon adventure/i,'Digimon Adventure'],
     [/twin peaks/i,'Twin Peaks'],
-    [/neon genesis/i,'Neon Genesis Evangelion'],
-    [/the next generation.*patlabor/i,'Patlabor'],
-    [/parcels/i,'Parcels']
+    [/metal slug/i,'Metal Slug'],
+    [/silent hill/i,'Silent Hill'],
+    [/dead space/i,'Dead Space'],
+    [/destroy all humans/i,'Destroy All Humans'],
+    [/devil may cry/i,'Devil May Cry'],
+    [/age of empires/i,'Age of Empires'],
+    [/ace combat/i,'Ace Combat'],
+    [/alien|aliens/i,'Alien'],
+    [/amnesia/i,'Amnesia'],
+    [/limp bizkit/i,'Limp Bizkit'],
+    [/pink floyd/i,'Pink Floyd'],
+    [/black sabbath/i,'Black Sabbath'],
+    [/badbadnotgood/i,'BADBADNOTGOOD']
   ];
   return rules.find(([pattern])=>pattern.test(title))?.[1] || '';
 };
@@ -39,9 +49,11 @@ export async function createLibraryInsightsPanel({store,openEntry}) {
  function drawHome(){
   const groups=new Map();
   for(const row of rows){
-   const creator=String(row.creator||row.artist||row.author||row.developer||'Unknown creator').trim();
-   if(!groups.has(creator))groups.set(creator,[]);
-   groups.get(creator).push(row);
+   const creator=String(row.creator||row.artist||row.author||row.developer||'').trim();
+   if(creator){
+    if(!groups.has(creator))groups.set(creator,[]);
+    groups.get(creator).push(row);
+   }
    const studio=String(row.studio||'').trim();
    if(studio&&studio!==creator){
     if(!groups.has(studio))groups.set(studio,[]);
