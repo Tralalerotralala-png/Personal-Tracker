@@ -817,8 +817,12 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   return h('button',{class:'btn small',type:'button',onclick:async()=>{
    if(dirty){toast(language()==='es'?'Guarda o descarta los cambios primero.':'Save or discard your edits first.');return;}
    try{
-    const panel=await createLibraryInsightsPanel({store,openEntry:openInsightEntry});
-    openSheet({title:language()==='es'?'Explorar biblioteca':'Explore library',body:panel,size:'large'});
+    let insightsSheet=null;
+    const panel=await createLibraryInsightsPanel({store,openEntry:async(kind,id)=>{
+     await openInsightEntry(kind,id);
+     insightsSheet?.close();
+    }});
+    insightsSheet=openSheet({title:language()==='es'?'Explorar biblioteca':'Explore library',body:panel,size:'large'});
    }catch(error){toast((language()==='es'?'No se pudieron cargar las herramientas: ':'Could not load library tools: ')+(error.message||error));}
   }},language()==='es'?'Explorar':'Explore');
  }
