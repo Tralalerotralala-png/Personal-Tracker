@@ -849,7 +849,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
         }}catch(error){console.warn('Could not refresh media library',error);}
        }
      }},mediaIcon(k),h('span',{},L()[k]))));
-   const top=h('div',{class:'panel-head media-library-header'},h('h2',{},L().library),tabs,h('div',{class:'inline-actions'},insightsButton(),wikiButton()));
+   const top=h('div',{class:'panel-head media-library-header'},h('h2',{},L().library),tabs,h('div',{class:'inline-actions'},insightsButton(),coverButton(),wikiButton()));
    games.el.hidden=active!=='games';
    if(reuse&&mountedKind===active&&headerNode?.parentNode===el){
     headerNode.replaceWith(top);headerNode=top;return;
