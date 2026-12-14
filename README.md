@@ -33,9 +33,10 @@ Open `http://localhost:8080`.
 Requires Node.js 22+:
 
 ```bash
-npm test                     # Run 10 consolidated domain test suites
+npm test                     # Run Node test suites
+npm run typecheck            # Run JSDoc / CheckJS static type checking
 npm run build:wallpaper      # Rebuild wallpaper/ assets (< 375 KiB bundle)
-npm run verify               # Run test suite and verify wallpaper build
+npm run verify               # Run syntax check, typecheck, test suite, and wallpaper build
 ```
 
 Entry point: `index.html`, modules in `js/`, styles in `css/app.css`, generated desktop bundle in `wallpaper/`.
@@ -49,6 +50,7 @@ See [Animation toolkit](docs/animation-toolkit.md) and [agent instructions](AGEN
 - General IndexedDB storage and JSON/TAR exports are not encrypted at rest.
 - The encrypted journal uses client-side AES-GCM with PBKDF2; forgotten passphrases cannot be recovered.
 - Cloud deployments must configure Row Level Security and single-owner policies as described in [SETUP.md](SETUP.md).
+- Please review [SECURITY.md](SECURITY.md) for vulnerability reporting guidelines.
 
 ## Support
 
