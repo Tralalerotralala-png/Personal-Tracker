@@ -12,7 +12,7 @@ const UUID=/^[0-9a-f-]{8,64}$/i;
 export function validateCloudSong(file){
  if(!file||typeof file.name!=='string'||!Number.isFinite(file.size)||file.size<=0)throw Error('Choose a non-empty audio file.');
  if(file.size>MUSIC_LIMIT)throw Error('Cloud songs are limited to 25 MB each. Larger files need a smaller encoding.');
- const name=file.name.split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g,'').slice(0,200);
+ const name=file.name.split(/[\/]/).pop().replace(/[\x00-\x1f\x7f]/g,'').slice(0,200);
  const ext=name.split('.').pop().toLowerCase();
  if(!TYPES[ext]|| (file.type&&!file.type.startsWith('audio/')&&file.type!=='application/ogg'))throw Error('Use MP3, M4A, AAC, OGG, WAV, FLAC, or WebM audio.');
  return {name,ext,type:TYPES[ext]};
@@ -64,11 +64,19 @@ export function createCloudMusicService({store,client}){
  }
  async function list(){
   const uid=await userId();
-  const {data,error}=await client.from('settings').select('key,value,deleted_at').eq('user_id',uid)
-   .or('key.like.music_track_v1:%,key.like.music_track_removed_v1:%,key.like.music_track_delete_pending_v1:%');
-  if(error)throw Error('Could not load cloud songs: '+error.message);
+  const pageSize=500;
+  const rows=[];
+  for(let from=0;;from+=pageSize){
+    const {data,error}=await client.from('settings').select('key,value,deleted_at').eq('user_id',uid)
+     .or('key.like.music_track_v1:%,key.like.music_track_removed_v1:%,key.like.music_track_delete_pending_v1:%')
+     .order('key',{ascending:true})
+     .range(from,from+pageSize-1);
+    if(error)throw Error('Could not load cloud songs: '+error.message);
+    rows.push(...(data||[]));
+    if(!data||data.length<pageSize)break;
+  }
   const removed=new Set(),pending=new Set(),records=[];
-  for(const row of data||[]){
+  for(const row of rows){
    const value=row.value;
    if(row.deleted_at||!value||typeof value.id!=='string'||typeof value.path!=='string'||!UUID.test(value.id))continue;
    const ownerPath=Object.keys(TYPES).some(ext=>value.path===cloudSongPath(uid,value.id,ext));
@@ -105,8 +113,6 @@ export function createCloudMusicService({store,client}){
   const key=REMOVED+song.id,value={id:song.id,path:song.path,deleted:true,deletedAt:new Date().toISOString()};
   await store.setSetting(key,value);await confirmIndex(uid,key,value);
   await store.remove('settings',ENTRY+song.id);
-  await store.remove('settings',pendingKey).catch(()=>{});
-  return true;
  }
- return {checkReady,upload,list,signedUrl,assignAlbum,remove};
+ return {upload,list,signedUrl,assignAlbum,remove,checkReady};
 }
