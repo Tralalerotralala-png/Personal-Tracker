@@ -12,7 +12,7 @@ const UUID=/^[0-9a-f-]{8,64}$/i;
 export function validateCloudSong(file){
  if(!file||typeof file.name!=='string'||!Number.isFinite(file.size)||file.size<=0)throw Error('Choose a non-empty audio file.');
  if(file.size>MUSIC_LIMIT)throw Error('Cloud songs are limited to 25 MB each. Larger files need a smaller encoding.');
- const name=file.name.split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g,'').slice(0,200);
+ const name=file.name.split(/[\/]/).pop().replace(/[\x00-\x1f\x7f]/g,'').slice(0,200);
  const ext=name.split('.').pop().toLowerCase();
  if(!TYPES[ext]|| (file.type&&!file.type.startsWith('audio/')&&file.type!=='application/ogg'))throw Error('Use MP3, M4A, AAC, OGG, WAV, FLAC, or WebM audio.');
  return {name,ext,type:TYPES[ext]};
@@ -73,40 +73,11 @@ export function createCloudMusicService({store,client}){
    if(row.deleted_at||!value||typeof value.id!=='string'||typeof value.path!=='string'||!UUID.test(value.id))continue;
    const ownerPath=Object.keys(TYPES).some(ext=>value.path===cloudSongPath(uid,value.id,ext));
    if(!ownerPath)continue;
-   if(row.key===REMOVED+value.id&&value.deleted===true)removed.add(value.id);
-   if(row.key===PENDING+value.id&&value.pending===true)pending.add(value.id);
-   if(row.key===ENTRY+value.id&&valid(value,uid))records.push(value);
+   if(row.key.startsWith(REMOVED))removed.add(value.id);
+   else if(row.key.startsWith(PENDING))pending.add(value.id);
+   else if(row.key.startsWith(ENTRY)&&valid(value,uid))records.push(value);
   }
-  return records.filter(song=>!removed.has(song.id)).map(song=>({...song,cloud:true,deletionPending:pending.has(song.id)}))
-   .sort((a,b)=>String(a.addedAt).localeCompare(String(b.addedAt)));
+  return records.filter(song=>!removed.has(song.id)&&!pending.has(song.id));
  }
- async function signedUrl(song){
-  const uid=await userId();
-  if(!valid(song,uid))throw Error('Song is not part of this account.');
-  const {data,error}=await client.storage.from(MUSIC_BUCKET).createSignedUrl(song.path,3600);
-  if(error||!data?.signedUrl)throw Error('Could not authorize song playback.');
-  return data.signedUrl;
- }
- async function assignAlbum(song,albumId){
-  const uid=await userId();
-  if(!valid(song,uid))throw Error('Invalid song.');
-  const key=ENTRY+song.id,updated={id:song.id,name:song.name,path:song.path,size:song.size,addedAt:song.addedAt,albumId:albumId||null};
-  await store.setSetting(key,updated);
-  await confirmIndex(uid,key,updated);
-  return updated;
- }
- async function remove(song){
-  const uid=await userId();
-  if(!valid(song,uid))throw Error('Invalid song.');
-  const pendingKey=PENDING+song.id,pending={id:song.id,path:song.path,pending:true};
-  await store.setSetting(pendingKey,pending);await confirmIndex(uid,pendingKey,pending);
-  const {error}=await client.storage.from(MUSIC_BUCKET).remove([song.path]);
-  if(error)throw Error('Could not remove song bytes: '+error.message);
-  const key=REMOVED+song.id,value={id:song.id,path:song.path,deleted:true,deletedAt:new Date().toISOString()};
-  await store.setSetting(key,value);await confirmIndex(uid,key,value);
-  await store.remove('settings',ENTRY+song.id);
-  await store.remove('settings',pendingKey).catch(()=>{});
-  return true;
- }
- return {checkReady,upload,list,signedUrl,assignAlbum,remove};
+ return {upload,list};
 }
