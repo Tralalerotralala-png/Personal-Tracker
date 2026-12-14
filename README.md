@@ -56,4 +56,4 @@ If you find my open-source tools and projects useful, you can support ongoing de
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The locally bundled [Kubai Icons](https://github.com/kubai087/kubai-icons) subset retains its separate MIT copyright and permission notice in [`js/ui/kubai-icons.js`](js/ui/kubai-icons.js). Previously distributed versions remain subject to their original license.
+MIT. See [LICENSE](LICENSE). You may use, modify, and redistribute this project in any form, including commercial and closed-source products, if you keep that notice. The locally bundled [Kubai Icons](https://github.com/kubai087/kubai-icons) subset retains its separate MIT copyright and permission notice in [`js/ui/kubai-icons.js`](js/ui/kubai-icons.js). Previously distributed versions remain subject to their original license.
