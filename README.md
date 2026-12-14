@@ -49,6 +49,7 @@ See [Animation toolkit](docs/animation-toolkit.md) and [agent instructions](AGEN
 - General IndexedDB storage and JSON/TAR exports are not encrypted at rest.
 - The encrypted journal uses client-side AES-GCM with PBKDF2; forgotten passphrases cannot be recovered.
 - Cloud deployments must configure Row Level Security and single-owner policies as described in [SETUP.md](SETUP.md).
+- Report vulnerabilities privately. See [SECURITY.md](SECURITY.md).
 
 ## Support
 
