@@ -3,10 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
+    "lint:syntax": "node -e \"import('node:fs').then(async fs=>{const {execFileSync}=await import('node:child_process');for(const f of ['sw.js',...fs.globSync('js/**/*.js')])execFileSync(process.execPath,['--check',f],{stdio:'inherit'});})\"",
+    "typecheck": "npx tsc --noEmit",
     "test": "node --test",
     "build:wallpaper": "node scripts/build-wallpaper.mjs",
-    "verify": "npm test && npm run build:wallpaper"
+    "verify": "npm run lint:syntax && npm run typecheck && npm test && npm run build:wallpaper"
   },
   "license": "MIT"
 }
