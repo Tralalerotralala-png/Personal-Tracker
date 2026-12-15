@@ -99,7 +99,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     h('p',{class:'hint'},es?'Buscando y guardando automáticamente las portadas que faltan en todas las colecciones.':'Automatically finding and saving missing covers across all collections.'),
     status);
    openSheet({title:es?'Reparar portadas de toda la biblioteca':'Download missing covers across the library',body,size:'small'});
-   void run(true);
+   void run(false);
   }},es?'Reparar portadas':'Repair covers');
  }
  async function downloadArtwork(url){
