@@ -68,8 +68,7 @@ export function createItemTagger({save,language=()=> 'en'}){
   if(getComputedStyle(node).position==='static')node.style.position='relative';
   const badge=document.createElement('span');badge.className='tracker-item-tag';
   const dot=document.createElement('i');dot.className='tracker-item-tag-dot';dot.style.background=color.hex;badge.append(dot);
-  if(row.tagColor==='red'){const text=document.createElement('span');text.textContent=es?'Revisar portada':'Cover work';badge.append(text);}
-  badge.title=row.tagColor==='red'?(es?'Necesita trabajo en la portada':'Cover needs work'):(es?'Etiqueta '+color.name:'Tag: '+color.name);
+  badge.title=color.name;
   node.append(badge);
  }
  return {attach};
