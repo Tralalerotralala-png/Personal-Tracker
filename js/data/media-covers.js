@@ -70,12 +70,36 @@ function selectArtwork({names,year},kind,query){
  }
  return '';
 }
+function normalizeArtworkTitle(value){
+ return String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+async function searchArtworkForRow(row,kind,fetcher){
+ const type={games:'video game',books:'book OR manga OR comic',films:'film OR television OR anime',albums:'album'}[kind]||kind;
+ const title=String(row.title||'').replace(/\s*\(\d{4}[^)]*\)\s*$/,'').trim();
+ const queryText=['"'+title+'"',row.creator||'',type].filter(Boolean).join(' ');
+ const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:queryText,gsrnamespace:'0',gsrlimit:'8',prop:'pageimages|pageprops|extracts',exintro:'1',explaintext:'1',exchars:'900',piprop:'thumbnail',pithumbsize:'700',format:'json',origin:'*'});
+ const response=await fetcher('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw Error('Artwork search HTTP '+response.status);
+ const pages=Object.values((await response.json()).query?.pages||{});
+ const wanted=normalizeArtworkTitle(title),creator=normalizeArtworkTitle(row.creator);
+ const typePattern={games:/\b(video game|game)\b/i,books:/\b(book|novel|comic|manga)\b/i,films:/\b(film|movie|television|series|anime|animated)\b/i,albums:/\b(album|ep|recording)\b/i}[kind];
+ const ranked=pages.map(page=>{
+  const candidate=normalizeArtworkTitle(page.title),description=page.title+' '+(page.pageprops?.['wikibase-shortdesc']||'')+' '+(page.extract||'');
+  const tokens=wanted.split(' ').filter(Boolean),overlap=tokens.filter(token=>candidate.includes(token)).length/Math.max(1,tokens.length);
+  const creatorMatch=creator&&normalizeArtworkTitle(description).includes(creator);
+  const exact=candidate===wanted,typeMatch=typePattern.test(description);
+  const year=String(row.title).match(/\b(19|20)\d{2}\b/)?.[0],yearMatch=!year||description.includes(year)||candidate.includes(year);
+  return {page,score:(exact?4:0)+overlap*3+(creatorMatch?2:0)+(typeMatch?1:0)+(yearMatch?0.5:0),valid:overlap>=0.68&&typeMatch&&yearMatch};
+ }).filter(item=>item.valid&&item.page.thumbnail?.source).sort((a,b)=>b.score-a.score);
+ return ranked[0]?.page.thumbnail.source||'';
+}
 export async function findLibraryArtwork(rows,kind,fetcher=fetch){
  const results=new Map();
  let names=new Set(),batch=[];
  async function flush(){
-  const query=await lookupArtwork(names,fetcher);
-  for(const [row,options] of batch)results.set(row,selectArtwork(options,kind,query));
+  let query=null;
+  try{query=await lookupArtwork(names,fetcher);}catch(error){console.warn('Batch artwork lookup failed',error);}
+  for(const [row,options] of batch)results.set(row,query?selectArtwork(options,kind,query):'');
   names=new Set();
   batch=[];
  }
@@ -86,6 +110,16 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch){
   batch.push([row,options]);
  }
  if(batch.length)await flush();
+ const unresolved=rows.filter(row=>!results.get(row));
+ let cursor=0;
+ async function worker(){
+  while(cursor<unresolved.length){
+   const row=unresolved[cursor++];
+   try{results.set(row,await searchArtworkForRow(row,kind,fetcher));}
+   catch(error){console.warn('Artwork search failed for '+row.title,error);results.set(row,'');}
+  }
+ }
+ await Promise.all(Array.from({length:Math.min(4,unresolved.length)},()=>worker()));
  return results;
 }
 export function createCoverStorage(store){
