@@ -802,7 +802,7 @@ for width,height in [(390,844),(1280,900)]:
         page.locator(".media-library-view .game-page-head button",has_text="Back").click()
         page.locator(".media-library-view .hub-tabs button",has_text="Films").click()
         films_toolbar=page.locator(".media-library-view > .media-collection-toolbar")
-        assert action_names(films_toolbar)==["Manage shelves","Covers","Grid view","New shelf","Add title"],action_names(films_toolbar)
+        assert action_names(films_toolbar)==["Manage shelves","Repair covers","Grid view","New shelf","Add title"],action_names(films_toolbar)
         films_toolbar.locator(".btn.primary").click()
         page.locator(".media-editor input[type=text]").first.fill("Example TV Series")
         page.locator(".media-editor input[type=number]").fill("4.0")
@@ -839,7 +839,7 @@ for width,height in [(390,844),(1280,900)]:
         album_bounds=albums_toolbar.bounding_box()
         assert abs(game_bounds["x"]-album_bounds["x"])<=4,(game_bounds,album_bounds)
         assert abs(game_bounds["width"]-album_bounds["width"])<=4,(game_bounds,album_bounds)
-        assert action_names(albums_toolbar)==["Manage shelves","Covers","Grid view","New shelf","Add album"],action_names(albums_toolbar)
+        assert action_names(albums_toolbar)==["Manage shelves","Repair covers","Grid view","New shelf","Add album"],action_names(albums_toolbar)
         assert page.locator(".media-library-view .media-search-filters select[aria-label=\"Filter by status\"]").input_value()=="all"
         more=page.locator(".media-library-view .media-collection-more")
         more.locator("summary").click()
