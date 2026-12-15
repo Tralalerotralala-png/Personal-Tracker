@@ -118,7 +118,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    const prepared=await covers.prepare(row,image);
    try{
     const result=await store.updateSetting(key,current=>({...current,[kind]:(current?.[kind]||[]).map(item=>
-     item.id===row.id&&item.cover===row.cover&&item.coverRef===row.coverRef&&item.title===row.title?{...item,...prepared}:item)}));
+     item.id===row.id&&item.cover===row.cover&&item.coverRef===row.coverRef&&item.title===row.title?{...item,...prepared,...(row.tagColor==='red'?{tagColor:null}:{})}:item)}));
     if(result[kind].some(item=>item.id===row.id&&item.coverRef===prepared.coverRef))saved++;
     else{pending.push(row.title);await cleanupCover(prepared.coverRef);}
    }catch(error){await cleanupCover(prepared.coverRef);throw error;}
