@@ -805,7 +805,7 @@ for width,height in [(390,844),(1280,900)]:
         assert action_names(films_toolbar)==["Manage shelves","Repair covers","Grid view","New shelf","Add title"],action_names(films_toolbar)
         films_toolbar.locator(".btn.primary").click()
         page.locator(".media-editor input[type=text]").first.fill("Example TV Series")
-        page.locator(".media-editor input[type=number]").fill("4.0")
+        page.locator(".media-editor input.media-stars-number").fill("4.0")
         page.locator(".media-editor select").nth(1).select_option("series")
         page.locator(".library-editor-header").get_by_role("button",name="Save",exact=True).click()
         page.locator(".media-case-films .media-case-disc").first.wait_for(state="visible",timeout=10000)
@@ -813,7 +813,7 @@ for width,height in [(390,844),(1280,900)]:
         assert "mediaDvdCoverReveal" in page.locator(".media-case-films .media-case-front").evaluate("(el)=>getComputedStyle(el).animationName")
         assert page.locator(".media-case-films .media-case-front .media-case-badge").count()==0
         page.locator(".media-detail-info").get_by_role("button",name="Edit",exact=True).click()
-        page.locator(".media-editor input[type=number]").fill("9.7")
+        page.locator(".media-editor input.media-stars-number").fill("9.7")
         page.locator(".media-editor select").first.select_option("Watched")
         page.locator(".library-editor-header").get_by_role("button",name="Save",exact=True).click()
         page.locator(".media-detail-info").wait_for(state="visible",timeout=10000)
