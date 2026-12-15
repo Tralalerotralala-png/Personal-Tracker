@@ -984,7 +984,7 @@ for width,height in [(390,844),(1280,900)]:
         game_editor=page.locator(".game-editor-form")
         game_save=page.locator(".games-view .library-editor-header").get_by_role("button",name="Save",exact=True)
         expect(game_save).to_be_in_viewport()
-        assert game_save.evaluate("(el,form)=>!!(el.closest('.library-editor-header') && el.closest('.library-editor-header').compareDocumentPosition(form)&Node.DOCUMENT_POSITION_FOLLOWING)",game_editor),"Save header must precede the editor"
+        assert game_save.evaluate("(el)=>{const header=el.closest('.library-editor-header');const form=document.querySelector('.game-editor-form');return !!(header&&form&&(header.compareDocumentPosition(form)&Node.DOCUMENT_POSITION_FOLLOWING));}"),"Save header must precede the editor"
         expect(game_editor.locator(".library-editor-options")).to_have_js_property("open",False)
         game_editor.locator(".library-editor-options summary").click()
         editor_platform=game_editor.get_by_role("checkbox",name="PS4",exact=True)
