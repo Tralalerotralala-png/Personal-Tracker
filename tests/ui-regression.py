@@ -710,7 +710,7 @@ for width,height in [(390,844),(1280,900)]:
         assert page.locator(".media-library-view .game-book").count()==0
         page.locator(".media-library-view > .media-collection-toolbar .btn.primary").click()
         page.locator(".media-editor input[type=text]").first.fill("Sample Illustrated Book")
-        page.locator(".media-editor input[type=number]").fill("7.5")
+        page.locator(".media-editor input.media-stars-number").fill("7.5")
         page.locator(".media-editor select").nth(1).select_option("comic")
         # A tiny in-memory cover verifies the same decoded image element survives
         # Games -> Books -> Games -> Books without fetching or rebuilding it.
