@@ -81,11 +81,11 @@ async function searchArtworkForRow(row,kind,fetcher){
  const response=await fetcher('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(15000)});
  if(!response.ok)throw Error('Artwork search HTTP '+response.status);
  const pages=Object.values((await response.json()).query?.pages||{});
- const wanted=normalizeArtworkTitle(title),creator=normalizeArtworkTitle(row.creator);
+ const wanted=normalizeArtworkTitle(title),creator=normalizeArtworkTitle(row?.creator||'');
  const typePattern={games:/\b(video game|game)\b/i,books:/\b(book|novel|comic|manga)\b/i,films:/\b(film|movie|television|series|anime|animated)\b/i,albums:/\b(album|ep|recording)\b/i}[kind];
  const ranked=pages.map(page=>{
   const candidate=normalizeArtworkTitle(page.title),description=page.title+' '+(page.pageprops?.['wikibase-shortdesc']||'')+' '+(page.extract||'');
-  const tokens=wanted.split(' ').filter(Boolean),overlap=tokens.filter(token=>candidate.includes(token)).length/Math.max(1,tokens.length);
+  const tokens=String(wanted||'').split(' ').filter(Boolean),overlap=tokens.filter(token=>candidate.includes(token)).length/Math.max(1,tokens.length);
   const creatorMatch=creator&&normalizeArtworkTitle(description).includes(creator);
   const exact=candidate===wanted,typeMatch=typePattern.test(description);
   const year=String(row.title).match(/\b(19|20)\d{2}\b/)?.[0],yearMatch=!year||description.includes(year)||candidate.includes(year);
