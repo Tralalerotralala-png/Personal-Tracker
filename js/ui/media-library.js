@@ -8,6 +8,7 @@ import { language } from './language.js';
 import { uuid } from '../data/util.js';
 import {createCoverStorage,findLibraryArtwork} from '../data/media-covers.js';
 import { createGamesView } from './games.js';
+import { createItemTagger } from './item-tags.js';
 import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaEntryTracking, mediaPageHeader, mediaStarRating } from './media-art.js';
 import { parseSongbridgeCsv, planSongbridgeImport, exportSongbridgeCsv, SONG_CSV_LIMIT } from './songbridge-import.js';
 import { createLibraryInsightsPanel } from './library-insights.js';
@@ -44,6 +45,9 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
  const games=createGamesView({store,backups,coverButton});
  const L=()=>LABELS[language()];
  const covers=createCoverStorage(store);
+ const itemTagger=createItemTagger({language,save:async(row,color)=>{
+  await commit(draft=>{const item=draft[active]?.find(entry=>entry.id===row.id);if(item)item.tagColor=color||null;});
+ }});
  const cleanupCover=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
  const allRows=collection=>KINDS.flatMap(kind=>collection[kind]||[]);
  const COVER_LIMIT=120*1024;
@@ -95,8 +99,8 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     h('p',{class:'hint'},es?'Buscando y guardando automáticamente las portadas que faltan en todas las colecciones.':'Automatically finding and saving missing covers across all collections.'),
     status);
    openSheet({title:es?'Reparar portadas de toda la biblioteca':'Download missing covers across the library',body,size:'small'});
-   void run(false);
-  }},es?'Reparar portadas':'Covers');
+   void run(true);
+  }},es?'Reparar portadas':'Repair covers');
  }
  async function downloadArtwork(url){
   if(client?.functions?.invoke)try{
@@ -121,8 +125,9 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   }
   for(const row of rows){
    status.textContent=L()[kind]+' · '+(es?'Comprobando ':'Checking ')+row.title;
-   if(row.cover?.startsWith('data:image/')||row.coverRef&&await covers.resolve({...row,cover:''})){skipped++;continue;}
-   const urls=[...new Set([row.cover,...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])].filter(url=>/^https:\/\//i.test(url)))];
+   const forceRepair=row.tagColor==='red';
+   if(!forceRepair&&(row.cover?.startsWith('data:image/')||row.coverRef&&await covers.resolve({...row,cover:''}))){skipped++;continue;}
+   const urls=forceRepair?[]:[...new Set([row.cover,...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])].filter(url=>/^https:\/\//i.test(url)))];
    if(missing&&urls.length&&await artworkLoads(urls[0])){available++;continue;}
    let image;
    for(const url of urls){try{image=await downloadArtwork(url);break;}catch{}}
@@ -936,6 +941,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
         h('div',{class:'game-cover-grid'},contents.length?contents.map(x=>{
          const button=libraryCoverButton(cover(x),x.title,()=>show(x),el,{transition:false});
          button.classList.add('media-kind-'+active);
+         itemTagger.attach(button,x);
          return drag.cover(button,x,name);
         }):h('p',{class:'media-empty-shelf'},language()==='es'?'Estante vacío':'Empty shelf')),shelfMode?h('div',{class:'game-wood','aria-hidden':'true'}):null);
        return drag.target(shelfOrder.target(section,name),name);
