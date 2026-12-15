@@ -618,7 +618,7 @@ for width,height in [(390,844),(1280,900)]:
         game_bounds=game_toolbar.bounding_box()
         assert game_toolbar.locator(".media-collection-actions button").count()==5
         game_action_names=[x.strip() for x in game_toolbar.locator(".media-collection-actions button").all_inner_texts()]
-        assert game_action_names==["Manage shelves","Covers","Grid view","New shelf","Add game"],game_action_names
+        assert game_action_names==["Manage shelves","Repair covers","Grid view","New shelf","Add game"],game_action_names
         assert game_toolbar.locator(".media-collection-title").count()==0
         assert game_toolbar.locator(".media-pixel-icon").count()==0
         controller=page.locator(".media-category-tabs button",has_text="Games").locator(".media-pixel-icon img.media-pixel-image")
