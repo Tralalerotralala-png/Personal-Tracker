@@ -613,6 +613,8 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   const field=mediaEditorField;
   const title=h('input',{type:'text',maxlength:120,value:row?.title||''});
   const creator=h('input',{type:'text',maxlength:150,value:row?.creator||''});
+  const genre=h('input',{type:'text',maxlength:120,value:row?.genre||'',placeholder:es?'Drama, ciencia ficción…':'Drama, science fiction…'});
+  const releaseYear=h('input',{type:'number',min:1800,max:2100,step:1,value:row?.releaseYear||'',placeholder:'YYYY'});
   const notes=h('textarea',{rows:4,maxlength:10000},row?.notes||'');
   const coverUrl=h('input',{type:'url',value:row?.cover?.startsWith('https:')?row.cover:'',placeholder:'https://'});
   const upload=h('input',{type:'file',accept:'image/png,image/jpeg,image/webp'});
@@ -626,7 +628,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   const mediaType=h('select',{},choices.map(([value,en,es])=>
    h('option',{value,selected:(row?.mediaType||choices[0][0])===value},language()==='es'?es:en)));
   const error=h('p',{class:'form-error library-editor-error',role:'alert'});
-  const main=[field(L().name,title),field(L().creator,creator),
+  const main=[field(L().name,title),field(L().creator,creator),field(es?'Género':'Genre',genre),field(es?'Año de lanzamiento':'Release year',releaseYear),
    h('div',{class:'library-editor-pair'},field(L().status,status),field(es?'Formato':'Format',mediaType)),
    field(L().shelf,shelf),h('div',{class:'media-field'},h('span',{},L().rating),rating.el)];
   const side=[field(L().notes,notes),field(L().cover,coverUrl),field(es?'Subir portada':'Upload cover',upload)];
@@ -710,7 +712,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     }
     prepared=await covers.prepare(row,image);
     const input={id:draftId,title:clamp(title.value,120).trim(),
-     creator:clamp(creator.value,150).trim(),status:status.value,mediaType:mediaType.value,
+     creator:clamp(creator.value,150).trim(),genre:clamp(genre.value,120).trim(),releaseYear:releaseYear.value?Math.max(1800,Math.min(2100,Number(releaseYear.value)||0)):null,status:status.value,mediaType:mediaType.value,
      shelf:shelf.value.trim()||'Collection',rating:parsed,...prepared,
      notes:clamp(notes.value,10000)};
     await commit(draft=>{
@@ -924,11 +926,18 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
 
    function updateResults(){
      const base=list(active).filter(x=>(statusFilter==='all'||x.status===statusFilter)&&(!query||`${x.title} ${x.creator} ${x.notes||''} ${x.shelf||''}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
-     const filtered=sortBy==='rating'
-       ?[...base].sort((a,b)=>(Number(b.rating)||-1)-(Number(a.rating)||-1)||String(a.title||'').localeCompare(String(b.title||'')))
-       :sortBy==='title'
-       ?[...base].sort((a,b)=>String(a.title||'').localeCompare(String(b.title||'')))
-       :base;
+     const yearOf=row=>Number(row.releaseYear)||Number(String(row.title||'').match(/\\b(18|19|20)\\d{2}\\b/)?.[0])||0;
+     const alpha=(a,b)=>String(a.title||'').localeCompare(String(b.title||''),undefined,{sensitivity:'base'});
+     const filtered=[...base].sort((a,b)=>{
+      if(sortBy==='rating')return (Number(b.rating)||-1)-(Number(a.rating)||-1)||alpha(a,b);
+      if(sortBy==='title')return alpha(a,b);
+      if(sortBy==='creator')return String(a.creator||'').localeCompare(String(b.creator||''),undefined,{sensitivity:'base'})||alpha(a,b);
+      if(sortBy==='year-new')return yearOf(b)-yearOf(a)||alpha(a,b);
+      if(sortBy==='year-old')return yearOf(a)-yearOf(b)||alpha(a,b);
+      if(sortBy==='genre')return String(a.genre||'').localeCompare(String(b.genre||''),undefined,{sensitivity:'base'})||alpha(a,b);
+      if(sortBy==='favorites')return Number(/favou?rites?/i.test(b.shelf||''))-Number(/favou?rites?/i.test(a.shelf||''))||alpha(a,b);
+      return 0;
+     });
      const visibleShelves=new Set(filtered.map(x=>x.shelf||'Collection'));
      const names=shelfNames(active).filter(name=>(!query&&statusFilter==='all'&&shelfMode)||visibleShelves.has(name));
      replace(results,drag.dock,(filtered.length||(!query&&statusFilter==='all'&&shelfMode&&names.length))?h('div',{class:'game-shelves '+(!shelfMode?'game-library-grid':'')},
@@ -964,7 +973,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    const search=h('input',{type:'search',value:query,placeholder:language()==='es'?'Buscar en la colección':'Search this collection','aria-label':language()==='es'?'Buscar en la colección':'Search collection',oninput:e=>{query=e.target.value;updateResults();}});
    const filter=h('select',{'aria-label':language()==='es'?'Filtrar por estado':'Filter by status',onchange:e=>{statusFilter=e.target.value;updateResults();}},[['all',language()==='es'?'Todos los estados':'All statuses'],...names[active].en.map((x,i)=>[x,names[active][language()][i]])].map(([value,name])=>h('option',{value,selected:value===statusFilter},name)));
    const sorter=h('select',{'aria-label':es?'Ordenar':'Sort',onchange:e=>{sortBy=e.target.value;updateResults();}},
-     [['default',es?'Orden original':'Default order'],['rating',es?'Mejor calificados':'Highest rated'],['title',es?'Título A–Z':'Title A–Z']].map(([value,name])=>h('option',{value,selected:value===sortBy},name)));
+     [['default',es?'Orden original':'Default order'],['title',es?'Título A–Z':'Title A–Z'],['creator',es?'Creador A–Z':'Creator A–Z'],['year-new',es?'Año: más reciente':'Release year: newest'],['year-old',es?'Año: más antiguo':'Release year: oldest'],['genre',es?'Género A–Z':'Genre A–Z'],['rating',es?'Mejor calificados':'Highest rated'],['favorites',es?'Favoritos primero':'Favorites first']].map(([value,name])=>h('option',{value,selected:value===sortBy},name)));
    const more=h('details',{class:'media-collection-more'},
      h('summary',{class:'btn small'},es?'Más':'More',h('span',{'aria-hidden':'true'},' ▾')),
      h('div',{class:'media-collection-more-panel'},
