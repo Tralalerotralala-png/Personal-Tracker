@@ -30,7 +30,7 @@ function togglePlatformChoice(event){
  checkbox.click();
 }
 export function createGamesView({store,backups=null,coverButton}){
- const el=h('div',{class:'view games-view'});let state={games:[],shelves:baseShelves,customShelves:[],mode:'shelf'};let page=null;let dirty=false;let query='',gameFilter='all';
+ const el=h('div',{class:'view games-view'});let state={games:[],shelves:baseShelves,customShelves:[],mode:'shelf'};let page=null;let dirty=false;let query='',gameFilter='all',gameSort='default';
  const L=()=>TEXT[language()];
  const covers=createCoverStorage(store);
  const itemTagger=createItemTagger({language,save:async(row,color)=>{
@@ -277,6 +277,8 @@ export function createGamesView({store,backups=null,coverButton}){
   const field=mediaEditorField;
   const title=h('input',{type:'text',maxlength:120,value:existing?.title||'',required:true});
   const notes=h('textarea',{rows:4,maxlength:10000},existing?.notes||'');
+  const genre=h('input',{type:'text',maxlength:120,value:existing?.genre||'',placeholder:es?'Acción, terror…':'Action, horror…'});
+  const releaseYear=h('input',{type:'number',min:1800,max:2100,step:1,value:existing?.releaseYear||'',placeholder:'YYYY'});
   const coverUrl=h('input',{type:'url',placeholder:'https://…',value:existing?.cover?.startsWith('https:')?existing.cover:''});
   const upload=h('input',{type:'file',accept:'image/png,image/jpeg,image/webp'});
   const rating=mediaStarRating(existing?.rating,{editable:true,label:L().rating,onChange:()=>{dirty=true;}});
@@ -320,7 +322,7 @@ export function createGamesView({store,backups=null,coverButton}){
    }catch{lookupStatus.textContent=es?'No se pudo buscar una portada.':'Cover search unavailable.';}
   }},L().lookup);
   const form=mediaEditorForm({className:'game-editor-form',onInput:()=>{dirty=true;},
-   main:[field(L().name,title),h('div',{class:'library-editor-pair'},field(L().shelf,shelf),field(L().status,status)),
+   main:[field(L().name,title),field(es?'Género':'Genre',genre),field(es?'Año de lanzamiento':'Release year',releaseYear),h('div',{class:'library-editor-pair'},field(L().shelf,shelf),field(L().status,status)),
     h('div',{class:'media-field'},h('span',{},L().rating),rating.el),field(L().notes,notes)],
    side:[h('div',{class:'library-editor-cover'},field(L().cover,coverUrl),lookup),
     lookupStatus,field(L().upload,upload),platformOptions]});
@@ -355,7 +357,7 @@ export function createGamesView({store,backups=null,coverButton}){
     prepared=await covers.prepare(existing,image);
     const platformLabels=[...selectedPlatforms];
     const platform=existing&&sameJson(platformLabels,existing.platformLabels||[])?existing.platform:platformLabels.join(', ');
-    const item={...existing,id:existing?.id||uuid(),title:clean(title.value,120),platform,platformLabels,
+    const item={...existing,id:existing?.id||uuid(),title:clean(title.value,120),genre:clean(genre.value,120),releaseYear:releaseYear.value?Math.max(1800,Math.min(2100,Number(releaseYear.value)||0)):null,platform,platformLabels,
      notes:clean(notes.value,10000),...prepared,shelf:shelf.value,status:status.value,rating:value,
      journal:existing?.journal||[],lastOpened:existing?.lastOpened||null,showPlatformLabels:false};
     const next={...state,games:[...state.games]};
@@ -412,7 +414,7 @@ export function createGamesView({store,backups=null,coverButton}){
   }});
 
  function updateResults(){
-  const found=state.games.filter(g=>(gameFilter==='all'||g.status===gameFilter)&&(!query||`${g.title} ${g.platform} ${g.notes||''} ${g.shelf}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
+  const found=state.games.filter(g=>(gameFilter==='all'||g.status===gameFilter)&&(!query||`${g.title} ${g.platform} ${g.notes||''} ${g.shelf}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()))).sort((a,b)=>{const year=x=>Number(x.releaseYear)||Number(String(x.title||'').match(/\b(18|19|20)\d{2}\b/)?.[0])||0;const alpha=(x,y)=>String(x.title||'').localeCompare(String(y.title||''),undefined,{sensitivity:'base'});if(gameSort==='title')return alpha(a,b);if(gameSort==='year-new')return year(b)-year(a)||alpha(a,b);if(gameSort==='year-old')return year(a)-year(b)||alpha(a,b);if(gameSort==='genre')return String(a.genre||'').localeCompare(String(b.genre||''),undefined,{sensitivity:'base'})||alpha(a,b);if(gameSort==='rating')return (Number(b.rating)||-1)-(Number(a.rating)||-1)||alpha(a,b);if(gameSort==='favorites')return Number(/favou?rites?/i.test(b.shelf||''))-Number(/favou?rites?/i.test(a.shelf||''))||alpha(a,b);return 0;});
   const visible=state.shelves.map(name=>({name,games:found.filter(g=>g.shelf===name)}))
    .filter(({name,games})=>games.length||(!query&&gameFilter==='all'&&state.customShelves?.includes(name)));
   const sections=visible.map(({name,games})=>{
@@ -433,7 +435,8 @@ export function createGamesView({store,backups=null,coverButton}){
  }
  const search=h('input',{type:'search',placeholder:language()==='es'?'Buscar juegos':'Search games',value:query,'aria-label':'Search games',oninput:e=>{query=e.target.value;updateResults();}});
  const filter=h('select',{'aria-label':'Filter games by status',onchange:e=>{gameFilter=e.target.value;updateResults();}},[['all',language()==='es'?'Todos':'All statuses'],['Backlog',language()==='es'?'Pendientes':'Backlog'],['Playing',language()==='es'?'Jugando':'Playing'],['Completed',language()==='es'?'Terminados':'Completed'],['On hold',language()==='es'?'En pausa':'On hold'],['Dropped',language()==='es'?'Abandonados':'Dropped']].map(([value,title])=>h('option',{value,selected:value===gameFilter},title)));
- updateResults();replace(el,header,h('div',{class:'media-search-filters'},search,filter),results);
+ const sorter=h('select',{'aria-label':language()==='es'?'Ordenar':'Sort',onchange:e=>{gameSort=e.target.value;updateResults();}},[['default',language()==='es'?'Orden original':'Default order'],['title',language()==='es'?'Título A–Z':'Title A–Z'],['year-new',language()==='es'?'Año: más reciente':'Release year: newest'],['year-old',language()==='es'?'Año: más antiguo':'Release year: oldest'],['genre',language()==='es'?'Género A–Z':'Genre A–Z'],['rating',language()==='es'?'Mejor calificados':'Highest rated'],['favorites',language()==='es'?'Favoritos primero':'Favorites first']].map(([value,label])=>h('option',{value,selected:value===gameSort},label)));
+ updateResults();replace(el,header,h('div',{class:'media-search-filters'},search,filter,sorter),results);
  }
  window.addEventListener('tracker-quick-capture-saved',async e=>{if(e.detail?.kind!=='game')return;const saved=await store.getSetting(KEY);if(!saved)return;const known=new Set(state.games.map(x=>x.id));state.games=[...state.games,...(Array.isArray(saved.games)?saved.games:[]).filter(x=>!known.has(x.id))];if(Array.isArray(saved.shelves))state.shelves=[...saved.shelves];if(Array.isArray(saved.customShelves))state.customShelves=[...saved.customShelves];if(!page)render();});
  async function refreshCovers(){
