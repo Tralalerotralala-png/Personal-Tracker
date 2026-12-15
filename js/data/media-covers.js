@@ -94,12 +94,16 @@ async function searchArtworkForRow(row,kind,fetcher){
  return ranked[0]?.page.thumbnail.source||'';
 }
 export async function findLibraryArtwork(rows,kind,fetcher=fetch){
- const results=new Map();
+ const results=new Map(),blockedFallback=new Set();
  let names=new Set(),batch=[];
  async function flush(){
   let query=null;
   try{query=await lookupArtwork(names,fetcher);}catch(error){console.warn('Batch artwork lookup failed',error);}
-  for(const [row,options] of batch)results.set(row,query?selectArtwork(options,kind,query):'');
+  for(const [row,options] of batch){
+   const match=selectArtwork(options,kind,query);
+   results.set(row,match);
+   if(!match&&query?.redirects?.some(item=>options.names.has(item.from)&&item.tofragment))blockedFallback.add(row);
+  }
   names=new Set();
   batch=[];
  }
@@ -110,7 +114,7 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch){
   batch.push([row,options]);
  }
  if(batch.length)await flush();
- const unresolved=rows.filter(row=>!results.get(row));
+ const unresolved=rows.filter(row=>!results.get(row)&&!blockedFallback.has(row));
  let cursor=0;
  async function worker(){
   while(cursor<unresolved.length){
