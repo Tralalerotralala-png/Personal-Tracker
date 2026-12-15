@@ -7,6 +7,7 @@ import { language } from './language.js';
 import { uuid } from '../data/util.js';
 import { sameJson } from '../data/library-sync.js';
 import {createCoverStorage} from '../data/media-covers.js';
+import { createItemTagger } from './item-tags.js';
 import { mediaIcon, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaEntryTracking, mediaPageHeader, mediaStarRating } from './media-art.js';
 import { createGameBackupPanel } from './game-backup-panel.js';
 const KEY='game_library_v1';
@@ -32,6 +33,9 @@ export function createGamesView({store,backups=null,coverButton}){
  const el=h('div',{class:'view games-view'});let state={games:[],shelves:baseShelves,customShelves:[],mode:'shelf'};let page=null;let dirty=false;let query='',gameFilter='all';
  const L=()=>TEXT[language()];
  const covers=createCoverStorage(store);
+ const itemTagger=createItemTagger({language,save:async(row,color)=>{
+  state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(item=>item.id===row.id?{...item,tagColor:color||null}:item)}),state);
+ }});
  const cleanupCover=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
  const clean=(s,n=3000)=>String(s??'').trim().slice(0,n);
  const safeUrl=s=>/^https:\/\/[^\s]+$/i.test(s||'')?s:'';
@@ -416,7 +420,7 @@ export function createGamesView({store,backups=null,coverButton}){
    const section=h('section',{class:'game-shelf'},
     shelfHeader({icon:mediaIcon('games',name),name,kind:'games',count,visible:games.length,language,
      handle:shelfOrder.handle(name,{inline:true,disabled:visible.length<2})}),
-    h('div',{class:'game-cover-grid'},games.length?games.map(g=>drag.cover(libraryCoverButton(cover(g),g.title,()=>detail(g),el),g,name)):
+    h('div',{class:'game-cover-grid'},games.length?games.map(g=>{const card=libraryCoverButton(cover(g),g.title,()=>detail(g),el);itemTagger.attach(card,g);return drag.cover(card,g,name);}):
      h('p',{class:'media-empty-shelf'},language()==='es'?'Estante vacío':'Empty shelf')),
     h('div',{class:'game-wood'}));
    return drag.target(shelfOrder.target(section,name),name);
