@@ -647,7 +647,7 @@ for width,height in [(390,844),(1280,900)]:
         def action_names(toolbar):
             return [s.strip() for s in toolbar.locator(".media-collection-actions button").all_inner_texts()]
         assert game_action_names[:3]==action_names(books_toolbar)[:3],(game_action_names,action_names(books_toolbar))
-        assert action_names(books_toolbar)==["Manage shelves","Covers","Grid view","New shelf","Add book"],action_names(books_toolbar)
+        assert action_names(books_toolbar)==["Manage shelves","Repair covers","Grid view","New shelf","Add book"],action_names(books_toolbar)
         books_toolbar.locator("button",has_text="New shelf").click()
         shelf_prompt=page.locator("dialog.sheet[open]").last
         shelf_prompt.locator("input[type=text]").fill("Example comics shelf")
