@@ -96,7 +96,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     finally{coverImportRunning=false;for(const button of body.querySelectorAll('button'))button.disabled=false;}
    };
    const body=h('div',{class:'form'},
-    h('p',{class:'hint'},es?'Buscando y guardando automáticamente las portadas que faltan en todas las colecciones.':'Automatically finding and saving missing covers across all collections.'),
+    h('p',{class:'hint'},es?'Buscando y guardando automáticamente las portadas que faltan en todas las colecciones.':'Checking red-tagged covers first, replacing existing images where needed, then filling missing covers across all collections.'),
     status);
    openSheet({title:es?'Reparar portadas de toda la biblioteca':'Download missing covers across the library',body,size:'small'});
    void run(false);
@@ -123,7 +123,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     else{pending.push(row.title);await cleanupCover(prepared.coverRef);}
    }catch(error){await cleanupCover(prepared.coverRef);throw error;}
   }
-  for(const row of rows){
+  for(const row of [...rows].sort((a,b)=>Number(b.tagColor==='red')-Number(a.tagColor==='red'))){
    status.textContent=L()[kind]+' · '+(es?'Comprobando ':'Checking ')+row.title;
    const forceRepair=row.tagColor==='red';
    if(!forceRepair&&(row.cover?.startsWith('data:image/')||row.coverRef&&await covers.resolve({...row,cover:''}))){skipped++;continue;}
