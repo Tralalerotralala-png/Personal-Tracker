@@ -76,7 +76,7 @@ function normalizeArtworkTitle(value){
 async function searchArtworkForRow(row,kind,fetcher){
  const type={games:'video game',books:'book OR manga OR comic',films:'film OR television OR anime',albums:'album'}[kind]||kind;
  const title=String(row.title||'').replace(/\s*\(\d{4}[^)]*\)\s*$/,'').trim();
- const queryText=['"'+title+'"',row.creator||'',type].filter(Boolean).join(' ');
+ const queryText=['"'+title+'"',row.creator||'',kind==='games'?row.platform||'':'',type].filter(Boolean).join(' ');
  const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:queryText,gsrnamespace:'0',gsrlimit:'8',prop:'pageimages|pageprops|extracts',exintro:'1',explaintext:'1',exchars:'900',piprop:'thumbnail',pithumbsize:'700',format:'json',origin:'*'});
  const response=await fetcher('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(15000)});
  if(!response.ok)throw Error('Artwork search HTTP '+response.status);
@@ -89,9 +89,30 @@ async function searchArtworkForRow(row,kind,fetcher){
   const creatorMatch=creator&&normalizeArtworkTitle(description).includes(creator);
   const exact=candidate===wanted,typeMatch=typePattern.test(description);
   const year=String(row.title).match(/\b(19|20)\d{2}\b/)?.[0],yearMatch=!year||description.includes(year)||candidate.includes(year);
-  return {page,score:(exact?4:0)+overlap*3+(creatorMatch?2:0)+(typeMatch?1:0)+(yearMatch?0.5:0),valid:overlap>=0.68&&typeMatch&&yearMatch};
+  const flagged=row.tagColor==='red';
+  return {page,score:(exact?4:0)+overlap*3+(creatorMatch?2:0)+(typeMatch?1:0)+(yearMatch?0.5:0),valid:overlap>=(flagged?0.5:0.68)&&typeMatch&&(yearMatch||flagged)};
  }).filter(item=>item.valid&&item.page.thumbnail?.source).sort((a,b)=>b.score-a.score);
  return ranked[0]?.page.thumbnail.source||'';
+}
+async function flaggedArtwork(row,kind,fetcher){
+ const title=String(row.title||'').replace(/\s*\(\d{4}[^)]*\)\s*$/,'').trim();
+ if(!title)return '';
+ if(kind==='books'){
+  const params=new URLSearchParams({title,limit:'5'});
+  const response=await fetcher('https://openlibrary.org/search.json?'+params,{signal:AbortSignal.timeout(15000)});
+  if(response.ok){
+   const docs=(await response.json()).docs||[];
+   const hit=docs.find(doc=>doc.cover_i);
+   if(hit)return 'https://covers.openlibrary.org/b/id/'+hit.cover_i+'-L.jpg';
+  }
+ }
+ const label={games:'video game cover',films:'film poster',albums:'album cover',books:'book cover'}[kind]||'cover';
+ const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:title+' '+label,gsrnamespace:'6',gsrlimit:'6',prop:'imageinfo',iiprop:'url|mime',format:'json',origin:'*'});
+ const response=await fetcher('https://commons.wikimedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(15000)});
+ if(!response.ok)return '';
+ const pages=Object.values((await response.json()).query?.pages||{});
+ const image=pages.map(page=>page.imageinfo?.[0]).find(info=>info?.url&&/^image\/(?:jpeg|png|webp)$/i.test(info.mime||''));
+ return image?.url||'';
 }
 export async function findLibraryArtwork(rows,kind,fetcher=fetch){
  const results=new Map(),blockedFallback=new Set();
@@ -102,7 +123,7 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch){
   for(const [row,options] of batch){
    const match=selectArtwork(options,kind,query);
    results.set(row,match);
-   if(!match&&query?.redirects?.some(item=>options.names.has(item.from)&&item.tofragment))blockedFallback.add(row);
+   if(!match&&row.tagColor!=='red'&&query?.redirects?.some(item=>options.names.has(item.from)&&item.tofragment))blockedFallback.add(row);
   }
   names=new Set();
   batch=[];
@@ -124,6 +145,13 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch){
   }
  }
  await Promise.all(Array.from({length:Math.min(4,unresolved.length)},()=>worker()));
+ const flagged=rows.filter(row=>row.tagColor==='red'&&!results.get(row));
+ for(const row of flagged){
+  try{
+   const url=await flaggedArtwork(row,kind,fetcher);
+   if(url)results.set(row,url);
+  }catch(error){console.warn('Flagged cover lookup failed for '+row.title,error);}
+ }
  return results;
 }
 export function createCoverStorage(store){

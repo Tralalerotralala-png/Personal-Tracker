@@ -16,6 +16,20 @@ test('cover lookup groups editions and rejects redirects to an unrelated game se
  });
  assert.deepEqual([...matches.values()],['original','remake','']);
 });
+test('a red cover tag keeps searching after a rejected section redirect',async()=>{
+ const row={title:'Spin-off (2002)',tagColor:'red'};
+ const matches=await findLibraryArtwork([row],'games',async url=>{
+  const parsed=new URL(url);
+  if(parsed.searchParams.get('titles')){
+   return Response.json({query:{redirects:[{from:'Spin-off',to:'Example (2002 video game)',tofragment:'Gameplay'}],pages:{}}});
+  }
+  if(parsed.hostname==='en.wikipedia.org'){
+   return Response.json({query:{pages:{9:{title:'Spin-off (2002 video game)',thumbnail:{source:'https://example.test/spin.png'},pageprops:{'wikibase-shortdesc':'2002 video game'},extract:'A 2002 video game.'}}}});
+  }
+  return Response.json({});
+ });
+ assert.equal(matches.get(row),'https://example.test/spin.png');
+});
 import {exportPortableArchive,restorePortableArchive} from '../js/data/portable-archive.js';
 const image='data:image/png;base64,iVBORw0KGgo=';
 const makeStore=()=>createStore({adapter:createMemoryAdapter()});

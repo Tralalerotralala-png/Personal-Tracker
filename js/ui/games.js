@@ -73,11 +73,18 @@ export function createGamesView({store,backups=null,coverButton}){
   return surface;
  }
  function updateCover(surface,game){
-  const src=covers.source(game);
+  const sources=[covers.source(game),...(Array.isArray(game.coverAlternates)?game.coverAlternates:[])]
+   .filter(url=>typeof url==='string'&&/^(https:\/\/|data:image\/)/i.test(url));
+  const src=sources[0]||'';
   const overlay=surface.lastElementChild;
   const current=overlay.previousElementSibling;
-  if(!current||(current.getAttribute('src')||'')!==(src||'')){
-   const art=src?h('img',{src,alt:game.title,loading:'lazy',referrerpolicy:'no-referrer'}):
+  if(!current||(current.getAttribute('src')||'')!==src){
+   const art=src?h('img',{src,alt:game.title,loading:'lazy',referrerpolicy:'no-referrer','data-cover-index':'0',onerror:event=>{
+    const img=event.currentTarget;
+    const index=Number(img.dataset.coverIndex||0)+1;
+    if(sources[index]){img.dataset.coverIndex=String(index);img.src=sources[index];}
+    else img.replaceWith(h('span',{class:'game-placeholder media-cover-placeholder','aria-hidden':'true'},mediaIcon('games',game.title)));
+   }}):
     h('span',{class:'game-placeholder media-cover-placeholder','aria-hidden':'true'},mediaIcon('games',game.title));
    if(current)current.replaceWith(art);else overlay.before(art);
   }

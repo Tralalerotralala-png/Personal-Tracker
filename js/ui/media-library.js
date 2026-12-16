@@ -126,8 +126,13 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   for(const row of [...rows].sort((a,b)=>Number(b.tagColor==='red')-Number(a.tagColor==='red'))){
    status.textContent=L()[kind]+' · '+(es?'Comprobando ':'Checking ')+row.title;
    const forceRepair=row.tagColor==='red';
-   if(!forceRepair&&(row.cover?.startsWith('data:image/')||row.coverRef&&await covers.resolve({...row,cover:''}))){skipped++;continue;}
-   const urls=forceRepair?[]:[...new Set([row.cover,...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])].filter(url=>/^https:\/\//i.test(url)))];
+   const stored=Boolean(row.cover?.startsWith('data:image/')||row.coverRef&&await covers.resolve({...row,cover:''}));
+   if(!forceRepair&&stored){skipped++;continue;}
+   const primary=/^https:\/\//i.test(row.cover||'')?row.cover:'';
+   const alternates=[...new Set((Array.isArray(row.coverAlternates)?row.coverAlternates:[]).filter(url=>/^https:\/\//i.test(url)&&url!==primary))];
+   // A red tag on a saved image means that image is wrong, so do not download it again.
+   // A red tag with no saved image should still try the https address that failed to display.
+   const urls=forceRepair&&stored?alternates:[...new Set([primary,...alternates].filter(Boolean))];
    if(missing&&urls.length&&await artworkLoads(urls[0])){available++;continue;}
    let image;
    for(const url of urls){try{image=await downloadArtwork(url);break;}catch{}}
