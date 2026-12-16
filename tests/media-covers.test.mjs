@@ -30,6 +30,24 @@ test('a red cover tag keeps searching after a rejected section redirect',async()
  });
  assert.equal(matches.get(row),'https://example.test/spin.png');
 });
+test('a red book cover asks Open Library only for the fields it needs',async()=>{
+ const row={title:'Dune',creator:'Frank Herbert',tagColor:'red'};
+ let asked='';
+ const matches=await findLibraryArtwork([row],'books',async url=>{
+  const parsed=new URL(url);
+  if(parsed.hostname==='openlibrary.org'){
+   asked=url;
+   return Response.json({docs:[
+    {title:'Dune',author_name:['Someone Else'],cover_i:1},
+    {title:'Dune',author_name:['Frank Herbert'],cover_i:42},
+   ]});
+  }
+  return Response.json({query:{pages:{}}});
+ });
+ assert.match(asked,/fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i/);
+ assert.match(asked,/author=Frank\+Herbert/);
+ assert.equal(matches.get(row),'https://covers.openlibrary.org/b/id/42-L.jpg?default=false');
+});
 import {exportPortableArchive,restorePortableArchive} from '../js/data/portable-archive.js';
 const image='data:image/png;base64,iVBORw0KGgo=';
 const makeStore=()=>createStore({adapter:createMemoryAdapter()});

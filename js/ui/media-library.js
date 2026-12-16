@@ -32,14 +32,6 @@ export function encodeInteriorCanvas(canvas,maxLength=520000){
  if(src.length>maxLength)throw Error('Image is too detailed; please use a smaller image.');
  return src;
 }
-function artworkLoads(url){
- return new Promise(resolve=>{
-  const img=new Image();
-  const finish=value=>{clearTimeout(timer);img.onload=img.onerror=null;resolve(value);};
-  const timer=setTimeout(()=>finish(false),7000);
-  img.onload=()=>finish(true);img.onerror=()=>finish(false);img.src=url;
- });
-}
 export function createMediaLibraryView({store,backups=null,music=null,audioPlayer=null,client=null}) {
  const el=h('div',{class:'view media-library-view'});
  const games=createGamesView({store,backups,coverButton});
@@ -70,36 +62,38 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   }finally{bitmap.close?.();}
  }
  let coverImportRunning=false;
+ let stopRepair=false;
  let wikiImportRunning=false;
  function coverButton(){
   const es=language()==='es';
   return h('button',{class:'btn small',type:'button',onclick:()=>{
    const status=h('p',{role:'status',class:'hint'});
-   const run=async missing=>{
+   const stop=h('button',{class:'btn ghost',type:'button',onclick:()=>{stopRepair=true;stop.disabled=true;}},es?'Detener':'Stop');
+   const run=async()=>{
     if(coverImportRunning){status.textContent=es?'Descarga en curso.':'A download is running.';return;}
-    coverImportRunning=true;
-    for(const button of body.querySelectorAll('button'))button.disabled=true;
+    coverImportRunning=true;stopRepair=false;stop.disabled=false;
+    for(const button of body.querySelectorAll('button'))if(button!==stop)button.disabled=true;
     try{
-     let saved=0,skipped=0,available=0;
+     let saved=0,skipped=0;
      const pending=[];
      for(const kind of ['games',...KINDS]){
-      const result=await migrateCovers(kind,missing,status,es);
-      saved+=result.saved;skipped+=result.skipped;available+=result.available;
+      if(stopRepair)break;
+      const result=await migrateCovers(kind,status,()=>stopRepair);
+      saved+=result.saved;skipped+=result.skipped;
       pending.push(...result.pending.map(title=>L()[kind]+' · '+title));
+      await games.reloadArtwork();
+      if(await refreshCollection()&&active!=='games'&&!page)render();
      }
-     await games.reloadArtwork();
-     if(await refreshCollection()&&active!=='games'&&!page)render();
-     status.textContent=(es?'Guardadas: ':'Saved: ')+saved+(es?'. Ya guardadas: ':'. Already saved: ')+skipped+'.';
-     if(available)status.textContent+=(es?' Visibles en línea: ':' Available online: ')+available+'.';
+     status.textContent=(stopRepair?(es?'Detenido. Guardadas: ':'Stopped. Saved: '):(es?'Guardadas: ':'Saved: '))+saved+(es?'. Ya guardadas: ':'. Already saved: ')+skipped+'.';
      if(pending.length)status.textContent+=(es?' Sin resolver: ':' Still missing: ')+pending.join(', ');
     }catch(error){status.textContent=String(error.message||error);}
-    finally{coverImportRunning=false;for(const button of body.querySelectorAll('button'))button.disabled=false;}
+    finally{coverImportRunning=false;stop.disabled=true;for(const button of body.querySelectorAll('button'))if(button!==stop)button.disabled=false;}
    };
    const body=h('div',{class:'form'},
-    h('p',{class:'hint'},es?'Buscando y guardando automáticamente las portadas que faltan en todas las colecciones.':'Checking red-tagged covers first, replacing existing images where needed, then filling missing covers across all collections.'),
-    status);
+    h('p',{class:'hint'},es?'Repara primero las portadas marcadas en rojo, luego completa las que faltan.':'Repair red-marked covers first, then fill the ones that are still missing.'),
+    stop,status);
    openSheet({title:es?'Reparar portadas de toda la biblioteca':'Download missing covers across the library',body,size:'small'});
-   void run(false);
+   void run();
   }},es?'Reparar portadas':'Repair covers');
  }
  async function downloadArtwork(url){
@@ -109,45 +103,46 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   }catch{}
   return covers.download(url);
  }
- async function migrateCovers(kind,missing,status,es){
+ async function migrateCovers(kind,status,stopped=()=>false){
   const key=kind==='games'?'game_library_v1':KEY;
   const rows=(await store.getSetting(key))?.[kind]||[];
-  let saved=0,skipped=0,available=0;
+  let saved=0,skipped=0;
   const pending=[],unresolved=[];
   async function saveImage(row,image){
    const prepared=await covers.prepare(row,image);
    try{
     const result=await store.updateSetting(key,current=>({...current,[kind]:(current?.[kind]||[]).map(item=>
-     item.id===row.id&&item.cover===row.cover&&item.coverRef===row.coverRef&&item.title===row.title?{...item,...prepared,...(row.tagColor==='red'?{tagColor:null}:{})}:item)}));
-    if(result[kind].some(item=>item.id===row.id&&item.coverRef===prepared.coverRef))saved++;
-    else{pending.push(row.title);await cleanupCover(prepared.coverRef);}
-   }catch(error){await cleanupCover(prepared.coverRef);throw error;}
+     item.id===row.id?{...item,...prepared,tagColor:row.tagColor==='red'?null:item.tagColor}:item)}));
+    if(result[kind].some(item=>item.id===row.id&&item.coverRef===prepared.coverRef)){saved++;return;}
+    pending.push(row.title);await cleanupCover(prepared.coverRef);
+   }catch(error){await cleanupCover(prepared.coverRef);pending.push(row.title);console.warn('Cover save failed',row.title,error);}
   }
-  for(const row of [...rows].sort((a,b)=>Number(b.tagColor==='red')-Number(a.tagColor==='red'))){
-   status.textContent=L()[kind]+' · '+(es?'Comprobando ':'Checking ')+row.title;
+  const ordered=[...rows].sort((a,b)=>Number(b.tagColor==='red')-Number(a.tagColor==='red'));
+  for(let index=0;index<ordered.length;index++){
+   if(stopped())break;
+   const row=ordered[index];
+   status.textContent=L()[kind]+' · '+(index+1)+'/'+ordered.length+' · '+row.title;
    const forceRepair=row.tagColor==='red';
    const stored=Boolean(row.cover?.startsWith('data:image/')||row.coverRef&&await covers.resolve({...row,cover:''}));
    if(!forceRepair&&stored){skipped++;continue;}
    const primary=/^https:\/\//i.test(row.cover||'')?row.cover:'';
    const alternates=[...new Set((Array.isArray(row.coverAlternates)?row.coverAlternates:[]).filter(url=>/^https:\/\//i.test(url)&&url!==primary))];
-   // A red tag on a saved image means that image is wrong, so do not download it again.
-   // A red tag with no saved image should still try the https address that failed to display.
    const urls=forceRepair&&stored?alternates:[...new Set([primary,...alternates].filter(Boolean))];
-   if(missing&&urls.length&&await artworkLoads(urls[0])){available++;continue;}
    let image;
    for(const url of urls){try{image=await downloadArtwork(url);break;}catch{}}
    if(image)await saveImage(row,image);
    else unresolved.push(row);
   }
-  const matches=await findLibraryArtwork(unresolved,kind);
+  const matches=stopped()?new Map():await findLibraryArtwork(unresolved,kind);
   for(const [row,url] of matches){
+   if(stopped())break;
    status.textContent=L()[kind]+' · '+row.title;
    if(!url){pending.push(row.title);continue;}
    let image;
    try{image=await downloadArtwork(url);}catch{pending.push(row.title);continue;}
    await saveImage(row,image);
   }
-  return {saved,skipped,available,pending};
+  return {saved,skipped,pending};
  }
  async function migrateWiki(status,es){
   if(wikiImportRunning)return {saved:0,skipped:0};

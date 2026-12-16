@@ -35,8 +35,7 @@ function artworkTitles(row,kind){
 }
 async function lookupArtwork(names,fetcher){
  const params=new URLSearchParams({action:'query',titles:[...names].join('|'),redirects:'1',
-  prop:'pageimages|pageprops|extracts',exintro:'1',explaintext:'1',exlimit:'max',exchars:'600',
-  piprop:'thumbnail|original',pithumbsize:'600',pilicense:'any',format:'json',origin:'*'});
+  prop:'pageimages|pageprops',piprop:'thumbnail',pithumbsize:'480',pilicense:'any',format:'json',origin:'*'});
  const request=()=>fetcher('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(15000)});
  let response=await request();
  if(response.status===429){
@@ -61,7 +60,7 @@ function selectArtwork({names,year},kind,query){
   const target=redirect?.to||norm;
   const page=pages.find(p=>p.title===target);
   if(!page||Object.hasOwn(page.pageprops||{},'disambiguation'))continue;
-  const description=page.title+' '+(page.pageprops?.['wikibase-shortdesc']||'')+' '+(page.extract||'');
+  const description=page.title+' '+(page.pageprops?.['wikibase-shortdesc']||'');
   const edition=page.title.match(/\((\d{4})\b/)?.[1];
   if(year&&(edition?edition!==year:!description.includes(year)))continue;
   if(!types[kind].test(description))continue;
@@ -77,7 +76,7 @@ async function searchArtworkForRow(row,kind,fetcher){
  const type={games:'video game',books:'book OR manga OR comic',films:'film OR television OR anime',albums:'album'}[kind]||kind;
  const title=String(row.title||'').replace(/\s*\(\d{4}[^)]*\)\s*$/,'').trim();
  const queryText=['"'+title+'"',row.creator||'',kind==='games'?row.platform||'':'',type].filter(Boolean).join(' ');
- const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:queryText,gsrnamespace:'0',gsrlimit:'8',prop:'pageimages|pageprops|extracts',exintro:'1',explaintext:'1',exchars:'900',piprop:'thumbnail',pithumbsize:'700',format:'json',origin:'*'});
+ const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:queryText,gsrnamespace:'0',gsrlimit:'5',prop:'pageimages|pageprops',piprop:'thumbnail',pithumbsize:'480',format:'json',origin:'*'});
  const response=await fetcher('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(15000)});
  if(!response.ok)throw Error('Artwork search HTTP '+response.status);
  const pages=Object.values((await response.json()).query?.pages||{});
@@ -98,25 +97,51 @@ async function flaggedArtwork(row,kind,fetcher){
  const title=String(row.title||'').replace(/\s*\(\d{4}[^)]*\)\s*$/,'').trim();
  if(!title)return '';
  if(kind==='books'){
-  const params=new URLSearchParams({title,limit:'5'});
-  const response=await fetcher('https://openlibrary.org/search.json?'+params,{signal:AbortSignal.timeout(15000)});
+  const params=new URLSearchParams({title,limit:'5',fields:'key,title,author_name,first_publish_year,cover_i'});
+  if(row.creator)params.set('author',String(row.creator));
+  const response=await paceOpenLibrary(fetcher,'https://openlibrary.org/search.json?'+params);
   if(response.ok){
+   const wanted=normalizeArtworkTitle(title),creator=normalizeArtworkTitle(row.creator||'');
    const docs=(await response.json()).docs||[];
-   const hit=docs.find(doc=>doc.cover_i);
-   if(hit)return 'https://covers.openlibrary.org/b/id/'+hit.cover_i+'-L.jpg';
+   const hit=docs.find(doc=>{
+    const name=normalizeArtworkTitle(doc.title);
+    const tokens=wanted.split(' ').filter(Boolean);
+    const overlap=tokens.filter(token=>name.includes(token)).length/Math.max(1,tokens.length);
+    const authors=(Array.isArray(doc.author_name)?doc.author_name:[]).map(normalizeArtworkTitle);
+    const authorOk=!creator||authors.some(name=>name.includes(creator)||creator.includes(name));
+    return doc.cover_i&&overlap>=0.6&&authorOk;
+   });
+   if(hit)return 'https://covers.openlibrary.org/b/id/'+hit.cover_i+'-L.jpg?default=false';
   }
  }
  const label={games:'video game cover',films:'film poster',albums:'album cover',books:'book cover'}[kind]||'cover';
- const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:title+' '+label,gsrnamespace:'6',gsrlimit:'6',prop:'imageinfo',iiprop:'url|mime',format:'json',origin:'*'});
+ const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:title+' '+label,gsrnamespace:'6',gsrlimit:'4',prop:'imageinfo',iiprop:'url|mime',format:'json',origin:'*'});
  const response=await fetcher('https://commons.wikimedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(15000)});
  if(!response.ok)return '';
  const pages=Object.values((await response.json()).query?.pages||{});
  const image=pages.map(page=>page.imageinfo?.[0]).find(info=>info?.url&&/^image\/(?:jpeg|png|webp)$/i.test(info.mime||''));
  return image?.url||'';
 }
+let lastOpenLibrary=0;
+async function paceOpenLibrary(fetcher,url){
+ const wait=1100-(Date.now()-lastOpenLibrary);
+ if(lastOpenLibrary&&wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
+ lastOpenLibrary=Date.now();
+ return fetcher(url,{signal:AbortSignal.timeout(15000)});
+}
+const artworkCache=new Map();
+function artworkCacheKey(row,kind){
+ return [kind,normalizeArtworkTitle(row.title),normalizeArtworkTitle(row.creator||row.platform||''),row.tagColor==='red'?'red':''].join('|');
+}
 export async function findLibraryArtwork(rows,kind,fetcher=fetch){
  const results=new Map(),blockedFallback=new Set();
  let names=new Set(),batch=[];
+ const pending=[];
+ for(const row of rows){
+  const key=artworkCacheKey(row,kind);
+  if(artworkCache.has(key))results.set(row,artworkCache.get(key));
+  else pending.push(row);
+ }
  async function flush(){
   let query=null;
   try{query=await lookupArtwork(names,fetcher);}catch(error){console.warn('Batch artwork lookup failed',error);}
@@ -128,14 +153,14 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch){
   names=new Set();
   batch=[];
  }
- for(const row of rows){
+ for(const row of pending){
   const options=artworkTitles(row,kind);
   if(names.size+options.names.size>45)await flush();
   for(const name of options.names)names.add(name);
   batch.push([row,options]);
  }
  if(batch.length)await flush();
- const unresolved=rows.filter(row=>!results.get(row)&&!blockedFallback.has(row));
+ const unresolved=pending.filter(row=>!results.get(row)&&!blockedFallback.has(row));
  let cursor=0;
  async function worker(){
   while(cursor<unresolved.length){
@@ -144,14 +169,15 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch){
    catch(error){console.warn('Artwork search failed for '+row.title,error);results.set(row,'');}
   }
  }
- await Promise.all(Array.from({length:Math.min(4,unresolved.length)},()=>worker()));
- const flagged=rows.filter(row=>row.tagColor==='red'&&!results.get(row));
+ await Promise.all(Array.from({length:Math.min(2,unresolved.length)},()=>worker()));
+ const flagged=pending.filter(row=>row.tagColor==='red'&&!results.get(row));
  for(const row of flagged){
   try{
    const url=await flaggedArtwork(row,kind,fetcher);
    if(url)results.set(row,url);
   }catch(error){console.warn('Flagged cover lookup failed for '+row.title,error);}
  }
+ for(const row of pending)artworkCache.set(artworkCacheKey(row,kind),results.get(row)||'');
  return results;
 }
 export function createCoverStorage(store){
@@ -175,6 +201,7 @@ export function createCoverStorage(store){
   if(!/^image\/(?:png|jpeg|webp|avif|gif)$/i.test(blob.type)||blob.size>12*1024*1024)throw new Error('Unsupported or oversized cover image.');
   const bitmap=await createImageBitmap(blob);
   try{
+   if(bitmap.width<32||bitmap.height<32)throw new Error('Cover image is blank.');
    const canvas=document.createElement('canvas'),context=canvas.getContext('2d');
    if(!context)throw new Error('Cover image conversion is unavailable.');
    for(const maxSide of [640,520,420]){
