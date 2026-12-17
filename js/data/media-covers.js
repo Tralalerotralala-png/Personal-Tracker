@@ -134,36 +134,61 @@ const ARTWORK_HIT_MS=30*864e5;
 const ARTWORK_MISS_MS=7*864e5;
 export function createArtworkCache(store=null){
  const memory=new Map();
- let record={},loaded=!store,writing=Promise.resolve();
+ let record={},loaded=!store,writing=Promise.resolve(),dirty=false,usedClock=0;
+ function place(key,url,at){
+  memory.delete(key);
+  memory.set(key,url);
+  record[key]={url,at,used:++usedClock};
+  dirty=true;
+  while(memory.size>400){
+   const oldest=memory.keys().next().value;
+   memory.delete(oldest);
+   delete record[oldest];
+  }
+ }
  async function load(){
   if(loaded)return;
   loaded=true;
   const saved=await store.meta.get(ARTWORK_CACHE_KEY);
   const now=Date.now();
   if(!saved||typeof saved!=='object')return;
-  for(const [key,entry] of Object.entries(saved)){
+  const entries=Object.entries(saved).filter(([,entry])=>{
    const url=typeof entry?.url==='string'&&(entry.url===''||/^https:\/\//.test(entry.url))?entry.url:null;
    const max=url?ARTWORK_HIT_MS:ARTWORK_MISS_MS;
-   if(url===null||typeof entry.at!=='number'||now-entry.at>max)continue;
-   record[key]={url,at:entry.at};
+   return url!==null&&typeof entry.at==='number'&&now-entry.at<=max;
+  }).sort((a,b)=>(a[1].used||a[1].at)-(b[1].used||b[1].at));
+  for(const [key,entry] of entries){
+   const url=entry.url===''||/^https:\/\//.test(entry.url)?entry.url:'';
    memory.set(key,url);
+   record[key]={url,at:entry.at,used:++usedClock};
   }
+  while(memory.size>400){
+   const oldest=memory.keys().next().value;
+   memory.delete(oldest);
+   delete record[oldest];
+   dirty=true;
+  }
+  if(dirty)await flush();
+ }
+ function use(key){
+  if(!memory.has(key))return undefined;
+  const url=memory.get(key);
+  const at=record[key]?.at||Date.now();
+  place(key,url,at);
+  return url;
  }
  function remember(key,url){
   const clean=url&&/^https:\/\//.test(url)?url:'';
-  memory.set(key,clean);
-  if(!store)return writing;
-  record[key]={url:clean,at:Date.now()};
-  const keys=Object.keys(record);
-  if(keys.length>400){
-   keys.sort((a,b)=>record[a].at-record[b].at);
-   for(const old of keys.slice(0,keys.length-400))delete record[old];
-  }
-  const snapshot={...record, [key]:record[key]};
+  place(key,clean,Date.now());
+ }
+ function flush(){
+  if(!store||!dirty)return writing;
+  dirty=false;
+  const snapshot=Object.fromEntries(memory.keys().map(key=>[key,record[key]]));
   writing=writing.then(()=>store.meta.set(ARTWORK_CACHE_KEY,snapshot)).catch(error=>console.warn('Artwork cache write failed',error));
   return writing;
  }
- return {load,has:key=>memory.has(key),get:key=>memory.get(key),remember};
+ return {load,has:key=>memory.has(key),use,remember,flush};
 }
 const sessionArtworkCache=createArtworkCache(null);
 function artworkCacheKey(row,kind){
@@ -176,7 +201,8 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=se
  await artworkCache.load();
  for(const row of rows){
   const key=artworkCacheKey(row,kind);
-  if(artworkCache.has(key))results.set(row,artworkCache.get(key));
+  const cached=artworkCache.use(key);
+  if(cached!==undefined)results.set(row,cached);
   else pending.push(row);
  }
  async function flush(){
@@ -214,7 +240,8 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=se
    if(url)results.set(row,url);
   }catch(error){console.warn('Flagged cover lookup failed for '+row.title,error);}
  }
- await Promise.all(pending.map(row=>artworkCache.remember(artworkCacheKey(row,kind),results.get(row)||'')));
+ await Promise.all(pending.map(row=>Promise.resolve(artworkCache.remember(artworkCacheKey(row,kind),results.get(row)||''))));
+ await artworkCache.flush();
  return results;
 }
 export function createCoverStorage(store){

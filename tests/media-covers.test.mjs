@@ -67,6 +67,21 @@ test('artwork lookups survive in device metadata and ignore expired misses',asyn
  await findLibraryArtwork([row],'books',fetcher,third);
  assert.equal(calls>after,true);
 });
+test('artwork cache evicts the least recently used entry',async()=>{
+ const saved=new Map();
+ const store={meta:{get:async key=>saved.get(key)??null,set:async(key,value)=>{saved.set(key,structuredClone(value));}}};
+ const cache=createArtworkCache(store);
+ await cache.load();
+ for(let i=0;i<400;i++)cache.remember('k'+i,i===0?'':'https://example.test/'+i+'.jpg');
+ cache.use('k0');
+ cache.remember('k400','https://example.test/new.jpg');
+ await cache.flush();
+ const reloaded=createArtworkCache(store);
+ await reloaded.load();
+ assert.equal(reloaded.use('k0'),'');
+ assert.equal(reloaded.has('k1'),false);
+ assert.equal(reloaded.use('k400'),'https://example.test/new.jpg');
+});
 import {exportPortableArchive,restorePortableArchive} from '../js/data/portable-archive.js';
 const image='data:image/png;base64,iVBORw0KGgo=';
 const makeStore=()=>createStore({adapter:createMemoryAdapter()});
