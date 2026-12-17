@@ -6,7 +6,7 @@ import { createShelfDrag, createShelfOrder, shelfHeader, reorderShelfItem, moveS
 import { h, replace, openSheet, confirmDialog, promptDialog, toast, libraryCoverButton } from './dom.js';
 import { language } from './language.js';
 import { uuid } from '../data/util.js';
-import {createCoverStorage,findLibraryArtwork} from '../data/media-covers.js';
+import {createCoverStorage,findLibraryArtwork,createArtworkCache} from '../data/media-covers.js';
 import { createGamesView } from './games.js';
 import { createItemTagger } from './item-tags.js';
 import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaEntryTracking, mediaPageHeader, mediaStarRating } from './media-art.js';
@@ -37,6 +37,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
  const games=createGamesView({store,backups,coverButton});
  const L=()=>LABELS[language()];
  const covers=createCoverStorage(store);
+ const artworkLookups=createArtworkCache(store);
  const itemTagger=createItemTagger({language,save:async(row,color)=>{
   await commit(draft=>{const item=draft[active]?.find(entry=>entry.id===row.id);if(item)item.tagColor=color||null;});
  }});
@@ -133,7 +134,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    if(image)await saveImage(row,image);
    else unresolved.push(row);
   }
-  const matches=stopped()?new Map():await findLibraryArtwork(unresolved,kind);
+  const matches=stopped()?new Map():await findLibraryArtwork(unresolved,kind,fetch,artworkLookups);
   for(const [row,url] of matches){
    if(stopped())break;
    status.textContent=L()[kind]+' · '+row.title;

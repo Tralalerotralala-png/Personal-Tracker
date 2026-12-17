@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {createStore} from '../js/data/store.js';
 import {createMemoryAdapter} from '../js/data/adapters.js';
-import {createCoverStorage,isStoredCover,findLibraryArtwork} from '../js/data/media-covers.js';
+import {createCoverStorage,isStoredCover,findLibraryArtwork,createArtworkCache} from '../js/data/media-covers.js';
 test('cover lookup groups editions and rejects redirects to an unrelated game section',async()=>{
  const rows=[{title:'Example (1996)'},{title:'Example (2002 Remake)'},{title:'Spin-off (2002)'}];
  const matches=await findLibraryArtwork(rows,'games',async url=>{
@@ -47,6 +47,25 @@ test('a red book cover asks Open Library only for the fields it needs',async()=>
  assert.match(asked,/fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i/);
  assert.match(asked,/author=Frank\+Herbert/);
  assert.equal(matches.get(row),'https://covers.openlibrary.org/b/id/42-L.jpg?default=false');
+});
+test('artwork lookups survive in device metadata and ignore expired misses',async()=>{
+ const saved=new Map();
+ const store={meta:{get:async key=>saved.get(key)??null,set:async(key,value)=>{saved.set(key,structuredClone(value));}}};
+ const row={title:'Cache Probe Novel',tagColor:'red'};
+ let calls=0;
+ const fetcher=async()=>{calls++;return Response.json({query:{pages:{}}});};
+ const first=createArtworkCache(store);
+ await findLibraryArtwork([row],'books',fetcher,first);
+ assert.equal(calls>0,true);
+ const after=calls;
+ const second=createArtworkCache(store);
+ assert.equal((await findLibraryArtwork([row],'books',fetcher,second)).get(row),'');
+ assert.equal(calls,after);
+ const stale=saved.get('library_artwork_cache_v1');
+ for(const entry of Object.values(stale))entry.at=Date.now()-8*864e5;
+ const third=createArtworkCache(store);
+ await findLibraryArtwork([row],'books',fetcher,third);
+ assert.equal(calls>after,true);
 });
 import {exportPortableArchive,restorePortableArchive} from '../js/data/portable-archive.js';
 const image='data:image/png;base64,iVBORw0KGgo=';
@@ -107,7 +126,7 @@ test('game detail has independent platform-label checkboxes defaulted off and me
  assert.match(games,/store\.updateSetting\(KEY/);
  const library=fs.readFileSync(new URL('../js/ui/media-library.js',import.meta.url),'utf8');
  assert.match(library,/Download missing covers/);
- assert.match(library,/findLibraryArtwork\(unresolved,kind\)/);
+ assert.match(library,/findLibraryArtwork\(unresolved,kind,fetch,artworkLookups\)/);
  assert.match(library,/return covers.download\(url\)/);
 });
 
