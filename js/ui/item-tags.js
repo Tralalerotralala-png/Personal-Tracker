@@ -1,3 +1,4 @@
+import { toast } from './dom.js';
 const COLORS=[
  {id:'red',name:'Red',hex:'#dc4545'},
  {id:'orange',name:'Orange',hex:'#e58b36'},
@@ -112,7 +113,8 @@ export function createItemTagger({save,saveRepair,language=()=> 'en'}){
   copy.textContent=es?'Copiar título':'Copy title';
   copy.addEventListener('click',async()=>{
    closeMenu();
-   try{await navigator.clipboard.writeText(String(row.title||''));}catch(error){console.warn('Could not copy title',error);}
+   try{await navigator.clipboard.writeText(String(row.title||''));toast(es?'Título copiado':'Title copied');}
+   catch(error){console.warn('Could not copy title',error);toast(es?'No se pudo copiar':'Could not copy the title');}
   });
   panel.append(copy);
   const clear=document.createElement('button');clear.type='button';clear.className='tracker-tag-clear';clear.textContent=es?'Quitar etiqueta':'Remove tag';

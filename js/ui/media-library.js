@@ -934,7 +934,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     }});
 
    function updateResults(){
-     const base=list(active).filter(x=>(statusFilter==='all'||x.status===statusFilter)&&(!query||`${x.title} ${x.creator} ${x.notes||''} ${x.shelf||''}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
+     const base=list(active).filter(x=>(statusFilter==='all'||x.status===statusFilter)&&(!query||`${x.title} ${x.creator} ${x.genre||''} ${x.notes||''} ${x.shelf||''}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
      const yearOf=row=>Number(row.releaseYear)||Number(String(row.title||'').match(/\b(18|19|20)\d{2}\b/)?.[0])||0;
      const alpha=(a,b)=>String(a.title||'').localeCompare(String(b.title||''),undefined,{sensitivity:'base'});
      const filtered=[...base].sort((a,b)=>{
