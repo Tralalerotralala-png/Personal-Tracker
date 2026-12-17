@@ -71,7 +71,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   const es=language()==='es';
   return h('button',{class:'btn small',type:'button',onclick:()=>{
    const status=h('p',{role:'status',class:'hint'});
-   const stop=h('button',{class:'btn ghost',type:'button',onclick:()=>{stopRepair=true;stop.disabled=true;}},es?'Detener':'Stop');
+   const stop=h('button',{class:'btn ghost',type:'button',onclick:()=>{stopRepair=true;stop.disabled=true;status.textContent=es?'Deteniendo…':'Stopping…';}},es?'Detener':'Stop');
    const run=async()=>{
     if(coverImportRunning){status.textContent=es?'Descarga en curso.':'A download is running.';return;}
     coverImportRunning=true;stopRepair=false;stop.disabled=false;
@@ -138,11 +138,15 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    const alternates=[...new Set((Array.isArray(row.coverAlternates)?row.coverAlternates:[]).filter(url=>/^https:\/\//i.test(url)&&url!==primary))];
    const urls=forceRepair&&stored?alternates:[...new Set([primary,...alternates].filter(Boolean))];
    let image;
-   for(const url of urls){try{image=await downloadArtwork(url);break;}catch{}}
+   for(const url of urls){if(stopped())break;try{image=await downloadArtwork(url);break;}catch{}}
    if(image)await saveImage(row,image);
    else unresolved.push(row);
   }
-  const matches=stopped()?new Map():await findLibraryArtwork(unresolved,kind,fetch,artworkLookups);
+  const looking=language()==='es'?'Buscando ':'Looking up ';
+  const matches=stopped()?new Map():await findLibraryArtwork(unresolved,kind,fetch,artworkLookups,{
+   stopped,
+   onProgress(row){status.textContent=L()[kind]+' · '+looking+row.title;}
+  });
   for(const [row,url] of matches){
    if(stopped())break;
    status.textContent=L()[kind]+' · '+row.title;

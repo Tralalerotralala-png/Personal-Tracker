@@ -48,6 +48,14 @@ test('a red book cover asks Open Library only for the fields it needs',async()=>
  assert.match(asked,/author=Frank\+Herbert/);
  assert.equal(matches.get(row),'https://covers.openlibrary.org/b/id/42-L.jpg?default=false');
 });
+test('Open Library lookup stops before the next book',async()=>{
+ let calls=0;
+ await findLibraryArtwork([{title:'Stop One'},{title:'Stop Two'}],'books',async url=>{
+  if(new URL(url).hostname==='openlibrary.org')calls++;
+  return Response.json({query:{pages:{}},docs:[]});
+ },undefined,{stopped:()=>calls>0});
+ assert.equal(calls,1);
+});
 test('artwork lookups survive in device metadata and ignore expired misses',async()=>{
  const saved=new Map();
  const store={meta:{get:async key=>saved.get(key)??null,set:async(key,value)=>{saved.set(key,structuredClone(value));}}};
@@ -142,7 +150,7 @@ test('game detail has independent platform-label checkboxes defaulted off and me
  const library=fs.readFileSync(new URL('../js/ui/media-library.js',import.meta.url),'utf8');
  assert.match(library,/Download missing covers/);
  assert.match(library,/coverRepair/);
- assert.match(library,/findLibraryArtwork\(unresolved,kind,fetch,artworkLookups\)/);
+ assert.match(library,/findLibraryArtwork\(unresolved,kind,fetch,artworkLookups,/);
  assert.match(library,/return covers.download\(url\)/);
 });
 

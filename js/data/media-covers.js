@@ -33,17 +33,22 @@ function artworkTitles(row,kind){
  names.add(title);
  return {names,year};
 }
-async function lookupArtwork(names,fetcher){
+async function pause(ms,stopped){
+ const end=Date.now()+ms;
+ while(Date.now()<end){
+  if(stopped?.())return false;
+  await new Promise(resolve=>setTimeout(resolve,Math.min(200,end-Date.now())));
+ }
+ return !stopped?.();
+}
+async function lookupArtwork(names,fetcher,stopped){
  const params=new URLSearchParams({action:'query',titles:[...names].join('|'),redirects:'1',
   prop:'pageimages|pageprops',piprop:'thumbnail',pithumbsize:'480',pilicense:'any',format:'json',origin:'*'});
  const request=()=>fetcher('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(15000)});
  let response=await request();
  if(response.status===429){
   const wait=Number(response.headers.get('retry-after'))||5;
-  if(wait<=30){
-   await new Promise(resolve=>setTimeout(resolve,wait*1000));
-   response=await request();
-  }
+  if(wait<=30&&await pause(wait*1000,stopped))response=await request();
  }
  if(!response.ok)throw Error('Artwork lookup HTTP '+response.status);
  const {query,error}=await response.json();
@@ -92,13 +97,13 @@ async function searchArtworkForRow(row,kind,fetcher){
  }).filter(item=>item.valid&&item.page.thumbnail?.source).sort((a,b)=>b.score-a.score);
  return ranked[0]?.page.thumbnail.source||'';
 }
-async function openLibraryCover(row,fetcher){
+async function openLibraryCover(row,fetcher,stopped){
  const title=String(row.title||'').replace(/\s*\(\d{4}[^)]*\)\s*$/,'').trim();
- if(!title)return '';
+ if(!title||stopped?.())return '';
  const params=new URLSearchParams({title,limit:'5',fields:'key,title,author_name,first_publish_year,cover_i'});
  if(row.creator)params.set('author',String(row.creator));
- const response=await paceOpenLibrary(fetcher,'https://openlibrary.org/search.json?'+params);
- if(!response.ok)return '';
+ const response=await paceOpenLibrary(fetcher,'https://openlibrary.org/search.json?'+params,stopped);
+ if(!response?.ok)return '';
  const wanted=normalizeArtworkTitle(title),creator=normalizeArtworkTitle(row.creator||'');
  const docs=(await response.json()).docs||[];
  const hit=docs.find(doc=>{
@@ -123,9 +128,10 @@ async function commonsCover(row,kind,fetcher){
  return image?.url||'';
 }
 let lastOpenLibrary=0;
-async function paceOpenLibrary(fetcher,url){
+async function paceOpenLibrary(fetcher,url,stopped){
  const wait=1100-(Date.now()-lastOpenLibrary);
- if(lastOpenLibrary&&wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
+ if(lastOpenLibrary&&wait>0&&!await pause(wait,stopped))return null;
+ if(stopped?.())return null;
  lastOpenLibrary=Date.now();
  return fetcher(url,{signal:AbortSignal.timeout(15000)});
 }
@@ -194,11 +200,14 @@ const sessionArtworkCache=createArtworkCache(null);
 function artworkCacheKey(row,kind){
  return [kind,normalizeArtworkTitle(row.title),normalizeArtworkTitle(row.creator||row.platform||''),row.coverRepair?'repair':''].join('|');
 }
-export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=sessionArtworkCache){
+export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=sessionArtworkCache,options={}){
+ const stopped=options.stopped||(()=>false);
+ const onProgress=options.onProgress||(()=>{});
  const results=new Map(),blockedFallback=new Set();
  let names=new Set(),batch=[];
  const pending=[];
  await artworkCache.load();
+ if(stopped())return results;
  for(const row of rows){
   const key=artworkCacheKey(row,kind);
   const cached=artworkCache.use(key);
@@ -207,7 +216,7 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=se
  }
  async function flush(){
   let query=null;
-  try{query=await lookupArtwork(names,fetcher);}catch(error){console.warn('Batch artwork lookup failed',error);}
+  try{query=await lookupArtwork(names,fetcher,stopped);}catch(error){console.warn('Batch artwork lookup failed',error);}
   for(const [row,options] of batch){
    const match=selectArtwork(options,kind,query);
    results.set(row,match);
@@ -217,6 +226,8 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=se
   batch=[];
  }
  for(const row of pending){
+  if(stopped())return finish(true);
+  onProgress(row);
   const options=artworkTitles(row,kind);
   if(names.size+options.names.size>45)await flush();
   for(const name of options.names)names.add(name);
@@ -227,29 +238,41 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=se
  let cursor=0;
  async function worker(){
   while(cursor<unresolved.length){
+   if(stopped())return;
    const row=unresolved[cursor++];
+   onProgress(row);
    try{results.set(row,await searchArtworkForRow(row,kind,fetcher));}
    catch(error){console.warn('Artwork search failed for '+row.title,error);results.set(row,'');}
   }
  }
  await Promise.all(Array.from({length:Math.min(2,unresolved.length)},()=>worker()));
+ if(stopped())return finish(true);
  if(kind==='books'){
   for(const row of pending.filter(item=>!results.get(item))){
+   if(stopped())return finish(true);
+   onProgress(row);
    try{
-    const url=await openLibraryCover(row,fetcher);
+    const url=await openLibraryCover(row,fetcher,stopped);
     if(url)results.set(row,url);
    }catch(error){console.warn('Open Library lookup failed for '+row.title,error);}
   }
  }
+ if(stopped())return finish(true);
  for(const row of pending.filter(item=>item.coverRepair&&!results.get(item))){
+  if(stopped())return finish(true);
+  onProgress(row);
   try{
    const url=await commonsCover(row,kind,fetcher);
    if(url)results.set(row,url);
   }catch(error){console.warn('Commons cover lookup failed for '+row.title,error);}
  }
- await Promise.all(pending.map(row=>Promise.resolve(artworkCache.remember(artworkCacheKey(row,kind),results.get(row)||''))));
- await artworkCache.flush();
- return results;
+ return finish(false);
+ async function finish(halted){
+  const done=halted?pending.filter(row=>results.get(row)):pending;
+  await Promise.all(done.map(row=>Promise.resolve(artworkCache.remember(artworkCacheKey(row,kind),results.get(row)||''))));
+  await artworkCache.flush();
+  return results;
+ }
 }
 export function createCoverStorage(store){
  const cache=new Map();
@@ -261,11 +284,11 @@ export function createCoverStorage(store){
  async function download(url){
   if(typeof url!=='string'||!/^https:\/\/[^\s]+$/i.test(url))throw new Error('A secure cover URL is required.');
   let response,blob;
-  try{response=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer'});if(response.ok)blob=await response.blob();}
+  try{response=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});if(response.ok)blob=await response.blob();}
   catch{}
   if(!blob||!/^image\/(?:png|jpeg|webp|avif|gif)$/i.test(blob.type)){
    const proxy='https://images.weserv.nl/?url='+encodeURIComponent(url);
-   response=await fetch(proxy,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer'});
+   response=await fetch(proxy,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});
    if(!response.ok)throw new Error('Cover download failed ('+response.status+').');
    blob=await response.blob();
   }
