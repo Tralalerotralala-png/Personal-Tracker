@@ -40,6 +40,8 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
  const artworkLookups=createArtworkCache(store);
  const itemTagger=createItemTagger({language,save:async(row,color)=>{
   await commit(draft=>{const item=draft[active]?.find(entry=>entry.id===row.id);if(item)item.tagColor=color||null;});
+ },saveRepair:async(row,enabled)=>{
+  await commit(draft=>{const item=draft[active]?.find(entry=>entry.id===row.id);if(item)item.coverRepair=enabled||null;});
  }});
  const cleanupCover=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
  const allRows=collection=>KINDS.flatMap(kind=>collection[kind]||[]);
@@ -91,7 +93,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     finally{coverImportRunning=false;stop.disabled=true;for(const button of body.querySelectorAll('button'))if(button!==stop)button.disabled=false;}
    };
    const body=h('div',{class:'form'},
-    h('p',{class:'hint'},es?'Repara primero las portadas marcadas en rojo, luego completa las que faltan.':'Repair red-marked covers first, then fill the ones that are still missing.'),
+    h('p',{class:'hint'},es?'Repara primero las portadas marcadas y luego completa las que faltan.':'Repair marked covers first, then fill the ones that are still missing.'),
     stop,status);
    openSheet({title:es?'Reparar portadas de toda la biblioteca':'Download missing covers across the library',body,size:'small'});
    void run();
@@ -113,17 +115,23 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    const prepared=await covers.prepare(row,image);
    try{
     const result=await store.updateSetting(key,current=>({...current,[kind]:(current?.[kind]||[]).map(item=>
-     item.id===row.id?{...item,...prepared,tagColor:row.tagColor==='red'?null:item.tagColor}:item)}));
+     item.id===row.id?{...item,...prepared,coverRepair:row.coverRepair?null:item.coverRepair}:item)}));
     if(result[kind].some(item=>item.id===row.id&&item.coverRef===prepared.coverRef)){saved++;return;}
     pending.push(row.title);await cleanupCover(prepared.coverRef);
    }catch(error){await cleanupCover(prepared.coverRef);pending.push(row.title);console.warn('Cover save failed',row.title,error);}
   }
-  const ordered=[...rows].sort((a,b)=>Number(b.tagColor==='red')-Number(a.tagColor==='red'));
+  const ordered=[...rows].sort((a,b)=>Number(!!b.coverRepair)-Number(!!a.coverRepair));
+  const legacy=ordered.filter(row=>row.tagColor==='red'&&!row.coverRepair);
+  if(legacy.length){
+   await store.updateSetting(key,current=>({...current,[kind]:(current?.[kind]||[]).map(item=>item.tagColor==='red'&&!item.coverRepair?{...item,coverRepair:true}:item)}));
+   for(const row of legacy)row.coverRepair=true;
+   ordered.sort((a,b)=>Number(!!b.coverRepair)-Number(!!a.coverRepair));
+  }
   for(let index=0;index<ordered.length;index++){
    if(stopped())break;
    const row=ordered[index];
    status.textContent=L()[kind]+' · '+(index+1)+'/'+ordered.length+' · '+row.title;
-   const forceRepair=row.tagColor==='red';
+   const forceRepair=!!row.coverRepair;
    const stored=Boolean(row.cover?.startsWith('data:image/')||row.coverRef&&await covers.resolve({...row,cover:''}));
    if(!forceRepair&&stored){skipped++;continue;}
    const primary=/^https:\/\//i.test(row.cover||'')?row.cover:'';

@@ -35,6 +35,8 @@ export function createGamesView({store,backups=null,coverButton}){
  const covers=createCoverStorage(store);
  const itemTagger=createItemTagger({language,save:async(row,color)=>{
   state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(item=>item.id===row.id?{...item,tagColor:color||null}:item)}),state);
+ },saveRepair:async(row,enabled)=>{
+  state=await store.updateSetting(KEY,current=>({...current,games:(current?.games||[]).map(item=>item.id===row.id?{...item,coverRepair:enabled||null}:item)}),state);
  }});
  const cleanupCover=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
  const clean=(s,n=3000)=>String(s??'').trim().slice(0,n);
@@ -429,7 +431,16 @@ export function createGamesView({store,backups=null,coverButton}){
    const section=h('section',{class:'game-shelf'},
     shelfHeader({icon:mediaIcon('games',name),name,kind:'games',count,visible:games.length,language,
      handle:shelfOrder.handle(name,{inline:true,disabled:visible.length<2})}),
-    h('div',{class:'game-cover-grid'},games.length?games.map(g=>{const card=libraryCoverButton(cover(g),g.title,()=>detail(g),el);itemTagger.attach(card,g);return drag.cover(card,g,name);}):
+    h('div',{class:'game-cover-grid'},games.length?games.map(g=>{
+     const card=libraryCoverButton(cover(g),g.title,()=>detail(g),el);
+     const labels=Array.isArray(g.platformLabels)?g.platformLabels.filter(Boolean):[];
+     const platforms=labels.length?labels.join(', '):String(g.platform||'').trim();
+     const title=card.querySelector(':scope > span');
+     title?.classList.add('game-book-title');
+     if(platforms)card.append(h('span',{class:'game-platform-caption'},platforms));
+     itemTagger.attach(card,g);
+     return drag.cover(card,g,name);
+    }):
      h('p',{class:'media-empty-shelf'},language()==='es'?'Estante vacío':'Empty shelf')),
     h('div',{class:'game-wood'}));
    return drag.target(shelfOrder.target(section,name),name);

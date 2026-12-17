@@ -16,8 +16,8 @@ test('cover lookup groups editions and rejects redirects to an unrelated game se
  });
  assert.deepEqual([...matches.values()],['original','remake','']);
 });
-test('a red cover tag keeps searching after a rejected section redirect',async()=>{
- const row={title:'Spin-off (2002)',tagColor:'red'};
+test('a cover repair mark keeps searching after a rejected section redirect',async()=>{
+ const row={title:'Spin-off (2002)',coverRepair:true};
  const matches=await findLibraryArtwork([row],'games',async url=>{
   const parsed=new URL(url);
   if(parsed.searchParams.get('titles')){
@@ -141,6 +141,7 @@ test('game detail has independent platform-label checkboxes defaulted off and me
  assert.match(games,/store\.updateSetting\(KEY/);
  const library=fs.readFileSync(new URL('../js/ui/media-library.js',import.meta.url),'utf8');
  assert.match(library,/Download missing covers/);
+ assert.match(library,/coverRepair/);
  assert.match(library,/findLibraryArtwork\(unresolved,kind,fetch,artworkLookups\)/);
  assert.match(library,/return covers.download\(url\)/);
 });

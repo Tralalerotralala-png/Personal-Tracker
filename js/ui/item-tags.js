@@ -25,6 +25,7 @@ function ensureStyles(){
  .tracker-tag-color:hover{background:var(--hover,rgba(128,128,128,.18))}
  .tracker-tag-swatch{width:11px;height:11px;border-radius:50%;display:inline-block}
  .tracker-tag-clear,.tracker-tag-action{width:100%;margin-top:8px;padding:7px;border:1px solid var(--border,#555);border-radius:8px;background:transparent;color:inherit;cursor:pointer;text-align:start}
+ .tracker-cover-repair{position:absolute;z-index:4;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:#dc4545;box-shadow:0 0 0 1px #fff;pointer-events:none}
  `;
  document.head.append(style);
 }
@@ -54,16 +55,25 @@ function placeMenu(x,y){
  document.addEventListener('pointerdown',onOutside,true);
  document.addEventListener('keydown',onEscape,true);
 }
-export function createItemTagger({save,language=()=> 'en'}){
+export function createItemTagger({save,saveRepair,language=()=> 'en'}){
  ensureStyles();
  function paint(node,row){
   node.querySelector(':scope > .tracker-item-tag')?.remove();
-  if(!row.tagColor)return;
-  const color=COLORS.find(item=>item.id===row.tagColor);if(!color)return;
-  const badge=document.createElement('span');badge.className='tracker-item-tag';
-  const dot=document.createElement('i');dot.className='tracker-item-tag-dot';dot.style.background=color.hex;badge.append(dot);
-  badge.title=color.name;
-  node.append(badge);
+  node.querySelector(':scope > .tracker-cover-repair')?.remove();
+  if(row.tagColor){
+   const color=COLORS.find(item=>item.id===row.tagColor);
+   if(color){
+    const badge=document.createElement('span');badge.className='tracker-item-tag';
+    const dot=document.createElement('i');dot.className='tracker-item-tag-dot';dot.style.background=color.hex;badge.append(dot);
+    badge.title=color.name;
+    node.append(badge);
+   }
+  }
+  if(row.coverRepair){
+   const mark=document.createElement('i');mark.className='tracker-cover-repair';
+   mark.title=language()==='es'?'Portada marcada para reparar':'Cover marked for repair';
+   node.append(mark);
+  }
  }
  function open(node,row,x,y){
   const es=language()==='es';
@@ -88,8 +98,16 @@ export function createItemTagger({save,language=()=> 'en'}){
   }
   panel.append(grid);
   const repair=document.createElement('button');repair.type='button';repair.className='tracker-tag-action';
-  repair.textContent=es?'Marcar portada para reparar':'Mark cover for repair';
-  repair.addEventListener('click',()=>void choose('red'));panel.append(repair);
+  repair.textContent=row.coverRepair?(es?'Quitar marca de portada':'Clear cover repair'):(es?'Marcar portada para reparar':'Mark cover for repair');
+  repair.addEventListener('click',async()=>{
+   const previous=!!row.coverRepair;
+   row.coverRepair=!previous;
+   paint(node,row);
+   closeMenu();
+   try{await saveRepair?.(row,row.coverRepair);}
+   catch(error){row.coverRepair=previous;paint(node,row);console.warn('Could not save cover repair mark',error);}
+  });
+  panel.append(repair);
   const copy=document.createElement('button');copy.type='button';copy.className='tracker-tag-action';
   copy.textContent=es?'Copiar título':'Copy title';
   copy.addEventListener('click',async()=>{

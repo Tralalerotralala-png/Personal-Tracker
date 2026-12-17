@@ -88,32 +88,32 @@ async function searchArtworkForRow(row,kind,fetcher){
   const creatorMatch=creator&&normalizeArtworkTitle(description).includes(creator);
   const exact=candidate===wanted,typeMatch=typePattern.test(description);
   const year=String(row.title).match(/\b(19|20)\d{2}\b/)?.[0],yearMatch=!year||description.includes(year)||candidate.includes(year);
-  const flagged=row.tagColor==='red';
-  return {page,score:(exact?4:0)+overlap*3+(creatorMatch?2:0)+(typeMatch?1:0)+(yearMatch?0.5:0),valid:overlap>=(flagged?0.5:0.68)&&typeMatch&&(yearMatch||flagged)};
+  return {page,score:(exact?4:0)+overlap*3+(creatorMatch?2:0)+(typeMatch?1:0)+(yearMatch?0.5:0),valid:overlap>=0.68&&typeMatch&&yearMatch};
  }).filter(item=>item.valid&&item.page.thumbnail?.source).sort((a,b)=>b.score-a.score);
  return ranked[0]?.page.thumbnail.source||'';
 }
-async function flaggedArtwork(row,kind,fetcher){
+async function openLibraryCover(row,fetcher){
  const title=String(row.title||'').replace(/\s*\(\d{4}[^)]*\)\s*$/,'').trim();
  if(!title)return '';
- if(kind==='books'){
-  const params=new URLSearchParams({title,limit:'5',fields:'key,title,author_name,first_publish_year,cover_i'});
-  if(row.creator)params.set('author',String(row.creator));
-  const response=await paceOpenLibrary(fetcher,'https://openlibrary.org/search.json?'+params);
-  if(response.ok){
-   const wanted=normalizeArtworkTitle(title),creator=normalizeArtworkTitle(row.creator||'');
-   const docs=(await response.json()).docs||[];
-   const hit=docs.find(doc=>{
-    const name=normalizeArtworkTitle(doc.title);
-    const tokens=wanted.split(' ').filter(Boolean);
-    const overlap=tokens.filter(token=>name.includes(token)).length/Math.max(1,tokens.length);
-    const authors=(Array.isArray(doc.author_name)?doc.author_name:[]).map(normalizeArtworkTitle);
-    const authorOk=!creator||authors.some(name=>name.includes(creator)||creator.includes(name));
-    return doc.cover_i&&overlap>=0.6&&authorOk;
-   });
-   if(hit)return 'https://covers.openlibrary.org/b/id/'+hit.cover_i+'-L.jpg?default=false';
-  }
- }
+ const params=new URLSearchParams({title,limit:'5',fields:'key,title,author_name,first_publish_year,cover_i'});
+ if(row.creator)params.set('author',String(row.creator));
+ const response=await paceOpenLibrary(fetcher,'https://openlibrary.org/search.json?'+params);
+ if(!response.ok)return '';
+ const wanted=normalizeArtworkTitle(title),creator=normalizeArtworkTitle(row.creator||'');
+ const docs=(await response.json()).docs||[];
+ const hit=docs.find(doc=>{
+  const name=normalizeArtworkTitle(doc.title);
+  const tokens=wanted.split(' ').filter(Boolean);
+  const overlap=tokens.filter(token=>name.includes(token)).length/Math.max(1,tokens.length);
+  const authors=(Array.isArray(doc.author_name)?doc.author_name:[]).map(normalizeArtworkTitle);
+  const authorOk=!creator||authors.some(name=>name.includes(creator)||creator.includes(name));
+  return doc.cover_i&&overlap>=0.6&&authorOk;
+ });
+ return hit?'https://covers.openlibrary.org/b/id/'+hit.cover_i+'-L.jpg?default=false':'';
+}
+async function commonsCover(row,kind,fetcher){
+ const title=String(row.title||'').replace(/\s*\(\d{4}[^)]*\)\s*$/,'').trim();
+ if(!title)return '';
  const label={games:'video game cover',films:'film poster',albums:'album cover',books:'book cover'}[kind]||'cover';
  const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:title+' '+label,gsrnamespace:'6',gsrlimit:'4',prop:'imageinfo',iiprop:'url|mime',format:'json',origin:'*'});
  const response=await fetcher('https://commons.wikimedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(15000)});
@@ -192,7 +192,7 @@ export function createArtworkCache(store=null){
 }
 const sessionArtworkCache=createArtworkCache(null);
 function artworkCacheKey(row,kind){
- return [kind,normalizeArtworkTitle(row.title),normalizeArtworkTitle(row.creator||row.platform||''),row.tagColor==='red'?'red':''].join('|');
+ return [kind,normalizeArtworkTitle(row.title),normalizeArtworkTitle(row.creator||row.platform||''),row.coverRepair?'repair':''].join('|');
 }
 export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=sessionArtworkCache){
  const results=new Map(),blockedFallback=new Set();
@@ -211,7 +211,7 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=se
   for(const [row,options] of batch){
    const match=selectArtwork(options,kind,query);
    results.set(row,match);
-   if(!match&&row.tagColor!=='red'&&query?.redirects?.some(item=>options.names.has(item.from)&&item.tofragment))blockedFallback.add(row);
+   if(!match&&!row.coverRepair&&query?.redirects?.some(item=>options.names.has(item.from)&&item.tofragment))blockedFallback.add(row);
   }
   names=new Set();
   batch=[];
@@ -233,12 +233,19 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=se
   }
  }
  await Promise.all(Array.from({length:Math.min(2,unresolved.length)},()=>worker()));
- const flagged=pending.filter(row=>row.tagColor==='red'&&!results.get(row));
- for(const row of flagged){
+ if(kind==='books'){
+  for(const row of pending.filter(item=>!results.get(item))){
+   try{
+    const url=await openLibraryCover(row,fetcher);
+    if(url)results.set(row,url);
+   }catch(error){console.warn('Open Library lookup failed for '+row.title,error);}
+  }
+ }
+ for(const row of pending.filter(item=>item.coverRepair&&!results.get(item))){
   try{
-   const url=await flaggedArtwork(row,kind,fetcher);
+   const url=await commonsCover(row,kind,fetcher);
    if(url)results.set(row,url);
-  }catch(error){console.warn('Flagged cover lookup failed for '+row.title,error);}
+  }catch(error){console.warn('Commons cover lookup failed for '+row.title,error);}
  }
  await Promise.all(pending.map(row=>Promise.resolve(artworkCache.remember(artworkCacheKey(row,kind),results.get(row)||''))));
  await artworkCache.flush();
