@@ -8,5 +8,5 @@
     "build:wallpaper": "node scripts/build-wallpaper.mjs",
     "verify": "npm test && npm run build:wallpaper"
   },
-  "license": "MIT"
+  "license": "SEE LICENSE IN LICENSE"
 }
