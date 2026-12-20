@@ -4,7 +4,7 @@
 //
 //   mountWidget(id, bodyEl, ctx) -> { destroy() }      ctx = { store, weather, feed }
 import { h, replace, daysSince, openSheet, toast } from '../ui/dom.js';
-import {createCoverStorage} from '../data/media-covers.js';
+import {createCoverStorage} from '../data/cover-storage.js';
 import { WIDGET_DEFS } from './defs.js';
 import {forecastAgendaDays,fitWidgetRows,observeWidgetFit} from './fit.js';
 import { mountCurrency } from './currency.js';

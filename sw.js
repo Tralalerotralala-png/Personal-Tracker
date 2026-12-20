@@ -3,7 +3,7 @@
 //  - Fonts and the Supabase script (CDN) are cached the same way.
 //  - Requests to Supabase itself are never touched (sync handles those).
 // Bump VERSION whenever you deploy, so installed copies notice the update.
-const VERSION = 'v214';
+const VERSION = 'v215';
 const SHELL = `tracker-shell-${VERSION}`;
 const RUNTIME = `tracker-runtime-${VERSION}`;
 const DEPS = `tracker-deps-${VERSION}`;
@@ -51,6 +51,7 @@ const PRECACHE = [
   './js/data/library-sync.js',
   './js/data/library-wiki-fetch.js',
   './js/data/media-covers.js',
+  './js/data/cover-storage.js',
   './js/data/app-data.js',
   './js/data/backup.js',
   './js/data/portable-archive.js',

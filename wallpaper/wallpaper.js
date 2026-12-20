@@ -171,6 +171,115 @@ return map;
 }
 Object.assign(__exports, { keyOf, todayKeyLocal, parseKey, addDaysKey, weekdayOfKey, daysBetweenKeys, parseRRule, buildRRule, describeRRule, excludeOccurrence, excludeThrough, excludeFrom, startParts, occurrencesOf, groupByDay });
 });
+__define("js/data/cover-storage.js", function (__require, __exports) {
+"use strict";
+const { uuid } = __require("js/data/util.js");
+const MEDIA_COVER_PREFIX='media_cover:';
+const MEDIA_COVER_MAX_BYTES=120*1024;
+const isRef=key=>typeof key==='string'&&/^media_cover:[a-f0-9-]{36}$/i.test(key);
+function isStoredCover(value){
+if(typeof value!=='string')return false;
+const match=value.match(/^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/);
+if(!match||match[1].length%4!==0)return false;
+const bytes=match[1].length*3/4-(match[1].endsWith('==')?2:match[1].endsWith('=')?1:0);
+return bytes>0&&bytes<=MEDIA_COVER_MAX_BYTES;
+}
+const legacyCover=value=>typeof value==='string'&&(/^(https:\/\/|data:image\/)/i.test(value))?value:'';
+function createCoverStorage(store){
+const cache=new Map();
+const refOf=row=>isRef(row?.coverRef)?row.coverRef:null;
+async function read(ref){
+const value=await store.getSetting(ref);
+return isStoredCover(value)?value:'';
+}
+async function download(url){
+if(typeof url!=='string'||!/^https:\/\/[^\s]+$/i.test(url))throw new Error('A secure cover URL is required.');
+let response,blob;
+try{response=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});if(response.ok)blob=await response.blob();}
+catch{}
+if(!blob||!/^image\/(?:png|jpeg|webp|avif|gif)$/i.test(blob.type)){
+const proxy='https://images.weserv.nl/?url='+encodeURIComponent(url);
+response=await fetch(proxy,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});
+if(!response.ok)throw new Error('Cover download failed ('+response.status+').');
+blob=await response.blob();
+}
+if(!/^image\/(?:png|jpeg|webp|avif|gif)$/i.test(blob.type)||blob.size>12*1024*1024)throw new Error('Unsupported or oversized cover image.');
+const bitmap=await createImageBitmap(blob);
+try{
+if(bitmap.width<32||bitmap.height<32)throw new Error('Cover image is blank.');
+const canvas=document.createElement('canvas'),context=canvas.getContext('2d');
+if(!context)throw new Error('Cover image conversion is unavailable.');
+for(const maxSide of [640,520,420]){
+const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
+canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+context.clearRect(0,0,canvas.width,canvas.height);
+context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+for(const quality of [.82,.68,.54,.42]){
+const encoded=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',quality));
+if(!encoded)throw new Error('Cover image conversion failed.');
+if(encoded.size<=MEDIA_COVER_MAX_BYTES){
+return await new Promise((resolve,reject)=>{
+const reader=new FileReader();
+reader.onload=()=>resolve(String(reader.result||''));
+reader.onerror=reject;
+reader.readAsDataURL(encoded);
+});
+}
+}
+}
+throw new Error('Cover image is too large after compression.');
+}finally{bitmap.close?.();}
+}
+async function storeDownloaded(ref,image){
+if(!isRef(ref)||!isStoredCover(image))throw new Error('Invalid downloaded cover.');
+await store.setSetting(ref,image);
+cache.set(ref,image);
+return ref;
+}
+return {
+source(row){return cache.get(refOf(row))||legacyCover(row?.cover)||'';},
+async prime(rows){
+const refs=new Set(rows.map(refOf).filter(Boolean));
+let changed=false;
+for(const key of cache.keys())if(!refs.has(key)){cache.delete(key);changed=true;}
+await Promise.all([...refs].map(async key=>{
+const next=await read(key);
+if((cache.get(key)||'')!==next){changed=true;if(next)cache.set(key,next);else cache.delete(key);}
+}));
+return changed;
+},
+download,
+storeDownloaded,
+async resolve(row){
+const direct=legacyCover(row?.cover);
+const key=refOf(row);return (key&&await read(key))||direct;
+},
+async prepare(row,image){
+const previous=refOf(row);
+if(!image&&previous)return {cover:'',coverRef:previous};
+if(!isStoredCover(image)){
+return {cover:legacyCover(image),coverRef:null};
+}
+const key=MEDIA_COVER_PREFIX+uuid();
+await store.setSetting(key,image);
+cache.set(key,image);
+return {cover:'',coverRef:key};
+},
+async cleanup(ref){
+if(!isRef(ref))return false;
+const [games,media]=await Promise.all([store.getSetting('game_library_v1'),store.getSetting('other_media_library_v1')]);
+const rows=[...(games?.games||[]),...(media?.books||[]),...(media?.films||[]),...(media?.albums||[])];
+if(rows.some(row=>row?.coverRef===ref))return false;
+if(await store.getSetting(ref)==null)return false;
+await store.setSetting(ref,null);
+await store.remove('settings',ref);
+cache.delete(ref);return true;
+}
+};
+}
+Object.assign(__exports, { MEDIA_COVER_PREFIX, MEDIA_COVER_MAX_BYTES, isStoredCover, createCoverStorage });
+});
 __define("js/data/defaults.js", function (__require, __exports) {
 "use strict";
 const { DEFAULT_MUD_PARAMS } = __require("js/weather/mud.js");
@@ -449,190 +558,6 @@ if (l.parent_id && result.has(l.parent_id) && !result.has(l.id)) { result.add(l.
 return result;
 }
 Object.assign(__exports, { indexById, locationPathParts, locationPath, wouldCreateCycle, buildLocationTree, searchItems, whereIs, flattenLocationTree, descendantIds });
-});
-__define("js/data/media-covers.js", function (__require, __exports) {
-"use strict";
-const { uuid } = __require("js/data/util.js");
-const MEDIA_COVER_PREFIX='media_cover:';
-const MEDIA_COVER_MAX_BYTES=120*1024;
-const isRef=key=>typeof key==='string'&&/^media_cover:[a-f0-9-]{36}$/i.test(key);
-function isStoredCover(value){
-if(typeof value!=='string')return false;
-const match=value.match(/^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/);
-if(!match||match[1].length%4!==0)return false;
-const bytes=match[1].length*3/4-(match[1].endsWith('==')?2:match[1].endsWith('=')?1:0);
-return bytes>0&&bytes<=MEDIA_COVER_MAX_BYTES;
-}
-const legacyCover=value=>typeof value==='string'&&(/^(https:\/\/|data:image\/)/i.test(value))?value:'';
-function artworkTitles(row,kind){
-const terms={games:['video game'],books:['comic book','novel','book','manga'],films:['film','TV series'],albums:['album']};
-const title=row.title.trim().replace(/\s+[–—]\s+/g,': ');
-const suffix=title.match(/\s*\((\d{4})(?:\s+remake)?\)$/i);
-const year=suffix?.[1];
-const base=suffix?title.slice(0,suffix.index):title;
-const names=new Set();
-try{
-const wiki=new URL(row.wikiUrl);
-if(wiki.hostname==='en.wikipedia.org'&&wiki.pathname.startsWith('/wiki/'))
-names.add(decodeURIComponent(wiki.pathname.slice(6)).replaceAll('_',' '));
-}catch{}
-if(year)for(const term of terms[kind])names.add(base+' ('+year+' '+term+')');
-for(const term of terms[kind])names.add(base+' ('+term+')');
-names.add(base);
-names.add(base.replace(/: /g,' '));
-names.add(row.title.replace(/\s*\(\d{4}(?: remake)?\)$/i,''));
-if(kind==='games'&&year&&base.includes(': '))names.add(base.slice(base.indexOf(': ')+2));
-names.add(title);
-return {names,year};
-}
-async function lookupArtwork(names,fetcher){
-const params=new URLSearchParams({action:'query',titles:[...names].join('|'),redirects:'1',
-prop:'pageimages|pageprops|extracts',exintro:'1',explaintext:'1',exlimit:'max',exchars:'600',
-piprop:'thumbnail|original',pithumbsize:'600',pilicense:'any',format:'json',origin:'*'});
-const request=()=>fetcher('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(15000)});
-let response=await request();
-if(response.status===429){
-const wait=Number(response.headers.get('retry-after'))||5;
-if(wait<=30){
-await new Promise(resolve=>setTimeout(resolve,wait*1000));
-response=await request();
-}
-}
-if(!response.ok)throw Error('Artwork lookup HTTP '+response.status);
-const {query,error}=await response.json();
-if(error)throw Error(error.info);
-return query;
-}
-function selectArtwork({names,year},kind,query){
-const pages=Object.values(query?.pages||{});
-const types={games:/\b(video game|game)\b/i,films:/\b(film|movie|television|series|anime)\b/i,books:/\b(book|novel|comic|manga)\b/i,albums:/\b(album|ep|recording)\b/i};
-for(const name of names){
-const norm=query?.normalized?.find(item=>item.from===name)?.to||name;
-const redirect=query?.redirects?.find(item=>item.from===norm);
-if(redirect?.tofragment)continue;
-const target=redirect?.to||norm;
-const page=pages.find(p=>p.title===target);
-if(!page||Object.hasOwn(page.pageprops||{},'disambiguation'))continue;
-const description=page.title+' '+(page.pageprops?.['wikibase-shortdesc']||'')+' '+(page.extract||'');
-const edition=page.title.match(/\((\d{4})\b/)?.[1];
-if(year&&(edition?edition!==year:!description.includes(year)))continue;
-if(!types[kind].test(description))continue;
-const source=page.thumbnail?.source||page.original?.source;
-if(source)return source;
-}
-return '';
-}
-async function findLibraryArtwork(rows,kind,fetcher=fetch){
-const results=new Map();
-let names=new Set(),batch=[];
-async function flush(){
-const query=await lookupArtwork(names,fetcher);
-for(const [row,options] of batch)results.set(row,selectArtwork(options,kind,query));
-names=new Set();
-batch=[];
-}
-for(const row of rows){
-const options=artworkTitles(row,kind);
-if(names.size+options.names.size>45)await flush();
-for(const name of options.names)names.add(name);
-batch.push([row,options]);
-}
-if(batch.length)await flush();
-return results;
-}
-function createCoverStorage(store){
-const cache=new Map();
-const refOf=row=>isRef(row?.coverRef)?row.coverRef:null;
-async function read(ref){
-const value=await store.getSetting(ref);
-return isStoredCover(value)?value:'';
-}
-async function download(url){
-if(typeof url!=='string'||!/^https:\/\/[^\s]+$/i.test(url))throw new Error('A secure cover URL is required.');
-let response,blob;
-try{response=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer'});if(response.ok)blob=await response.blob();}
-catch{}
-if(!blob||!/^image\/(?:png|jpeg|webp|avif|gif)$/i.test(blob.type)){
-const proxy='https://images.weserv.nl/?url='+encodeURIComponent(url);
-response=await fetch(proxy,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer'});
-if(!response.ok)throw new Error('Cover download failed ('+response.status+').');
-blob=await response.blob();
-}
-if(!/^image\/(?:png|jpeg|webp|avif|gif)$/i.test(blob.type)||blob.size>12*1024*1024)throw new Error('Unsupported or oversized cover image.');
-const bitmap=await createImageBitmap(blob);
-try{
-const canvas=document.createElement('canvas'),context=canvas.getContext('2d');
-if(!context)throw new Error('Cover image conversion is unavailable.');
-for(const maxSide of [640,520,420]){
-const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
-canvas.width=Math.max(1,Math.round(bitmap.width*scale));
-canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-context.clearRect(0,0,canvas.width,canvas.height);
-context.drawImage(bitmap,0,0,canvas.width,canvas.height);
-for(const quality of [.82,.68,.54,.42]){
-const encoded=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',quality));
-if(!encoded)throw new Error('Cover image conversion failed.');
-if(encoded.size<=MEDIA_COVER_MAX_BYTES){
-return await new Promise((resolve,reject)=>{
-const reader=new FileReader();
-reader.onload=()=>resolve(String(reader.result||''));
-reader.onerror=reject;
-reader.readAsDataURL(encoded);
-});
-}
-}
-}
-throw new Error('Cover image is too large after compression.');
-}finally{bitmap.close?.();}
-}
-async function storeDownloaded(ref,image){
-if(!isRef(ref)||!isStoredCover(image))throw new Error('Invalid downloaded cover.');
-await store.setSetting(ref,image);
-cache.set(ref,image);
-return ref;
-}
-return {
-source(row){return cache.get(refOf(row))||legacyCover(row?.cover)||'';},
-async prime(rows){
-const refs=new Set(rows.map(refOf).filter(Boolean));
-let changed=false;
-for(const key of cache.keys())if(!refs.has(key)){cache.delete(key);changed=true;}
-await Promise.all([...refs].map(async key=>{
-const next=await read(key);
-if((cache.get(key)||'')!==next){changed=true;if(next)cache.set(key,next);else cache.delete(key);}
-}));
-return changed;
-},
-download,
-storeDownloaded,
-async resolve(row){
-const direct=legacyCover(row?.cover);
-const key=refOf(row);return (key&&await read(key))||direct;
-},
-async prepare(row,image){
-const previous=refOf(row);
-if(!image&&previous)return {cover:'',coverRef:previous};
-if(!isStoredCover(image)){
-return {cover:legacyCover(image),coverRef:null};
-}
-const key=MEDIA_COVER_PREFIX+uuid();
-await store.setSetting(key,image);
-cache.set(key,image);
-return {cover:'',coverRef:key};
-},
-async cleanup(ref){
-if(!isRef(ref))return false;
-const [games,media]=await Promise.all([store.getSetting('game_library_v1'),store.getSetting('other_media_library_v1')]);
-const rows=[...(games?.games||[]),...(media?.books||[]),...(media?.films||[]),...(media?.albums||[])];
-if(rows.some(row=>row?.coverRef===ref))return false;
-if(await store.getSetting(ref)==null)return false;
-await store.setSetting(ref,null);
-await store.remove('settings',ref);
-cache.delete(ref);return true;
-}
-};
-}
-Object.assign(__exports, { MEDIA_COVER_PREFIX, MEDIA_COVER_MAX_BYTES, isStoredCover, findLibraryArtwork, createCoverStorage });
 });
 __define("js/data/util.js", function (__require, __exports) {
 "use strict";
@@ -6392,7 +6317,7 @@ Object.assign(__exports, { COLS, MAX_ROWS, overlaps, inBounds, collides, canPlac
 __define("js/widgets/registry.js", function (__require, __exports) {
 "use strict";
 const { h, replace, daysSince, openSheet, toast } = __require("js/ui/dom.js");
-const { createCoverStorage } = __require("js/data/media-covers.js");
+const { createCoverStorage } = __require("js/data/cover-storage.js");
 const { WIDGET_DEFS } = __require("js/widgets/defs.js");
 const { forecastAgendaDays, fitWidgetRows, observeWidgetFit } = __require("js/widgets/fit.js");
 const { mountCurrency } = __require("js/widgets/currency.js");
