@@ -1,3 +1,4 @@
+import { loadHealthSnapshot, occurrenceLog, setScheduledDoseStatus, undoUsageLog, scheduleKey } from '../data/med-health.js';
 import { openMedications } from './medications.js';
 import {forecastAgendaDays} from '../widgets/fit.js';
 import {dayHourlyPlaceholder, localHourKey} from './day-hourly.js';
@@ -45,6 +46,7 @@ export function createCalendarView({ store, weather }) {
 
   async function load() {
     state.events = await store.list('events');
+    state.health=await loadHealthSnapshot(store);
     const ui = await store.getSetting('ui');
     state.weekStart = ui?.week_start === 'sun' ? 0 : 1;
   }
@@ -93,11 +95,12 @@ export function createCalendarView({ store, weather }) {
       const tmax = dayMud?.raw?.tmax;
       const names = occs.map(o=>o.event.title).join(', ');
       const wd=weekdayOfKey(key),isToday=key===today;
+      const healthCount=(state.health?.logs||[]).filter(l=>l.date===key&&l.kind==='prn').length+(state.health?.readings||[]).filter(l=>l.date===key).length;
       cells.push(h('button',{
         class:`cal-day${m!==state.m?' other':''}${isToday?' today':''}${wd===0||wd===6?' weekend':''}${slots.length?' has-wx-clock':''}`,
         type:'button',onclick:()=>openDaySheet(key),'data-date':key,
         'aria-current':isToday?'date':null,
-        'aria-label':`${dayLong(key)} ${dayMonth(key)}${occs.length?', '+occs.length+(es?(occs.length===1?' evento: ':' eventos: '):(occs.length===1?' event: ':' events: '))+names:es?', sin eventos':', no events'}${dayMud?', '+(es?'lodo ':'mud ')+t(dayMud.label):''}${Number.isFinite(uvMax)?', '+(es?'UV máximo ':'peak UV ')+Math.round(uvMax):''}`,
+        'aria-label':`${dayLong(key)} ${dayMonth(key)}${occs.length?', '+occs.length+(es?(occs.length===1?' evento: ':' eventos: '):(occs.length===1?' event: ':' events: '))+names:es?', sin eventos':', no events'}${dayMud?', '+(es?'lodo ':'mud ')+t(dayMud.label):''}${Number.isFinite(uvMax)?', '+(es?'UV máximo ':'peak UV ')+Math.round(uvMax):''}${healthCount?', '+healthCount+(es?' registros de salud':' health records'):''}`,
       },
       h('span',{class:'cal-day-top'},
         h('span',{class:'cal-num'},d),
@@ -105,10 +108,11 @@ export function createCalendarView({ store, weather }) {
           Number.isFinite(tmax)?h('span',{class:'cal-temp'},Math.round(tmax)+'°'):null,
           uvBand>=0?h('i',{class:'cal-uv-pip',style:`background:${UV_BAND_COLORS[uvBand]}`,title:(es?'UV máximo ':'Peak UV ')+Math.round(uvMax)}):null,
           dayMud?h('span',{class:`cal-mud ${mudClass(dayMud.label)}`,title:(es?'Lodo: ':'Mud: ')+t(dayMud.label)+' ('+dayMud.index+')'}):null)),
-      h('span',{class:'cal-evs'},occs.slice(0,3).map(o=>h('span',{class:'cal-ev'+(o.allDay?' all-day':' timed'),style:`--c:${o.event.color||EVENT_COLORS[0]}`},
+      h('span',{class:'cal-evs'},occs.slice(0,3).map(o=>h('span',{class:'cal-ev'+(o.allDay?' all-day':' timed')+(occurrenceLog(state.health?.logs||[],o.event.id,o.start)?.status==='skipped'?' med-skipped':''),style:`--c:${o.event.color||EVENT_COLORS[0]}`},
         o.allDay?null:h('span',{class:'cal-ev-time'},occTime(o)),
-        h('span',{class:'cal-ev-text','data-user-content':true},o.event.title))),
+        h('span',{class:'cal-ev-text','data-user-content':true},(occurrenceLog(state.health?.logs||[],o.event.id,o.start)?.status==='taken'?'✓ ':occurrenceLog(state.health?.logs||[],o.event.id,o.start)?.status==='skipped'?'– ':'')+o.event.title))),
         occs.length>3?h('span',{class:'cal-more'},'+'+(occs.length-3)+(es?' más':' more')):null),
+      (state.health?.logs||[]).some(l=>l.date===key&&l.kind==='prn')||(state.health?.readings||[]).some(l=>l.date===key)?h('span',{class:'cal-health-count'},'✚ '+((state.health?.logs||[]).filter(l=>l.date===key&&l.kind==='prn').length+(state.health?.readings||[]).filter(l=>l.date===key).length)):null,
       slots.length?h('span',{class:'cal-day-weather'},createClockRibbon(slots,{currentHour:isToday?nowHour:null,compact:true})):null));
     }
     return h('div', { class: 'cal-grid', role: 'group', 'aria-label': MONTH().format(new Date(Date.UTC(state.y, state.m - 1, 1))) }, head, cells);
@@ -129,7 +133,7 @@ export function createCalendarView({ store, weather }) {
         h('button', { class: 'agenda-day', type: 'button', onclick: () => openDaySheet(key) },
           h('span', { class: 'agenda-date' }, h('b', {}, key === from ? 'Today' : dayLong(key).slice(0, 3)), h('span', {}, dayMonth(key))),
           h('span', { class: 'agenda-evs' }, byDay.get(key).map((o) => h('span', { class: 'agenda-ev' },
-            h('span', { class: 'dot', style: `background:${o.event.color || EVENT_COLORS[0]}` }), h('span', { class: 'agenda-time' }, occTime(o)), o.event.title))),
+            h('span', { class: 'dot', style: `background:${o.event.color || EVENT_COLORS[0]}` }), h('span', { class: 'agenda-time' }, occTime(o)), (occurrenceLog(state.health?.logs||[],o.event.id,o.start)?.status==='taken'?'✓ ':'')+o.event.title))),
           dm ? mudChip(dm) : null));
     }));
   }
@@ -191,11 +195,27 @@ export function createCalendarView({ store, weather }) {
     const wxState = weather.getState();
     const dm = mudByDate().get(key);
     const clockHost = h('div', { class: 'day-clock-host' });
+    const healthHost=h('div',{class:'day-health-host'});
+    const trHealth=(en,es)=>locale().startsWith('es')?es:en;
+    let healthBusy=false;
+    async function healthAction(fn){if(healthBusy)return;healthBusy=true;try{await fn();state.health=await loadHealthSnapshot(store);drawHealth();drawClock();}catch(e){toast(e.message);}finally{healthBusy=false;}}
+    function drawHealth(){
+      const hs=state.health||{logs:[],readings:[],schedules:{},items:[]};
+      const scheduled=occs.filter(o=>o.event.external_uid?.startsWith('medication:'));
+      const prn=hs.logs.filter(l=>l.date===key&&l.kind==='prn');
+      const readings=hs.readings.filter(l=>l.date===key);
+      replace(healthHost,
+        scheduled.length||prn.length||readings.length?h('h3',{},trHealth('Medication & health','Medicamentos y salud')):null,
+        ...scheduled.map(o=>{const log=occurrenceLog(hs.logs,o.event.id,o.start),link=hs.schedules[o.event.id],item=hs.items.find(i=>i.id===link?.itemId);
+         return h('div',{class:'health-dose'},h('strong',{},o.event.title),h('p',{},log?.status==='taken'?trHealth('Taken','Tomada'):log?.status==='skipped'?trHealth('Skipped','Omitida'):trHealth('Pending','Pendiente'),item?' · '+item.quantity+trHealth(' left',' restantes'):''),h('div',{class:'inline-actions'},...['taken','skipped','not-logged'].map((status,i)=>h('button',{class:'btn small',type:'button',onclick:()=>healthAction(()=>setScheduledDoseStatus(store,{event:o.event,occurrenceStart:o.start,status}))},[trHealth('Taken','Tomada'),trHealth('Skip','Omitir'),trHealth('Clear','Borrar')][i])),item?h('button',{class:'btn small',type:'button',onclick:()=>{sheet.close();sessionStorage.setItem('tracker-open-item',item.id);location.hash='#inventory';}},trHealth('Open item','Abrir objeto')):null));}),
+        ...prn.map(l=>h('div',{class:'health-dose'},h('strong',{},l.itemName),h('p',{},'−'+l.stockDeducted+' · '+new Date(l.at).toLocaleTimeString()),h('button',{class:'btn small',type:'button',onclick:()=>healthAction(()=>undoUsageLog(store,l.key))},trHealth('Undo','Deshacer')))),
+        ...readings.map(l=>h('div',{class:'health-dose'},h('strong',{},l.kind),h('p',{},l.value))));
+    }
     const drawClock = () => {
       if (!clockHost.isConnected) return;
       const latest = weather.getState();
       replace(clockHost, createInteractiveWeatherClock({
-        hourly: latest.hourly, date: key, timezone: latest.place?.timezone, dayRow: dm, events: occs,
+        hourly: latest.hourly, date: key, timezone: latest.place?.timezone, dayRow: dm, events: [...occs,...(state.health?.logs||[]).filter(l=>l.date===key&&l.kind==='prn').map(l=>({allDay:false,start:new Date(l.at),event:{title:l.itemName,color:'#79b8af'}}))],
       }));
     };
     Promise.resolve().then(drawClock);
@@ -216,6 +236,8 @@ export function createCalendarView({ store, weather }) {
               : `${dm.why}.`)) : null,
         clockHost,
         dayHourlyPlaceholder(key,weather),
+        healthHost,
+        h('button',{class:'btn small',type:'button',onclick:()=>{sheet.close();openMedications(store,{initialDate:key});}},locale().startsWith('es')?'Medicamentos y salud':'Medications & health'),
         occs.length
           ? h('ul', { class: 'day-events' }, occs.map((o) => h('li', {},
             h('button', { class: 'day-event', type: 'button', style: `--c:${o.event.color || EVENT_COLORS[0]}`, onclick: () => { sheet.close(); openEventSheet({ event: o.event, occurrenceKey: o.key }); } },
@@ -226,6 +248,7 @@ export function createCalendarView({ store, weather }) {
       ],
       footer: [h('span', { class: 'spacer' }), h('button', { class: 'btn primary', type: 'button', onclick: () => { sheet.close(); openEventSheet({ dateKey: key }); } }, 'Add event')],
     });
+    drawHealth();
   }
 
   // ---- event editor -------------------------------------------------------------------
@@ -274,6 +297,13 @@ export function createCalendarView({ store, weather }) {
       h('label', { for: 'ev-until' }, 'Stop repeating after (optional)'), until);
 
     const notes = h('textarea', { id: 'ev-notes', rows: 3 }, event?.notes ?? '');
+    const medication=event?.external_uid?.startsWith('medication:');
+    const oldLink=state.health?.schedules?.[event?.id]||{};
+    const packLink=h('select',{},h('option',{value:''},locale().startsWith('es')?'Sin vincular':'Unlinked'),(state.health?.items||[]).map(i=>h('option',{value:i.id},i.name)));
+    packLink.value=oldLink.itemId||'';
+    const doseUnits=h('input',{type:'number',min:1,step:1,value:oldLink.unitsPerDose||1});
+    const deduct=h('input',{type:'checkbox',checked:oldLink.autoDeduct!==false});
+    const medicationFields=medication?h('div',{class:'form'},h('label',{},locale().startsWith('es')?'Vincular objeto':'Link to Backpack item',packLink),h('label',{},locale().startsWith('es')?'Unidades por dosis':'Units per dose',doseUnits),h('label',{},deduct,locale().startsWith('es')?'Descontar existencias':'Deduct stock')):null;
     const error = h('p', { class: 'form-error', role: 'alert' });
 
     function syncVisibility() {
@@ -311,10 +341,11 @@ export function createCalendarView({ store, weather }) {
         rrule = buildRRule({ freq: repeat.value === 'BIWEEKLY' ? 'WEEKLY' : repeat.value, interval, byday: ['WEEKLY', 'BIWEEKLY'].includes(repeat.value) ? [...chosenDays] : null, count: rule?.count ?? null, until: until.value || null, exdates: rule?.exdates ?? [], exbefore: rule?.exbefore ?? null });
       }
 
-      await store.upsert('events', {
-        ...(event ?? {}), title: name, starts_at: toIso(date.value, start.value, isAllDay), ends_at, all_day: isAllDay,
-        color, notes: notes.value.trim() || null, rrule,
-      });
+      const updated={...(event??{}),title:name,starts_at:toIso(date.value,start.value,isAllDay),ends_at,all_day:isAllDay,color,notes:notes.value.trim()||null,rrule};
+      if(medication){
+        const n=Number(doseUnits.value);if(!Number.isSafeInteger(n)||n<1){error.textContent='Invalid units per dose';return;}
+        await store.commitBatch([{kind:'upsert',table:'events',row:updated},{kind:'upsert',table:'settings',row:{key:scheduleKey(event.id),value:{...oldLink,v:1,itemId:packLink.value||null,unitsPerDose:n,autoDeduct:deduct.checked}}}]);
+      }else await store.upsert('events',updated);
       sheet.close();
       toast(isEdit ? 'Event saved' : 'Event added');
     }
@@ -391,7 +422,7 @@ export function createCalendarView({ store, weather }) {
         h('label', { for: 'ev-repeat' }, 'Repeats'), repeat, repeatBlock,
         isEdit && event.rrule ? h('p', { class: 'hint' }, 'Changes apply to every repeat.') : null,
         h('label', {}, 'Colour'), h('div', { class: 'swatches' }, swatches),
-        h('label', { for: 'ev-notes' }, 'Notes'), notes,
+        h('label', { for: 'ev-notes' }, 'Notes'), notes,medicationFields,
         event?.source === 'ics' ? h('p', { class: 'hint' }, 'Imported event: importing the same file again will overwrite your changes.') : null,
         error, h('button', { type: 'submit', class: 'visually-hidden' }, 'Save')),
       footer: [
@@ -459,7 +490,7 @@ export function createCalendarView({ store, weather }) {
   let queued = false;
   store.subscribe((e) => {
     if (e.type !== 'change' || queued) return;
-    if (e.tables && !e.tables.some((t) => ['events', 'settings'].includes(t))) return;
+    if (e.tables && !e.tables.some((t) => ['events', 'settings','items'].includes(t))) return;
     queued = true;
     requestAnimationFrame(async () => { queued = false; await load(); render(); });
   });

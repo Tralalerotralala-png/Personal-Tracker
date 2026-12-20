@@ -171,6 +171,7 @@ export function mergeSkyAndZodiacEvents(now,calculated,{timezone=null,skyLimit=4
    if(index>=0)sky[index]=event;
   }
  }
+ sky.sort((a,b)=>a.date.localeCompare(b.date)||(a.at||'').localeCompare(b.at||''));
  // Always give the next Sun and Moon sign changes a place, then stations.
  const zodiac=[];
  for(const kind of ['zodiac-sun','zodiac-moon']){const e=future.find(e=>e.kind===kind);if(e)zodiac.push(e);}

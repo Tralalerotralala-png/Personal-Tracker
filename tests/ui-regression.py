@@ -183,7 +183,10 @@ for width,height in [(390,844),(1280,900)]:
             const body=document.createElement('div');body.className='widget-body';
             widget.append(body);document.body.append(widget);
             const instance=mountWidget('mud',body,{weather,store,interactive:true});
-            await new Promise(resolve=>setTimeout(resolve,130));
+            const deadline=performance.now()+5000;
+            while(!body.querySelector('.w-weather-place') && performance.now()<deadline){
+              await new Promise(resolve=>requestAnimationFrame(resolve));
+            }
             const city=body.querySelector('.w-weather-place');
             const icon=body.querySelector('.w-weather-glyph');
             results.push({width,text:city?.textContent,whitespace:city?getComputedStyle(city).whiteSpace:null,
@@ -579,6 +582,32 @@ for width,height in [(390,844),(1280,900)]:
             assert x and 0<=x["x"]<width and x["x"]+x["width"]<=width+3,"Active mobile tab not revealed"
             page.evaluate("location.hash='#overview'")
         page.locator(".overview .widget").first.wait_for(state="visible",timeout=10000)
+        # End-to-end pharmacy stock: use, calendar record, undo, and exact refund.
+        page.evaluate("location.hash='#inventory'")
+        page.locator('.inventory:not([hidden]) .fab').click()
+        page.locator('#it-name').fill('Example tablet stock test')
+        page.locator('#it-cat').select_option('c0000000-0000-4000-8000-000000000007')
+        page.locator('#it-qty').fill('10')
+        page.locator('#it-qty').dispatch_event('change')
+        page.locator('dialog.sheet[open] .sheet-foot .btn.primary').click()
+        item=page.locator('.inventory .pack-use-wrap').filter(has_text='Example tablet stock test')
+        item.wait_for(state='visible',timeout=10000)
+        assert 'quantity 10' in item.locator('.tile').get_attribute('aria-label')
+        item.get_by_role('button',name='Use',exact=True).click()
+        page.wait_for_function("()=>[...document.querySelectorAll('.inventory .tile')].some(e=>e.getAttribute('aria-label')?.includes('Example tablet stock test')&&e.getAttribute('aria-label')?.includes('quantity 9'))")
+        page.evaluate("location.hash='#calendar'")
+        page.locator('.calendar:not([hidden]) .cal-month-nav').get_by_role('button',name='Today',exact=True).click()
+        today_cell=page.locator('.calendar .cal-day.today')
+        today_cell.locator('.cal-health-count').wait_for(state='visible',timeout=10000)
+        today_cell.click()
+        usage=page.locator('dialog.sheet[open] .day-health-host .health-dose').filter(has_text='Example tablet stock test')
+        usage.get_by_role('button',name='Undo',exact=True).click()
+        usage.wait_for(state='detached',timeout=10000)
+        page.keyboard.press('Escape')
+        page.evaluate("location.hash='#inventory'")
+        page.wait_for_function("()=>[...document.querySelectorAll('.inventory .tile')].some(e=>e.getAttribute('aria-label')?.includes('Example tablet stock test')&&e.getAttribute('aria-label')?.includes('quantity 10'))")
+        page.evaluate("location.hash='#overview'")
+        page.locator(".overview .widget").first.wait_for(state="visible",timeout=10000)
         # Search must read the real locations table, not a missing "places" table.
         page.locator(".pixel-search-toggle").click()
         page.locator(".global-search-input").fill("Headlamp")
@@ -628,7 +657,10 @@ for width,height in [(390,844),(1280,900)]:
         assert controller.evaluate("el=>el.complete&&el.naturalWidth===72")
         icons=page.locator(".media-category-tabs .media-pixel-icon svg.sprite-stacked-asset")
         assert icons.count()==3
-        assert icons.first.evaluate("""el=>{
+        # Measure the resting transform away from the category hover animation.
+        page.mouse.move(1, 1)
+        page.wait_for_function("""() => {
+          const el=document.querySelector('.media-category-tabs .media-pixel-icon svg.sprite-stacked-asset');
           const t=getComputedStyle(el).transform;
           if(t==='none')return true;
           const m=new DOMMatrix(t);

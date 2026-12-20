@@ -127,3 +127,7 @@ Weather, ground mud modeling, UV index, and Calendar scheduling share one color-
 ### Verify both owner-lock controls
 
 Section 8 establishes the owner identity; rerun Section 7, disable public sign-ups in Supabase Authentication, and set `ALLOW_NEW_USER: false` in the app. The client flag does not change Supabase Auth. Check Settings → Account and sync → Owner lock and Diagnostics; a successful owner RPC does not prove the Auth signup toggle was disabled.
+
+### Cloud maintenance
+
+Free-tier Supabase projects may pause after inactivity; monitor project availability and the existing keep-alive workflow. Email OTP sending is rate-limited by the provider and mail configuration, so avoid repeated resend attempts and check the Auth dashboard if delivery fails. Periodically export a Portable Archive and store it securely; restore-test backups on an isolated device. General exports may contain sensitive information and are not automatically encrypted.
