@@ -657,7 +657,10 @@ for width,height in [(390,844),(1280,900)]:
         assert controller.evaluate("el=>el.complete&&el.naturalWidth===72")
         icons=page.locator(".media-category-tabs .media-pixel-icon svg.sprite-stacked-asset")
         assert icons.count()==3
-        assert icons.first.evaluate("""el=>{
+        # Measure the resting transform away from the category hover animation.
+        page.mouse.move(1, 1)
+        page.wait_for_function("""() => {
+          const el=document.querySelector('.media-category-tabs .media-pixel-icon svg.sprite-stacked-asset');
           const t=getComputedStyle(el).transform;
           if(t==='none')return true;
           const m=new DOMMatrix(t);

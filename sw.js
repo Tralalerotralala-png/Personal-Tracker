@@ -51,6 +51,7 @@ const PRECACHE = [
   './js/data/library-sync.js',
   './js/data/library-wiki-fetch.js',
   './js/data/media-covers.js',
+  './js/data/cover-storage.js',
   './js/data/app-data.js',
   './js/data/backup.js',
   './js/data/portable-archive.js',
