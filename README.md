@@ -4,11 +4,12 @@ Offline-first, single-owner web dashboard built with vanilla JavaScript, CSS, an
 
 ## Features
 
-- **Dashboard:** Configurable widget grid, themes, and optional Classic pixel, Kubai layered, or minimal navigation and dashboard icons.
-- **Inventory & Media Library:** Track items, locations, photos, games, books, films, albums, and optional cloud-backed audio or game saves.
-- **Calendar & Tracking:** Recurring events, ICS import, reminders, medication schedules, expenses, notes, and a passphrase-encrypted journal.
-- **Weather & Calendar Clock:** Unified color-coded 24-hour weather clock linking hourly sky/rain, UV index, ground mud modeling, 7-day forecasts, and Calendar events across full views and widgets.
-- **Offline & Desktop:** Installable PWA with local storage; optional read-only Wallpaper Engine bundle.
+- **Dashboard:** Configurable widget grid, themes, per-module tab visibility toggles, and optional Classic pixel, Kubai layered, or minimal navigation and dashboard icons.
+- **Inventory & Media Library:** Track items, low-stock restock list, printable deep-linked box labels (`#inventory?place=<id>`), photos, games, books, films, albums, and optional cloud-backed audio or game saves.
+- **Calendar & Tracking:** Recurring events, ICS import, reminders, habit strength scoring, medication schedules, currency-isolated budgets & rules, notes, and a v4 passphrase-encrypted journal.
+- **Weather, Feed & Clock:** Color-coded 24h weather clock, 5-segment EPA AQI meter (full view + Weather widget) & NWP model selector, OPML 2.0 + conditional ETag feeds, and `.tar.gz` compressed portable backups.
+- **Shortcuts & Command Palette:** `Ctrl/⌘+K` command palette & search, `Ctrl/⌘+Shift+K` quick capture, `Alt+1–9` opens a nav section, `j`/`k`/`m`/`s`/`v` feed triage, `?` lists shortcuts.
+- **Offline & Desktop:** Installable PWA with pinned offline dependencies; optional read-only Wallpaper Engine & Lively Wallpaper bundle.
 
 See [setup and design guide](SETUP.md#8-design-and-architecture) for the visual system, 24-hour weather clock grammar, and architecture specification.
 
@@ -48,10 +49,16 @@ See [Animation toolkit](docs/animation-toolkit.md) and [agent instructions](AGEN
 - General IndexedDB storage and JSON/TAR exports are not encrypted at rest.
 - The encrypted journal uses client-side AES-GCM with PBKDF2; forgotten passphrases cannot be recovered.
 - Cloud deployments must configure Row Level Security and single-owner policies as described in [SETUP.md](SETUP.md).
+- Report vulnerabilities privately. See [SECURITY.md](SECURITY.md).
+
+## Support
+
+If you find my open-source tools and projects useful, you can support ongoing development on [Ko-fi](https://ko-fi.com/jukenews). Donations are completely optional and never required.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The locally bundled [Kubai Icons](https://github.com/kubai087/kubai-icons) subset retains its separate MIT copyright and permission notice in [`js/ui/kubai-icons.js`](js/ui/kubai-icons.js). Previously distributed versions remain subject to their original license.
+MIT. See [LICENSE](LICENSE). You may use, modify, and redistribute this project in any form, including commercial and closed-source products, if you keep that notice. The locally bundled [Kubai Icons](https://github.com/kubai087/kubai-icons) subset retains its separate MIT copyright and permission notice in [`js/ui/kubai-icons.js`](js/ui/kubai-icons.js). Previously distributed versions remain subject to their original license.
+
 
 ## Repository map
 

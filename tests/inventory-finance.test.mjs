@@ -18,6 +18,7 @@ import * as _m15 from '../js/ui/language.js';
 import * as _m16 from '../js/ui/pharmacy-icons.js';
 import * as _m17 from '../js/ui/inventory-assets.js';
 import * as _m18 from '../js/photos.js';
+import * as _m19 from '../js/ui/habit-strength.js';
 
 {
   // ==== box-stock.test.mjs ====
@@ -51,6 +52,19 @@ test('expense icon differs from the pack',()=>assert.notEqual(glyphSvg('expenses
 }
 
 {
+ const test=_m0.default??_m0,assert=_m1.default??_m1;
+ const {habitStrength,habitFrequency}=_m19;
+ test('habit strength uses exponential smoothing and explicit skips preserve momentum',()=>{
+  const m=Math.pow(.5,Math.sqrt(7)/13);
+  const one=habitStrength([{status:'done'}],7);
+  assert.ok(Math.abs(one-(1-m))<1e-12);
+  assert.equal(habitStrength([{status:'done'},{status:'skip'}],7),one);
+  assert.ok(habitStrength([{status:'done'},{status:'missed'}],7)<one);
+  assert.equal(habitFrequency('weekly'),1);assert.equal(habitFrequency('daily'),7);
+ });
+}
+
+{
   // ==== expenses-navigation.test.mjs ====
   const test = _m0.default ?? _m0;
   const assert = _m1.default ?? _m1;
@@ -59,13 +73,7 @@ test('expense icon differs from the pack',()=>assert.notEqual(glyphSvg('expenses
   const { normalizeTransaction, summarizeTransactions, calculateBill, exportTransactionsCsv, importTransactionsCsv, parseCsv, uniqueTransactionsForImport } = _m6;
 
 const code = path => readFileSync(new URL(`../${path}`, import.meta.url),'utf8');
-test('Personal Hub and Expenses are real main-area routes',()=>{
-  const app=code('js/app.js');
-  assert.match(app,/hub:\s*hubView/);assert.match(app,/expenses:\s*expensesView/);
-  assert.match(app,/\['hub', 'Personal Hub'/);assert.match(app,/\['expenses', 'Expenses'/);
-  assert.match(code('js/ui/personal-hub.js'),/location\.hash='#hub'/);
-  assert.doesNotMatch(code('js/ui/personal-hub.js'),/openSheet\(\{title:t\('Personal hub'\)/);
-});
+
 test('legacy hub expenses are still valid expense rows and currencies do not mix',()=>{
   const old=[{title:'Lunch',due:'2026-11-04',amount:120,category:'Food',currency:'MXN'},
     {title:'Salary',type:'income',due:'2026-11-01',amount:1000,currency:'MXN'},

@@ -30,11 +30,13 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     category: null,
     rarities: new Set(),
     lostOnly: false,
+    lowStockOnly: false,
     placeId: null, // a place id, or 'none' for "no place"
     sort: 'newest',
-    display: localStorage.getItem('tracker-pack-display') || 'grid',
-    showMax: localStorage.getItem('tracker-pack-show-max') !== 'false',
+    display: readPreference('tracker-pack-display','grid'),
+    showMax: readPreference('tracker-pack-show-max','true') !== 'false',
   };
+  function readPreference(key,fallback){try{return localStorage.getItem(key)||fallback;}catch{return fallback;}}
   let data = { items: [], locations: [], categories: [], rarityLabels: DEFAULT_SETTINGS.rarity_labels, tracking: {}, categoryDefaults: {} };
 
   let health={events:[],schedules:{},logs:[],readings:[]};
@@ -86,10 +88,19 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     return parts.length ? h('span', { class: 'track-summary' }, parts) : null;
   };
 
+  function isLowStock(item) {
+    const meta = metaOf(item);
+    const min = meta.low_stock_threshold;
+    const lowQty = Number.isFinite(Number(min)) ? (item.quantity || 0) <= Number(min) : (item.quantity || 0) <= 1;
+    const expired = Boolean(meta.expiration_date && meta.expiration_date <= new Date().toISOString().slice(0, 10));
+    return lowQty || expired;
+  }
+
   function passes(item, allowedPlaces) {
     if (state.category && item.category_id !== state.category) return false;
     if (state.rarities.size && !state.rarities.has(item.rarity)) return false;
     if (state.lostOnly && !item.is_lost) return false;
+    if (state.lowStockOnly && !isLowStock(item)) return false;
     if (state.placeId === 'none') {
       const known = item.location_id && data.locations.some((l) => l.id === item.location_id);
       if (known) return false;
@@ -103,6 +114,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     const cat = catById().get(item.category_id);
     const meta = metaOf(item);
     const box = h('span', { class: cls, html: itemAsset(item.name,cat,meta) || pixelIconSvg(item.icon_seed || item.id, { color: cat?.color || FALLBACK_COLOR, style:spriteStyle() }) });
+    if(meta.photo_thumb){const [a,b]=meta.photo_thumb.split(',');box.style.background=`linear-gradient(145deg,#${a},#${b})`;}
     if (item.photo_path && inventoryPreset(meta.icon_preset) === 'auto') {
       photos.urlFor(item).then((url) => {
         if (url && box.isConnected !== false) box.replaceChildren(h('img', { src: url, alt: '', loading: 'lazy' }));
@@ -239,6 +251,25 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
     questsEl.replaceChildren(...blocks);
   }
 
+  function openRestockSheet() {
+    const due = data.items.filter(isLowStock);
+    const es = language() === 'es';
+    const list = h('div', { class: 'restock-list' });
+    function draw() {
+      const rows = data.items.filter(isLowStock);
+      list.replaceChildren(...(rows.length ? rows.map((item) => h('div', { class: 'row-item restock-row' },
+        h('span', { class: 'row-text' }, h('strong', {}, item.name), h('small', { class: 'hint' }, `${item.quantity} · ${pathOf(item)}`)),
+        h('button', { class: 'btn small primary', type: 'button', onclick: async () => {
+          const updated = await store.upsert('items', { ...item, quantity: (item.quantity || 0) + 1 });
+          data.items = data.items.map((x) => x.id === updated.id ? updated : x);
+          draw(); renderAll();
+          toast(es ? `Reabastecido: ${item.name}` : `Restocked ${item.name}`);
+        } }, '+1'))) : [h('p', { class: 'hint' }, es ? 'No hay artículos con bajo inventario.' : 'No low-stock or expired items right now.')]));
+    }
+    draw();
+    openSheet({ title: es ? `Lista de reposición (${due.length})` : `Restock list (${due.length})`, body: list });
+  }
+
   function renderFilters() {
     const chip = (label, active, onclick, extra = {}) => h('button', {
       class: `chip${active ? ' on' : ''} ${extra.cls ?? ''}`, type: 'button', 'aria-pressed': String(active), onclick,
@@ -254,7 +285,8 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
         if (state.rarities.has(r)) state.rarities.delete(r); else state.rarities.add(r);
         renderAll();
       }, { cls: `r-${r}` })),
-      chip('Lost only', state.lostOnly, () => { state.lostOnly = !state.lostOnly; renderAll(); }, { cls: 'lostchip' }));
+      chip('Lost only', state.lostOnly, () => { state.lostOnly = !state.lostOnly; renderAll(); }, { cls: 'lostchip' }),
+      chip(language() === 'es' ? 'Bajo stock' : 'Low stock', state.lowStockOnly, () => { state.lowStockOnly = !state.lowStockOnly; renderAll(); }));
 
     const placeChip = state.placeId
       ? h('button', { class: 'chip on place-chip', type: 'button', onclick: () => { state.placeId = null; renderAll(); } },
@@ -266,7 +298,9 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
       try { localStorage.setItem('tracker-pack-show-max', String(state.showMax)); } catch {}
       renderFilters(); renderResults();
     });
-    replace(filtersEl, catRow, rarityRow, h('div', { class: 'filter-foot' }, maxToggle, placeChip),isPharmacyCategory(catById().get(state.category))?h('div',{class:'inline-actions'},(()=>{const p=dailyMedicationProgress(health,new Date().toLocaleDateString('sv-SE'));return h('small',{},tr("Today's doses: ",'Dosis de hoy: ')+p.taken+'/'+p.total);})(),h('button',{class:'btn small',type:'button',onclick:()=>openMedications(store)},tr('Medications & health','Medicamentos y salud'))):null);
+    const restockBtn = h('button', { class: 'btn small', type: 'button', onclick: openRestockSheet },
+      language() === 'es' ? 'Reponer' : 'Restock list');
+    replace(filtersEl, catRow, rarityRow, h('div', { class: 'filter-foot' }, maxToggle, restockBtn, placeChip),isPharmacyCategory(catById().get(state.category))?h('div',{class:'inline-actions'},(()=>{const p=dailyMedicationProgress(health,new Date().toLocaleDateString('sv-SE'));return h('small',{},tr("Today's doses: ",'Dosis de hoy: ')+p.taken+'/'+p.total);})(),h('button',{class:'btn small',type:'button',onclick:()=>openMedications(store)},tr('Medications & health','Medicamentos y salud'))):null);
   }
 
   function sorted(items) {
@@ -305,7 +339,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
   }
 
   function clearFilters() {
-    Object.assign(state, { category: null, lostOnly: false, placeId: null, q: '' });
+    Object.assign(state, { category: null, lostOnly: false, lowStockOnly: false, placeId: null, q: '' });
     state.rarities.clear();
     searchInput.value = '';
     renderAll();
@@ -743,7 +777,7 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
 
   const tabItems = h('button', { class: 'seg on', type: 'button', onclick: () => { state.pane = 'items'; renderPane(); } }, 'Items');
   const tabPlaces = h('button', { class: 'seg', type: 'button', onclick: () => { state.pane = 'places'; renderPane(); } }, 'Places');
-  const displaySelect = h('select', { class: 'sort-select', 'aria-label': 'Inventory view', onchange: e => { state.display = e.target.value; localStorage.setItem('tracker-pack-display', state.display); renderResults(); } },
+  const displaySelect = h('select', { class: 'sort-select', 'aria-label': 'Inventory view', onchange: e => { state.display = e.target.value; try{localStorage.setItem('tracker-pack-display', state.display);}catch{toast(t('Could not save device preference'));} renderResults(); } },
     ...[['grid','Grid view'],['list','List view']].map(([value,label]) => h('option', { value, selected: state.display === value }, label)));
   const sortSelect = h('select', { class: 'sort-select', 'aria-label': 'Sort items', onchange: (e) => { state.sort = e.target.value; renderResults(); } },
     [['newest', 'Newest'], ['name', 'Name'], ['rarity', 'Rarity'], ['place', 'Place']]
@@ -788,8 +822,10 @@ export function createInventoryView({ store, photos, auth = null, config = {} })
 
   async function show() {
     await refresh(); renderPane();
-    const id=sessionStorage.getItem('tracker-open-item');
-    if(id){sessionStorage.removeItem('tracker-open-item');const item=data.items.find(i=>i.id===id);if(item)openItemSheet(item);}
+    let placeId;try{placeId=sessionStorage.getItem('tracker-open-place');if(placeId)sessionStorage.removeItem('tracker-open-place');}catch{}
+    if(placeId){state.pane='items';state.placeId=placeId;renderAll();renderPane();}
+    let id;try{id=sessionStorage.getItem('tracker-open-item');if(id)sessionStorage.removeItem('tracker-open-item');}catch{}
+    if(id){const item=data.items.find(i=>i.id===id);if(item)openItemSheet(item);}
   }
   return {
     el,

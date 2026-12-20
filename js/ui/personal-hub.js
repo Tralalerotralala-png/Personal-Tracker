@@ -7,6 +7,7 @@ import { uuid } from '../data/util.js';
 import { TRACKING_KEY, itemFields, categoryFields, attentionFor } from '../data/tracking.js';
 import { groupByDay, addDaysKey, startParts } from '../calendar/recurrence.js';
 import { t, locale, categoryLabel } from './language.js';
+import {habitStrength,habitFrequency} from './habit-strength.js';
 const TYPES = ['task','note','expense'];
 const keyFor = (type, id) => `hub_${type}:${id}`;
 const dateNow=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
@@ -185,10 +186,18 @@ function buildPersonalHub({store, host}) {
       ...taskBar,
       ...rows.map(row=>h('div',{class:'hub-row'},
         singular==='task'?h('input',{type:'checkbox',checked:Boolean(row.done),title:'Complete task',onchange:async e=>{
-          const next=e.target.checked&&row.repeat!=='none' ? { ...row,due:nextDate(row.due,row.repeat),done:false } : {...row,done:e.target.checked};
+          const completed=e.target.checked;
+          const history=Array.isArray(row.habitHistory)?row.habitHistory.slice(-1000):[];
+          if(row.repeat&&row.repeat!=='none')history.push({date:row.due||dateNow(),status:completed?'done':'missed'});
+          const next=completed&&row.repeat!=='none' ? {...row,due:nextDate(row.due,row.repeat),done:false,habitHistory:history} : {...row,done:completed,habitHistory:history};
           await store.setSetting(keyFor(singular,row.id),next);await reload();
         }}):null,
-        h('div',{class:'hub-row-text'},h('b',{},row.title),h('small',{},singular==='expense'?`${Number(row.amount).toLocaleString(locale(),{style:'currency',currency:row.currency||'MXN'})} · ${fmtDate(row.due)}`:singular==='note'?row.body?.slice(0,90):fmtDate(row.due))),
+        h('div',{class:'hub-row-text'},h('b',{},row.title),h('small',{},singular==='expense'?`${Number(row.amount).toLocaleString(locale(),{style:'currency',currency:row.currency||'MXN'})} · ${fmtDate(row.due)}`:singular==='note'?row.body?.slice(0,90):fmtDate(row.due)),
+          singular==='task'&&row.repeat&&row.repeat!=='none'?h('small',{class:'habit-strength'},`${es?'Racha':'Habit strength'} · ${Math.round(habitStrength(row.habitHistory,habitFrequency(row.repeat))*100)}%`):null),
+        singular==='task'&&row.repeat&&row.repeat!=='none'&&!row.done?h('button',{class:'btn small ghost',type:'button',onclick:async()=>{
+          const history=Array.isArray(row.habitHistory)?row.habitHistory.slice(-1000):[];history.push({date:row.due||dateNow(),status:'skip'});
+          await store.setSetting(keyFor(singular,row.id),{...row,due:nextDate(row.due,row.repeat),done:false,habitHistory:history});await reload();
+        }},es?'Omitir':'Skip'):null,
         button('Edit',()=>editor(singular,row)))),
       !rows.length?empty('No entries yet. Select Add to create one.'):null];
   }
@@ -201,8 +210,8 @@ function buildPersonalHub({store, host}) {
       ...hub.task.map(x=>({type:'Task',title:x.title,detail:x.body||'',deepLink:{target:'hub',kind:'task',id:x.id}})),
       ...hub.note.map(x=>({type:'Note',title:x.title,detail:x.body||'',deepLink:{target:'hub',kind:'note',id:x.id}})),
       ...hub.expense.map(x=>({type:'Expense',title:x.title,detail:x.category||'',deepLink:{target:'expenses',kind:'expense',id:x.id}})),
-      ...(Array.isArray(gamesLibrary?.games)?gamesLibrary.games:[]).map(x=>({type:'Game',title:x.title,detail:x.platform||'',deepLink:{target:'games',kind:'game',id:x.id}})),
-      ...['books','films','albums'].flatMap(kind=>(Array.isArray(otherMedia?.[kind])?otherMedia[kind]:[]).map(x=>({type:kind==='books'?'Book':kind==='films'?'Film':'Album',title:x.title,detail:x.creator||'',deepLink:{target:'games',kind,id:x.id}})))
+      ...(Array.isArray(gamesLibrary?.games)?gamesLibrary.games:[]).map(x=>({type:'Game',title:x.title,detail:x.platform||'',deepLink:{target:'library',kind:'game',id:x.id}})),
+      ...['books','films','albums'].flatMap(kind=>(Array.isArray(otherMedia?.[kind])?otherMedia[kind]:[]).map(x=>({type:kind==='books'?'Book':kind==='films'?'Film':'Album',title:x.title,detail:x.creator||'',deepLink:{target:'library',kind,id:x.id}})))
     ];
     function openResult(row){
       if(row.itemId){try{sessionStorage.setItem('tracker-open-item',row.itemId);}catch{};location.hash='#inventory';return;}

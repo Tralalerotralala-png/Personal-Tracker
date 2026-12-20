@@ -32,6 +32,7 @@ export function trackMeta(meta = {}) {
     unit_label: typeof meta.unit_label==='string'?meta.unit_label:'',
     track_consumption: meta.track_consumption===true,
     auto_deduct_stock: meta.auto_deduct_stock!==false,
+    photo_thumb: typeof meta.photo_thumb==='string'&&/^[0-9a-f]{6},[0-9a-f]{6}$/i.test(meta.photo_thumb)?meta.photo_thumb:null,
   };
 }
 export function attentionFor(item, meta, defaults, now = new Date()) {

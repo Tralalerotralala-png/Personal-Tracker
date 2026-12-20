@@ -842,3 +842,7 @@ COMMIT;
 -- SELECT has_function_privilege('authenticated', 'public.tracker_account_allowed()', 'EXECUTE'); -- expected true
 -- SELECT schemaname, tablename, policyname, permissive, cmd
 --   FROM pg_policies WHERE policyname = 'tracker_private_owner' ORDER BY schemaname, tablename;
+
+-- Owner authorization and public signup are separate controls. After Section 8
+-- and Section 7, disable public signups in Supabase Authentication settings and
+-- set ALLOW_NEW_USER=false in the client. The owner RPC cannot verify that Auth toggle.

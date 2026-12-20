@@ -1,7 +1,27 @@
 // Interface language: Spanish uses Mexican vocabulary. No external translation service.
-export const language = () => localStorage.getItem('tracker-language') === 'es' ? 'es' : 'en';
+export const language = () => {try{return localStorage.getItem('tracker-language')==='es'?'es':'en';}catch{return globalThis.document?.documentElement?.lang?.startsWith('es')?'es':'en';}};
 export const locale = () => language() === 'es' ? 'es-MX' : 'en-US';
 const pairs = [
+ ['Could not save navigation order','No se pudo guardar el orden de navegación'],
+ ['Owner lock','Bloqueo de propietario'],
+ ['Local mode — not applicable','Modo local — no aplica'],
+ ['New user sign-up is enabled in this app. Finish Section 8, disable public sign-ups in Supabase Auth, and set ALLOW_NEW_USER: false.','El registro de usuarios está habilitado en esta app. Completa la sección 8, deshabilita los registros públicos en Supabase Auth y configura ALLOW_NEW_USER: false.'],
+ ['Owner authorization was previously verified; reconnect to check the current lock.','La autorización del propietario se verificó anteriormente; vuelve a conectarte para comprobar el bloqueo actual.'],
+ ['Owner lock could not be verified. Check Section 8 and disable public sign-ups in Supabase Auth.','No se pudo verificar el bloqueo de propietario. Revisa la sección 8 y deshabilita los registros públicos en Supabase Auth.'],
+ ['Verified single-owner lock active (owner RPC). Confirm public sign-ups are disabled in Supabase Auth.','Bloqueo de propietario único verificado (RPC). Confirma que los registros públicos estén deshabilitados en Supabase Auth.'],
+ ['Could not save device preference','No se pudo guardar la preferencia del dispositivo'],
+ ['Could not open preview. Allow pop-ups and try again.','No se pudo abrir la vista previa. Permite las ventanas emergentes e inténtalo de nuevo.'],
+ ['Preview in a browser','Vista previa en el navegador'],
+ ['An older edit was kept only on this device — review in Sync','Se conservó una edición anterior solo en este dispositivo — revísala en Sincronización'],
+ ['Review conflicts','Revisar conflictos'],['Dismiss','Descartar aviso'],['conflicts','conflictos'],
+ ['Conflict details unavailable.','No se pudieron obtener los detalles de los conflictos.'],
+ ['These device-only recovery copies are not synced. Export them before clearing if you need the old edits.','Estas copias de recuperación solo están en este dispositivo. Expórtalas antes de borrarlas si necesitas las ediciones anteriores.'],
+ ['Export conflicting edits','Exportar ediciones en conflicto'],['Could not export conflicting edits','No se pudieron exportar las ediciones en conflicto'],
+ ['Clear reviewed conflicts?','¿Borrar conflictos revisados?'],['Clear reviewed conflicts','Borrar conflictos revisados'],
+ ['This permanently deletes the displayed recovery copies on this device. Export them first if needed.','Esto borra permanentemente las copias de recuperación mostradas en este dispositivo. Expórtalas primero si es necesario.'],
+ ['Reviewed conflicts cleared','Conflictos revisados borrados'],['Could not clear conflicts','No se pudieron borrar los conflictos'],
+ ['Server kept a newer version','El servidor conservó una versión más reciente'],
+ ['Could not save navigation order','No se pudo guardar el orden de navegación'],
  ['Account and sync','Cuenta y sincronización'],['Supabase URL','URL de Supabase'],
  ['Publishable / anon key','Clave publicable / anónima'],['Save and reload','Guardar y recargar'],
  ['Clear saved connection','Borrar conexión guardada'],['Cloud connection (configured in this browser)','Conexión a la nube (configurada en este navegador)'],

@@ -24,10 +24,16 @@ export function readRuntimeConfig() {
     const raw = localStorage.getItem(RUNTIME_CONFIG_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return isRealConfig(parsed) ? parsed : null;
+    return isRealConfig(parsed) ? {...parsed,ALLOW_NEW_USER:parsed.ALLOW_NEW_USER===true} : null;
   } catch {
     return null;
   }
+}
+
+function decodeJwtPayload(segment) {
+  const body = String(segment).replace(/-/g, '+').replace(/_/g, '/');
+  const padded = body + '='.repeat((4 - (body.length % 4)) % 4);
+  return JSON.parse(atob(padded));
 }
 
 // Keep options when editing the same connection; never copy flags to a new project.
@@ -44,8 +50,7 @@ export function saveRuntimeConfig(cfg = {}) {
   let isPublic=/^sb_publishable_[A-Za-z0-9_-]+$/.test(key);
   if(!isPublic&&key.split('.').length===3){
     try{
-      const seg=key.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
-      const payload=JSON.parse(atob(seg.padEnd(Math.ceil(seg.length/4)*4,'=')));
+      const payload=decodeJwtPayload(key.split('.')[1]);
       isPublic=payload.role==='anon';
     }catch{}
   }
@@ -69,13 +74,19 @@ export function clearRuntimeConfig() {
   try { localStorage.removeItem(CLOUD_CONFIG_MARKER); } catch {}
 }
 
+export function shouldLoadLocalConfigFile(hostname = globalThis.location?.hostname ?? '') {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname === '[::1]';
+}
+
 async function loadConfig() {
   const runtime = readRuntimeConfig();
   if (runtime) return runtime;
-  if(['localhost','127.0.0.1'].includes(globalThis.location?.hostname)) try {
-    const localMod = await import(new URL('../../config.local.js', import.meta.url).href);
-    if (isRealConfig(localMod.CONFIG)) return localMod.CONFIG;
-  } catch {}
+  if (shouldLoadLocalConfigFile()) {
+    try {
+      const localMod = await import(new URL('../../config.local.js', import.meta.url).href);
+      if (isRealConfig(localMod.CONFIG)) return localMod.CONFIG;
+    } catch {}
+  }
   try {
     const mod = await import(new URL('../../config.js', import.meta.url).href);
     return mod.CONFIG ?? null;
@@ -173,7 +184,7 @@ export async function initData() {
   const client = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   });
-  const auth = createAuth(client, { allowNewUser: cfg.ALLOW_NEW_USER !== false });
+  const auth = createAuth(client, { allowNewUser: cfg.ALLOW_NEW_USER === true });
   const initial=await auth.getSession();
   const uid=initial?.user?.id||null;
   // No account cache is opened until the server confirms the owner.
@@ -204,4 +215,16 @@ export async function initData() {
 
 export function authorizedOfflineOwner({uid,previouslyVerified,online}){
  return Boolean(uid&&previouslyVerified===uid&&online===false);
+}
+
+// The owner RPC confirms current authorization, not the Supabase Auth signup toggle.
+export async function checkOwnerLock({mode,client,config,offlineAuthorized=false}){
+ if(mode!=='cloud')return 'local';
+ if(config?.ALLOW_NEW_USER===true)return 'signup-open';
+ if(globalThis.navigator?.onLine===false||(offlineAuthorized&&globalThis.navigator?.onLine!==true))return 'offline';
+ if(!client)return 'unverified';
+ try{
+  const {data,error}=await client.rpc('tracker_account_allowed');
+  return !error&&data===true?'verified':'unverified';
+ }catch{return 'unverified';}
 }

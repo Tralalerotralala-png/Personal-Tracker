@@ -1,5 +1,5 @@
 """No credentials and no live user data: Playwright intercepts config.js."""
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 BASE="http://127.0.0.1:8099/"
 for width,height in [(390,844),(1280,900)]:
     with sync_playwright() as p:
@@ -28,7 +28,7 @@ for width,height in [(390,844),(1280,900)]:
         # Stress asynchronous tab mounts: only the final requested view may
         # complete its navigation and hide the current screen.
         page.evaluate("""async () => {
-          for (const name of ['calendar','diary','games','hub','inventory','overview']) {
+          for (const name of ['calendar','diary','library','hub','inventory','overview']) {
             location.hash='#'+name;
             await new Promise(resolve=>setTimeout(resolve,1));
           }
@@ -37,6 +37,36 @@ for width,height in [(390,844),(1280,900)]:
         assert page.locator('main [data-view]:not([hidden])').count()==1,"Multiple tabs stayed visible after rapid navigation"
         assert page.locator('main [data-view="overview"]').is_visible(),"The latest navigation did not win"
         assert not errors,"Rapid navigation raised browser errors: "+str(errors)
+        # Every current route and the legacy Games URL must mount the real main view.
+        for route in ['inventory','mud','calendar','feed','diary','library','hub','expenses','overview']:
+            page.evaluate("route=>location.hash='#'+route",route)
+            page.locator(f'main [data-view="{route}"]:not([hidden])').wait_for(state="visible")
+            page.locator(f'.hotbar .slot[data-route="{route}"][aria-current="page"]').wait_for(state="visible")
+        page.evaluate("location.hash='#games'")
+        page.wait_for_function("()=>location.hash==='#library'")
+        page.locator('main [data-view="library"]:not([hidden])').wait_for(state="visible")
+        page.evaluate("location.hash='#overview'")
+        page.locator('main [data-view="overview"]:not([hidden])').wait_for(state="visible")
+        # Dashboard cards resolve the same individual cover records as the Library.
+        widget_covers=page.evaluate("""async()=>{
+          const {createStore}=await import('./js/data/store.js');
+          const {createMemoryAdapter}=await import('./js/data/adapters.js');
+          const {createCoverStorage}=await import('./js/data/media-covers.js');
+          const {mountWidget}=await import('./js/widgets/registry.js');
+          const store=createStore({adapter:createMemoryAdapter()});
+          const canvas=document.createElement('canvas');canvas.width=12;canvas.height=12;
+          const image=canvas.toDataURL('image/png');
+          const fields=await createCoverStorage(store).prepare({},image);
+          await store.setSetting('game_library_v1',{games:[{id:'widget-cover',title:'Widget cover',status:'Playing',lastOpened:'2026-01-01',...fields}]});
+          const hosts=['games','recent'].map(()=>document.createElement('div'));
+          const widgets=hosts.map((el,i)=>mountWidget(['games','recent'][i],el,{store}));
+          try{
+            for(let i=0;i<50&&!hosts.every(el=>el.querySelector('img'));i++)await new Promise(r=>setTimeout(r,20));
+            return hosts.every(el=>el.querySelector('img')?.getAttribute('src')===image);
+          }finally{widgets.forEach(w=>w.destroy());}
+        }""")
+        assert widget_covers,"Dashboard game widgets lost the uploaded cover reference"
+
         # Songbridge adaptation: imported song metadata lands in Albums without
         # touching existing ratings, notes, shelves or requiring provider login.
         songbridge_ui=page.evaluate("""async () => {
@@ -432,19 +462,67 @@ for width,height in [(390,844),(1280,900)]:
         assert page.evaluate("document.activeElement.id")=="main","Skip link did not move keyboard focus to main content"
         # The global Library route uses a combined books/vinyl icon;
         # Games inside Library uses its distinct controller icon.
-        library_nav=page.locator('.slot[data-route="games"] img.library-nav-art')
+        library_nav=page.locator('.hotbar .slot[data-route="library"] .library-nav-art')
         assert library_nav.count()==1
         assert library_nav.evaluate("el=>el.complete&&el.naturalWidth===72")
+        bounds=library_nav.bounding_box()
+        limit=28 if width<=480 else 36
+        expected=25 if width<=480 else 32
+        assert bounds and 0<bounds['width']<=limit and 0<bounds['height']<=limit,bounds
+        assert abs(bounds['width']-expected)<=1 and abs(bounds['height']-expected)<=1,bounds
+        reference=page.locator('.hotbar .slot[data-route="calendar"] .slot-icon svg').bounding_box()
+        assert reference and all(abs(bounds[k]-reference[k])<=1 for k in ('width','height')),(bounds,reference)
+        # Exercise the real navigation controller with a quota-failing storage write.
+        nav_failure=page.evaluate("""() => {
+          const nav=document.querySelector('.hotbar');
+          const routes=()=>[...nav.children].map(el=>el.dataset.route);
+          const before=routes();
+          const [from,to]=before;
+          const setItem=Storage.prototype.setItem;
+          const errors=[];
+          const onError=e=>errors.push(e.message);
+          window.addEventListener('error',onError);
+          const move=(a,b)=>window.dispatchEvent(new CustomEvent('tracker-nav-change',{detail:{from:a,to:b}}));
+          let changed,restored;
+          try {
+            Storage.prototype.setItem=function(key,value){
+              if(key==='tracker-nav-order-v1')throw new DOMException('Test quota failure','QuotaExceededError');
+              return setItem.call(this,key,value);
+            };
+            move(from,to);
+            changed=routes()[0]===to&&routes()[1]===from;
+            move(from,to);
+            restored=JSON.stringify(routes())===JSON.stringify(before);
+          } finally {
+            Storage.prototype.setItem=setItem;
+            window.removeEventListener('error',onError);
+          }
+          return {changed,restored,errors};
+        }""")
+        assert nav_failure=={'changed':True,'restored':True,'errors':[]},nav_failure
+        assert page.locator('.toast').filter(has_text='Could not save navigation order').count()>=1
         # Customize a non-backpack icon, then verify it persists across reloads.
         page.locator(".top .gear").click()
         page.locator(".settings-tabs button",has_text="Appearance").click()
+        before_order=page.locator('.hotbar .slot').evaluate_all("nodes=>nodes.map(n=>n.dataset.route)")
+        page.get_by_role("button",name="Move Library earlier",exact=True).click()
+        after_order=page.locator('.hotbar .slot').evaluate_all("nodes=>nodes.map(n=>n.dataset.route)")
+        assert after_order.index('library')==before_order.index('library')-1
+        assert page.evaluate("JSON.parse(localStorage.getItem('tracker-nav-order-v1'))")==after_order
+        page.get_by_role("button",name="Move Library later",exact=True).click()
+        assert page.locator('.hotbar .slot').evaluate_all("nodes=>nodes.map(n=>n.dataset.route)")==before_order
         page.get_by_role("button",name="Customize navigation icons").click()
         picker=page.locator("dialog.sheet[open]").last
-        picker.locator('select[aria-label="Section to customize"]').select_option("games")
+        picker.locator('select[aria-label="Section to customize"]').select_option("library")
+        preview=picker.locator('.nav-icon-preview > .library-nav-art')
+        preview.wait_for(state='visible')
+        page.wait_for_function("()=>{const el=document.querySelector('dialog[open] .nav-icon-preview > .library-nav-art');return el&&el.complete&&el.naturalWidth===72;}")
+        preview_bounds=preview.bounding_box()
+        assert preview_bounds and all(abs(preview_bounds[k]-76)<=1 for k in ('width','height')),preview_bounds
         picker.locator('select[aria-label="Alternate icon"]').select_option("gear")
         picker.locator('input[aria-label="Icon color"]').fill("#bc6745")
         picker.get_by_role("button",name="Save icons").click()
-        assert page.evaluate("JSON.parse(localStorage.getItem('tracker-nav-icon-choices-v1')).games.glyph")=="gear"
+        assert page.evaluate("JSON.parse(localStorage.getItem('tracker-nav-icon-choices-v1')).library.glyph")=="gear"
         # The optional Kubai modes update both the shell and Overview immediately.
         icon_style=page.locator("#st-icon-style")
         assert icon_style.input_value()=="classic"
@@ -454,7 +532,7 @@ for width,height in [(390,844),(1280,900)]:
             page.locator('.slot[data-route="calendar"] svg.kubai-'+kind).wait_for(state="attached")
             assert page.locator('.slot[data-route="expenses"] svg.kubai-'+("duotone" if style=="kubai" else "line")).count()==1
             assert page.locator('.top .gear svg.kubai-line').count()==1
-            assert page.locator('.slot[data-route="games"] .slot-icon svg.kubai-icon').count()==0,"User's custom library icon was replaced"
+            assert page.locator('.slot[data-route="library"] .slot-icon svg.kubai-icon').count()==0,"User's custom library icon was replaced"
             assert page.locator('.slot[data-route="mud"] .slot-icon svg.kubai-icon').count()==0
             assert page.locator('.slot[data-route="diary"] .slot-icon svg.kubai-icon').count()==0
             assert page.locator('.kubai-style-preview svg.kubai-icon').count()==4
@@ -486,7 +564,7 @@ for width,height in [(390,844),(1280,900)]:
         page.keyboard.press("Escape")
         page.reload(wait_until="domcontentloaded")
         page.locator(".top .gear").wait_for(timeout=25000)
-        assert "#bc6745" in page.locator('.slot[data-route="games"] .slot-icon').inner_html()
+        assert "#bc6745" in page.locator('.slot[data-route="library"] .slot-icon').inner_html()
         page.wait_for_function("()=>document.documentElement.dataset.iconStyle==='kubai'")
         assert page.locator('.slot[data-route="calendar"] svg.kubai-layered').count()==1
         # Restore classic before the remaining visual regressions.
@@ -563,13 +641,13 @@ for width,height in [(390,844),(1280,900)]:
         page.locator(".global-search-result").filter(has=page.locator("small",has_text="Section")).first.click()
         assert page.evaluate("location.hash")=="#mud","Search did not route to a section"
         # Each media collection must start without the previous shelf's filters.
-        page.evaluate("location.hash='#games'")
+        page.evaluate("location.hash='#library'")
         game_toolbar=page.locator(".games-view .media-collection-toolbar")
         game_toolbar.wait_for(state="visible",timeout=10000)
         game_bounds=game_toolbar.bounding_box()
-        assert game_toolbar.locator(".media-collection-actions button").count()==4
+        assert game_toolbar.locator(".media-collection-actions button").count()==5
         game_action_names=[x.strip() for x in game_toolbar.locator(".media-collection-actions button").all_inner_texts()]
-        assert game_action_names==["Manage shelves","Cover grid","New shelf","Add game"],game_action_names
+        assert game_action_names==["Manage shelves","Repair covers","Grid view","New shelf","Add game"],game_action_names
         assert game_toolbar.locator(".media-collection-title").count()==0
         assert game_toolbar.locator(".media-pixel-icon").count()==0
         controller=page.locator(".media-category-tabs button",has_text="Games").locator(".media-pixel-icon img.media-pixel-image")
@@ -592,13 +670,13 @@ for width,height in [(390,844),(1280,900)]:
         books_toolbar=page.locator(".media-library-view > .media-collection-toolbar")
         books_toolbar.wait_for(state="visible",timeout=10000)
         books_bounds=books_toolbar.bounding_box()
-        assert books_toolbar.locator(".media-collection-actions button").count()==4
+        assert books_toolbar.locator(".media-collection-actions button").count()==5
         assert abs(game_bounds["x"]-books_bounds["x"])<=4,(game_bounds,books_bounds)
         assert abs(game_bounds["width"]-books_bounds["width"])<=4,(game_bounds,books_bounds)
         def action_names(toolbar):
             return [s.strip() for s in toolbar.locator(".media-collection-actions button").all_inner_texts()]
         assert game_action_names[:3]==action_names(books_toolbar)[:3],(game_action_names,action_names(books_toolbar))
-        assert action_names(books_toolbar)==["Manage shelves","Cover grid","New shelf","Add book"],action_names(books_toolbar)
+        assert action_names(books_toolbar)==["Manage shelves","Repair covers","Grid view","New shelf","Add book"],action_names(books_toolbar)
         books_toolbar.locator("button",has_text="New shelf").click()
         shelf_prompt=page.locator("dialog.sheet[open]").last
         shelf_prompt.locator("input[type=text]").fill("Example comics shelf")
@@ -607,6 +685,44 @@ for width,height in [(390,844),(1280,900)]:
         shelf=page.locator(".media-library-view .game-shelf",has=page.locator("h3",has_text="Example comics shelf"))
         shelf.wait_for(state="visible",timeout=10000)
         assert shelf.locator(".media-empty-shelf").count()==1
+        expect(shelf.locator(".game-shelf-count")).to_have_text("0 books")
+        books_toolbar.locator("button",has_text="New shelf").click()
+        shelf_prompt=page.locator("dialog.sheet[open]").last
+        shelf_prompt.locator("input[type=text]").fill("Example second shelf")
+        shelf_prompt.locator("button",has_text="Save").click()
+        shelf_prompt.wait_for(state="detached")
+        shelves=page.locator(".media-library-view .game-shelf")
+        second=shelves.filter(has=page.get_by_role("heading",name="Example second shelf"))
+        handle=second.get_by_role("button",name="Reorder Example second shelf")
+        expect(handle).to_have_text("")
+        dots=handle.locator(".shelf-grip-dots")
+        expect(dots).to_have_css("opacity","0.28")
+        handle.scroll_into_view_if_needed()
+        start=handle.bounding_box()
+        end=shelf.locator(".game-shelf-head").bounding_box()
+        sx,sy=start["x"]+start["width"]/2,start["y"]+start["height"]/2
+        tx,ty=end["x"]+end["width"]/2,end["y"]+end["height"]/2
+        if width < 500:
+            touch=ctx.new_cdp_session(page)
+            touch.send("Emulation.setTouchEmulationEnabled",{"enabled":True})
+            touch.send("Input.dispatchTouchEvent",{"type":"touchStart","touchPoints":[{"x":sx,"y":sy}]})
+            touch.send("Input.dispatchTouchEvent",{"type":"touchMove","touchPoints":[{"x":tx,"y":ty}]})
+            expect(shelf).to_have_attribute("data-shelf-landing","before")
+            touch.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
+            touch.send("Emulation.setTouchEmulationEnabled",{"enabled":False})
+            touch.detach()
+        else:
+            page.mouse.move(sx,sy)
+            expect(dots).to_have_css("opacity","1")
+            assert start["width"]<=28 and start["height"]<=28
+            page.mouse.down()
+            page.mouse.move(tx,ty,steps=8)
+            expect(shelf).to_have_attribute("data-shelf-landing","before")
+            page.mouse.up()
+        expect(shelves.locator("h3")).to_have_text(["Example second shelf","Example comics shelf"])
+        handle.press("ArrowDown")
+        expect(shelves.locator("h3")).to_have_text(["Example comics shelf","Example second shelf"])
+        expect(handle).to_be_focused()
         # The new shelf manager must remove only the selected empty shelf.
         books_toolbar.get_by_role("button",name="Manage shelves",exact=True).click()
         manager=page.locator("dialog.sheet[open] .shelf-manager")
@@ -615,11 +731,15 @@ for width,height in [(390,844),(1280,900)]:
         row.get_by_role("button",name="Remove shelf",exact=True).click()
         manager.wait_for(state="detached",timeout=10000)
         shelf.wait_for(state="detached",timeout=10000)
+        expect(shelves.locator("h3")).to_have_text(["Example second shelf"])
+        books_toolbar.get_by_role("button",name="Manage shelves",exact=True).click()
+        manager.get_by_role("button",name="Remove shelf",exact=True).click()
+        manager.wait_for(state="detached")
         # No personal media is seeded on a fresh account.
         assert page.locator(".media-library-view .game-book").count()==0
         page.locator(".media-library-view > .media-collection-toolbar .btn.primary").click()
         page.locator(".media-editor input[type=text]").first.fill("Sample Illustrated Book")
-        page.locator(".media-editor input[type=number]").fill("7.5")
+        page.locator(".media-editor input.media-stars-number").fill("7.5")
         page.locator(".media-editor select").nth(1).select_option("comic")
         # A tiny in-memory cover verifies the same decoded image element survives
         # Games -> Books -> Games -> Books without fetching or rebuilding it.
@@ -632,6 +752,7 @@ for width,height in [(390,844),(1280,900)]:
           el.files=transfer.files;el.dispatchEvent(new Event('change',{bubbles:true}));
         }""")
         # Two harmless canvas-made page images. They stay in local metadata.
+        page.locator(".media-editor .library-editor-options summary").click()
         page.locator(".media-interior-editor input[type=file]").evaluate("""async el=>{
           const canvas=document.createElement('canvas');canvas.width=12;canvas.height=12;
           const ctx=canvas.getContext('2d');
@@ -646,14 +767,14 @@ for width,height in [(390,844),(1280,900)]:
         }""")
         page.locator(".media-interior-edit-item").first.wait_for(state="visible",timeout=10000)
         assert page.locator(".media-interior-edit-item").count()==2
-        page.locator(".media-editor + .btn.primary").click()
-        page.locator(".media-case-books .media-page-flip").first.wait_for(state="visible",timeout=10000)
+        page.locator(".library-editor-header").get_by_role("button",name="Save",exact=True).click()
+        page.locator(".media-case-books .media-mini-right img").wait_for(state="visible",timeout=10000)
         assert page.locator(".media-case-books .media-case-disc").count()==0
         assert page.locator(".media-case-books .media-case-front .media-case-badge").count()==0
         assert "mediaBookCover" in page.locator(".media-case-books .media-case-front").evaluate("(el)=>getComputedStyle(el).animationName")
         page.locator(".media-case-books.has-interior-art .media-mini-left img").wait_for(state="visible",timeout=10000)
         assert page.locator(".media-case-books .media-mini-right img").count()==1
-        assert page.locator(".media-library-view .media-interiors").count()==0,"Pages belong inside the miniature, not below the journal"
+        assert page.locator(".media-library-view .media-inner-gallery .media-inner-page-card").count()==2,"Interior images should appear as two separate page cards"
         assert "7.5 / 10" in page.locator(".media-detail-info .media-stars-score").inner_text()
         assert page.locator(".media-detail-info .media-stars-filled").evaluate("(el)=>el.style.width")=="75%"
         # Preserve the actual cover element, not just the selected title.
@@ -673,27 +794,57 @@ for width,height in [(390,844),(1280,900)]:
         assert "Sample Illustrated Book" in page.locator(".media-detail-info h2").inner_text()
         page.locator(".media-case-stage .media-replay").click()
         page.locator(".media-library-view .game-page-head button",has_text="Back").click()
-        page.locator(".media-library-view .game-book",has_text="Sample Illustrated Book").click()
+        cover_tile=page.locator(".media-library-view .game-book",has_text="Sample Illustrated Book")
+        cover_art=cover_tile.locator(".library-cover-art")
+        cover_tile.evaluate("el=>el.scrollIntoView({block:'center'})")
+        bounds=cover_art.bounding_box()
+        cover_handle=cover_art.element_handle()
+        for x_fraction,direction in [(0.22,-1),(0.78,1)]:
+            page.mouse.move(bounds["x"]+bounds["width"]*x_fraction,bounds["y"]+bounds["height"]*0.25)
+            page.wait_for_function("""([art,direction])=>{
+                const transform=getComputedStyle(art).transform;
+                if(transform==='none')return false;
+                const pose=new DOMMatrix(transform);
+                return pose.m41*direction>1 && pose.m13*direction<-.02 && pose.m42<-4;
+            }""",arg=[cover_handle,direction])
+        expect(cover_art).to_have_css("animation-name","mediaCoverDrift")
+        start_drift=cover_art.evaluate("el=>getComputedStyle(el).translate.split(' ').map(parseFloat)")
+        page.wait_for_function("""([art,start])=>{
+            const [x,y=0]=getComputedStyle(art).translate.split(' ').map(parseFloat);
+            return Math.abs(x-start[0])>0.25 && Math.abs(y-(start[1]??0))>0.35;
+        }""",arg=[cover_handle,start_drift],timeout=7000)
+        cover_tile.locator("span").last.hover()
+        expect(cover_art).to_have_css("animation-play-state","paused")
+        expect(cover_art).to_have_css("--cover-drift-distance","0px")
+        expect(cover_art).to_have_css("transform","none")
+        page.emulate_media(reduced_motion="reduce")
+        page.mouse.move(bounds["x"]+bounds["width"]*0.22,bounds["y"]+bounds["height"]*0.25)
+        expect(cover_tile.and_(page.locator(".cover-floating"))).to_have_count(0)
+        expect(cover_art).to_have_css("animation-name","none")
+        expect(cover_art).to_have_css("transform","none")
+        expect(cover_art).to_have_css("translate","none")
+        page.emulate_media(reduced_motion="no-preference")
+        cover_tile.click()
         page.locator(".media-case-books.has-interior-art .media-mini-left img").wait_for(state="visible",timeout=10000)
         assert page.locator(".media-case-books .media-mini-right img").count()==1
-        assert page.locator(".media-library-view .media-interiors").count()==0,"Pages belong inside the miniature, not below the journal"
+        assert page.locator(".media-library-view .media-inner-gallery .media-inner-page-card").count()==2,"Interior images should appear as two separate page cards"
         page.locator(".media-library-view .game-page-head button",has_text="Back").click()
         page.locator(".media-library-view .hub-tabs button",has_text="Films").click()
         films_toolbar=page.locator(".media-library-view > .media-collection-toolbar")
-        assert action_names(films_toolbar)==["Manage shelves","Cover grid","New shelf","Add title"],action_names(films_toolbar)
+        assert action_names(films_toolbar)==["Manage shelves","Repair covers","Grid view","New shelf","Add title"],action_names(films_toolbar)
         films_toolbar.locator(".btn.primary").click()
         page.locator(".media-editor input[type=text]").first.fill("Example TV Series")
-        page.locator(".media-editor input[type=number]").fill("4.0")
+        page.locator(".media-editor input.media-stars-number").fill("4.0")
         page.locator(".media-editor select").nth(1).select_option("series")
-        page.locator(".media-editor + .btn.primary").click()
+        page.locator(".library-editor-header").get_by_role("button",name="Save",exact=True).click()
         page.locator(".media-case-films .media-case-disc").first.wait_for(state="visible",timeout=10000)
         assert "mediaOpticalDiscReveal" in page.locator(".media-case-films .media-case-disc").evaluate("(el)=>getComputedStyle(el).animationName")
         assert "mediaDvdCoverReveal" in page.locator(".media-case-films .media-case-front").evaluate("(el)=>getComputedStyle(el).animationName")
         assert page.locator(".media-case-films .media-case-front .media-case-badge").count()==0
         page.locator(".media-detail-info").get_by_role("button",name="Edit",exact=True).click()
-        page.locator(".media-editor input[type=number]").fill("9.7")
+        page.locator(".media-editor input.media-stars-number").fill("9.7")
         page.locator(".media-editor select").first.select_option("Watched")
-        page.locator(".media-editor + .btn.primary").click()
+        page.locator(".library-editor-header").get_by_role("button",name="Save",exact=True).click()
         page.locator(".media-detail-info").wait_for(state="visible",timeout=10000)
         assert "9.7 / 10" in page.locator(".media-detail-info .media-stars-score").inner_text()
         assert page.locator(".media-detail-info .media-stars-filled").evaluate("(el)=>el.style.width")=="97%"
@@ -717,7 +868,7 @@ for width,height in [(390,844),(1280,900)]:
         album_bounds=albums_toolbar.bounding_box()
         assert abs(game_bounds["x"]-album_bounds["x"])<=4,(game_bounds,album_bounds)
         assert abs(game_bounds["width"]-album_bounds["width"])<=4,(game_bounds,album_bounds)
-        assert action_names(albums_toolbar)==["Manage shelves","Cover grid","New shelf","Add album"],action_names(albums_toolbar)
+        assert action_names(albums_toolbar)==["Manage shelves","Repair covers","Grid view","New shelf","Add album"],action_names(albums_toolbar)
         assert page.locator(".media-library-view .media-search-filters select[aria-label=\"Filter by status\"]").input_value()=="all"
         more=page.locator(".media-library-view .media-collection-more")
         more.locator("summary").click()
@@ -726,7 +877,7 @@ for width,height in [(390,844),(1280,900)]:
         more.locator("summary").click()
         page.locator(".media-library-view > .media-collection-toolbar .btn.primary").click()
         page.locator(".media-editor input[type=text]").first.fill("Example Album")
-        page.locator(".media-editor + .btn.primary").click()
+        page.locator(".library-editor-header").get_by_role("button",name="Save",exact=True).click()
         page.locator(".media-case-albums .media-vinyl-record").wait_for(state="visible",timeout=10000)
         assert page.locator(".media-case-albums .media-vinyl-record").count()==1
         assert page.locator(".media-case-albums .media-case-disc").count()==0
@@ -780,19 +931,109 @@ for width,height in [(390,844),(1280,900)]:
         page.locator(".pixel-search-toggle").click()
         page.locator(".global-search-input").fill("Unique test game")
         page.locator(".global-search-result").first.click()
-        page.wait_for_timeout(500)
-        print("GAME_DEBUG",page.evaluate("location.hash"),"detail",page.locator(".game-detail").count(),
-              "games",page.locator(".games-view").count(),
-              "visible",page.locator(".games-view").first.is_visible() if page.locator(".games-view").count() else False,
-              "excerpt",page.locator(".media-library-view").inner_text()[:450])
         page.locator(".game-detail").first.wait_for(timeout=10000)
         assert "Unique test game" in page.locator(".games-view").inner_text()
         assert page.locator(".games-view .game-detail .media-case-stage").count()==1
         assert page.locator(".games-view .game-detail .media-detail-info").count()==1
         assert page.locator(".games-view .media-case-stage .media-replay").count()==1
         assert page.locator(".games-view .game-page-head button").count()==1,"Game details should only have Back, no side-panel toggle"
+        game_detail=page.locator(".games-view .game-detail")
+        game_heading=game_detail.locator(".media-detail-heading")
+        expect(game_heading.get_by_role("button")).to_have_text(["Edit","Delete"])
+        platform_row=game_detail.locator(".media-detail-byline")
+        expect(platform_row.locator("p")).to_have_text("Platform: PC")
+        platform_menu=platform_row.locator(".game-platform-dropdown")
+        platform_trigger=platform_menu.locator("summary")
+        expect(platform_trigger).to_have_text("Platform labels")
+        expect(platform_menu).to_have_js_property("open",False)
+        expect(platform_menu.locator(".game-platform-detail-choices")).to_be_hidden()
+        journal_draft=game_detail.locator(".game-journal textarea")
+        journal_draft.fill("Unsubmitted draft")
+        page.evaluate("""async () => {
+          const view=document.querySelector('.games-view .game-detail');
+          const front=view.querySelector('.media-case-front'), disc=view.querySelector('.media-case-disc');
+          await Promise.allSettled([...front.getAnimations(),...disc.getAnimations()].map(animation=>animation.finished));
+          window.gameRevealProbe={front,disc,starts:0};
+          view.addEventListener('animationstart',event=>{
+            if(['mediaDvdCoverReveal','mediaOpticalDiscReveal'].includes(event.animationName))window.gameRevealProbe.starts++;
+          });
+        }""")
+        platform_trigger.click()
+        first_platform=platform_menu.locator(".game-platform-choice").first
+        expect(first_platform).to_have_text("PC")
+        platform=platform_menu.get_by_role("checkbox",name="PS5",exact=True)
+        platform_choice=platform.locator("..")
+        platform_choice.scroll_into_view_if_needed()
+        platform_text=platform_choice.locator("span").bounding_box()
+        label_x=platform_text["x"]+platform_text["width"]/2
+        label_y=platform_text["y"]+platform_text["height"]/2
+        page.mouse.click(label_x,label_y)
+        expect(platform).to_be_checked()
+        expect(game_detail.locator(".game-platform-tag")).to_have_text(["PS5"])
+        platform_box=platform_choice.bounding_box()
+        page.mouse.click(platform_box["x"]+platform_box["width"]-4,label_y)
+        expect(platform).not_to_be_checked()
+        expect(game_detail.locator(".game-platform-tag")).to_have_count(0)
+        page.mouse.click(label_x,label_y)
+        expect(game_detail.locator(".game-platform-tag")).to_have_text(["PS5"])
+        expect(first_platform).to_have_text("PC")
+        expect(platform_menu).to_have_js_property("open",True)
+        expect(journal_draft).to_have_value("Unsubmitted draft")
+        page.evaluate("""() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))""")
+        assert game_detail.evaluate("""view=>window.gameRevealProbe.starts===0 &&
+          view.querySelector('.media-case-front')===window.gameRevealProbe.front &&
+          view.querySelector('.media-case-disc')===window.gameRevealProbe.disc"""),"A platform label restarted the case reveal"
+        platform.press("Escape")
+        expect(platform_menu).to_have_js_property("open",False)
+        expect(platform_trigger).to_be_focused()
+        platform_trigger.click()
+        expect(first_platform).to_have_text("PS5")
+        assert platform_menu.locator(".game-platform-detail-choices").evaluate("panel=>panel.scrollTop") == 0
+        game_heading.get_by_role("heading").click()
+        expect(platform_menu).to_have_js_property("open",False)
+        quick_edit=page.locator(".library-quick-edit[open]")
+        status=game_detail.locator(".media-quick-status")
+        status.click()
+        expect(quick_edit).to_have_count(0)
+        status.dblclick()
+        quick_edit.get_by_role("combobox",name="Status",exact=True).select_option("Completed")
+        quick_edit.get_by_role("button",name="Save",exact=True).click()
+        expect(status).to_have_text("Status: Completed")
+        game_detail.locator(".media-quick-rating").press("Enter")
+        score=quick_edit.get_by_role("spinbutton")
+        score.fill("9.4")
+        score.press("Enter")
+        expect(game_detail.locator(".media-stars-score")).to_have_text("9.4 / 10")
+        expect(journal_draft).to_have_value("Unsubmitted draft")
+        assert game_detail.evaluate("view=>view.querySelector('.media-case-front')===window.gameRevealProbe.front && window.gameRevealProbe.starts===0")
         page.locator(".games-view .media-case-stage .media-replay").click()
         assert page.locator(".games-view .game-detail").is_visible(),"Replay must keep the selected game open"
+        page.wait_for_function("()=>window.gameRevealProbe.starts>0")
+        game_heading.get_by_role("button",name="Edit",exact=True).click()
+        game_editor=page.locator(".game-editor-form")
+        game_save=page.locator(".games-view .library-editor-header").get_by_role("button",name="Save",exact=True)
+        expect(game_save).to_be_in_viewport()
+        assert game_save.evaluate("(el)=>{const header=el.closest('.library-editor-header');const form=document.querySelector('.game-editor-form');return !!(header&&form&&(header.compareDocumentPosition(form)&Node.DOCUMENT_POSITION_FOLLOWING));}"),"Save header must precede the editor"
+        expect(game_editor.locator(".library-editor-options")).to_have_js_property("open",False)
+        game_editor.locator(".library-editor-options summary").click()
+        editor_platform=game_editor.get_by_role("checkbox",name="PS4",exact=True)
+        editor_choice=editor_platform.locator("..")
+        editor_choice.scroll_into_view_if_needed()
+        editor_text=editor_choice.locator("span").bounding_box()
+        page.mouse.click(editor_text["x"]+editor_text["width"]/2,editor_text["y"]+editor_text["height"]/2)
+        expect(editor_platform).to_be_checked()
+        assert game_editor.evaluate("node=>getComputedStyle(node).gridTemplateColumns.split(' ').length")== (2 if width>=760 else 1)
+        page.evaluate("window.scrollTo(0,document.documentElement.scrollHeight)")
+        expect(game_save).to_be_in_viewport()
+        game_save.click()
+        expect(game_detail.locator(".game-platform-tag")).to_have_text(["PS5","PS4"])
+        platform_trigger.click()
+        expect(platform_menu.locator(".game-platform-choice").nth(0)).to_have_text("PS4")
+        expect(platform_menu.locator(".game-platform-choice").nth(1)).to_have_text("PS5")
+        platform_trigger.press("Escape")
+        expect(game_detail.locator(".media-quick-status")).to_have_text("Status: Completed")
+        expect(game_detail.locator(".media-stars-score")).to_have_text("9.4 / 10")
+        assert game_detail.locator(".media-case-front").evaluate("face=>getComputedStyle(face).animationName==='none'")
         page.locator(".media-library-view .hub-tabs button",has_text="Books").click()
         page.locator(".media-library-view .hub-tabs button",has_text="Games").click()
         assert "Unique test game" in page.locator(".games-view .game-page-head").inner_text()
@@ -840,7 +1081,7 @@ for width,height in [(390,844),(1280,900)]:
         with page.expect_download(timeout=15000) as archive_download:
             top.locator("button",has_text="Create private TAR").click()
         archive=archive_download.value
-        assert archive.suggested_filename.endswith(".tar")
+        assert archive.suggested_filename.endswith((".tar", ".tar.gz"))
         portable_path=archive.path()
         page.locator('input[aria-label="Portable TAR archive"]').set_input_files(str(portable_path))
         page.locator("button",has_text="Restore portable TAR").click()

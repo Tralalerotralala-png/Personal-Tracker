@@ -6,6 +6,8 @@ import { timeAgo, plural } from './format.js';
 import { ADAPTERS, ADDABLE_KINDS, FeedError } from '../feed/sources.js';
 import { parseKeywordText } from '../feed/service.js';
 import {articleKey, readingIndex, updateReading, savedHeadlines} from '../feed/reading.js';
+import {parseOpml,serializeOpml} from '../feed/opml.js';
+import {uuid} from '../data/util.js';
 
 const KIND_LABEL = { rss: 'News feed', atom: 'News feed', bluesky: 'Bluesky', mastodon: 'Mastodon', x: 'X' };
 
@@ -22,8 +24,9 @@ const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, '
 export function createFeedView({ store, feed, proxySuggestion }) {
   const el = h('div', { class: 'view feed-view' });
   const ui = { source: null, onlyMatches: false, reading: 'all', q: '' };
+  let currentItems=[];
   let readIndex={};
-  const setReading=async(item,patch)=>{await updateReading(store,item,patch);readIndex=await readingIndex(store);render(feed.getState());};
+  const setReading=async(item,patch)=>{const index=Number(document.activeElement?.closest?.('.feed-item')?.dataset.feedIndex);await updateReading(store,item,patch);readIndex=await readingIndex(store);render(feed.getState());if(Number.isInteger(index))el.querySelector(`[data-feed-index="${index}"]`)?.focus();};
   let destroyed=false,readingVersion=0;
   const unsubscribeStore=store.subscribe(e=>{
     if(destroyed||e.type!=='change'||!e.tables?.includes('settings'))return;
@@ -94,7 +97,7 @@ export function createFeedView({ store, feed, proxySuggestion }) {
     const list = items.length
       ? h('ul',{class:'feed-list'},items.map(it=>{
         const record=readIndex[articleKey(it)]||{};
-        return h('li',{class:`feed-item${it.matched?.length?' hit':''}${record.read?' feed-read':''}`},
+        return h('li',{class:`feed-item${it.matched?.length?' hit':''}${record.read?' feed-read':''}`,tabindex:'-1','data-feed-index':String(items.indexOf(it))},
           h('div',{class:'feed-meta'},
             h('span',{class:'feed-src'},it.source_name||it.source||''),
             it.author&&it.kind!=='bluesky'&&it.kind!=='mastodon'?h('span',{},it.author):null,
@@ -109,16 +112,37 @@ export function createFeedView({ store, feed, proxySuggestion }) {
             h('button',{type:'button',class:'btn small ghost',onclick:()=>setReading(it,{saved:!record.saved})},record.saved?'Remove bookmark':'Save for later')));
       }))
       : h('div',{class:'empty'},h('p',{},state.status==='loading'?'Loading headlines...':'No headlines match this filter.'));
+    currentItems=items;
 
     replace(el, head, banner, chips, quickBar, list);
   }
+
+  const onFeedKey=event=>{
+   if(!el.contains(event.target)||event.ctrlKey||event.altKey||event.metaKey)return;
+   if(event.target?.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName||''))return;
+   const key=event.key.toLowerCase();if(!['j','k','m','s','v'].includes(key))return;
+   const rows=[...el.querySelectorAll('.feed-item')];if(!rows.length)return;
+   const current=rows.indexOf(event.target.closest?.('.feed-item'));
+   if(key==='j'||key==='k'){
+    const next=Math.max(0,Math.min(rows.length-1,(current<0?0:current)+(key==='j'?1:-1)));
+    rows[next].focus();event.preventDefault();return;
+   }
+   if(current<0)return;
+   const item=currentItems[current];if(!item)return;
+   const selected=rows[current];const record=readIndex[articleKey(item)]||{};
+   if(key==='m')setReading(item,{read:!record.read}).catch(()=>{});
+   else if(key==='s')setReading(item,{saved:!record.saved}).catch(()=>{});
+   else if(key==='v'&&/^https?:\/\//i.test(item?.link||''))window.open(item.link,'_blank','noopener,noreferrer');
+   event.preventDefault();selected.focus();
+  };
+  document.addEventListener('keydown',onFeedKey);
 
   const unsubscribeFeed=feed.subscribe(state=>{if(!destroyed)render(state);});
   return {
     el,
     async mount() { readIndex=await readingIndex(store);render(feed.getState());feed.refresh(); },
     async show() { readIndex=await readingIndex(store);if(!destroyed)render(feed.getState()); },
-    destroy(){destroyed=true;++readingVersion;unsubscribeStore?.();unsubscribeFeed?.();},
+    destroy(){destroyed=true;++readingVersion;document.removeEventListener('keydown',onFeedKey);unsubscribeStore?.();unsubscribeFeed?.();},
   };
 }
 
@@ -154,6 +178,19 @@ export async function openSourcesSheet({ store, feed, proxySuggestion, startAddi
           } }, 'Remove'));
       }))
       : h('p', { class: 'hint' }, 'No sources yet.');
+    const opmlFile=h('input',{type:'file',accept:'.opml,.xml,text/xml','aria-label':'Import OPML subscriptions',onchange:async event=>{
+      const file=event.target.files?.[0];if(!file)return;
+      try{
+       const imports=parseOpml(await file.text()),existing=new Set(sources.map(s=>s.kind+'|'+s.url.toLowerCase()));let added=0;
+       for(const source of imports){const key=source.kind+'|'+source.url.toLowerCase();if(existing.has(key))continue;existing.add(key);
+        await store.upsert('news_sources',{id:uuid(),...source,enabled:true,sort_order:sources.length+added});added++;}
+       await feed.refresh();toast(`Imported ${added} feed${added===1?'':'s'}`);build(false);
+      }catch(error){toast('OPML import failed: '+error.message);}
+      finally{event.target.value='';}
+    }});
+    const opmlActions=h('div',{class:'inline-actions'},opmlFile,h('button',{class:'btn small',type:'button',onclick:()=>{
+      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([serializeOpml(sources)],{type:'text/xml'}));a.download='personal-tracker-feeds.opml';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    }},'Export OPML'));
 
     // -- add / edit form
     const form = adding || editing ? sourceForm({ store, feed, editing, onDone: () => build(false), sources }) : null;
@@ -180,7 +217,7 @@ export async function openSourcesSheet({ store, feed, proxySuggestion, startAddi
       h('section', { class: 'set-block' },
         h('div', { class: 'panel-head' }, h('h3', {}, 'Your sources'),
           !form ? h('button', { class: 'btn small primary', type: 'button', onclick: () => build(true) }, 'Add a source') : null),
-        sourceList, form),
+        sourceList, opmlActions, form),
       kwBlock, proxyBlock);
   }
 

@@ -3,12 +3,13 @@ import { h, replace, toast, openSheet, confirmDialog, promptDialog } from './dom
 import { normalizeIconStyle, kubaiIconSvg } from './kubai-icons.js';
 import { navGlyphSvg } from './pixel-icon.js';
 import { language, t, categoryLabel } from './language.js';
+import {NAV_ROUTES,orderedNavRoutes,readNavOrder} from './navigation.js';
 import { TRACK_FIELDS, TRACK_LABELS, categoryFields } from '../data/tracking.js';
 import { openPersonalHub } from './personal-hub.js';
 import { RARITIES } from '../data/schema.js';
 import { DEFAULT_SETTINGS } from '../data/defaults.js';
 import { exportAll, importAll, inspectBackup, downloadBackup } from '../data/backup.js';
-import {exportPortableArchive, inspectPortableTar, restorePortableArchive, downloadPortableArchive} from '../data/portable-archive.js';
+import {exportPortableArchive, compressPortableTar, inspectPortableTar, restorePortableArchive, downloadPortableArchive} from '../data/portable-archive.js';
 import {legacyCacheExists,exportUnverifiedLegacyCache} from '../data/legacy-recovery.js';
 import {getSyncConflicts,exportSyncConflicts} from '../data/conflicts.js';
 import {eraseLocalAudio,readLocalAudio} from './audio-player.js';
@@ -19,7 +20,7 @@ import { openLayoutEditor } from './layout-editor.js';
 import { openWallpaperSettings } from './wallpaper-settings.js';
 import { skyLighting } from '../weather/environment.js';
 import {clockAppearance,analogClockSvg} from '../widgets/registry.js';
-import { readRuntimeConfig, saveRuntimeConfig, clearRuntimeConfig } from '../data/app-data.js';
+import { readRuntimeConfig, saveRuntimeConfig, clearRuntimeConfig, checkOwnerLock } from '../data/app-data.js';
 
 export async function openSettings({ ctx, syncStatus, weather, feed, proxySuggestion }) {
   const { store, auth, mode } = ctx;
@@ -33,7 +34,7 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
   const languageBlock = h('section', { class: 'set-block' },
     h('h3', {}, 'Language / Idioma'),
     h('label', {}, 'Language / Idioma'),
-    h('select', { 'aria-label': 'Language', onchange: e => { localStorage.setItem('tracker-language', e.target.value); location.reload(); } },
+    h('select', { 'aria-label': 'Language', onchange: e => { try{localStorage.setItem('tracker-language', e.target.value); location.reload();}catch{toast(t('Could not save device preference'));} } },
       h('option', { value: 'en', selected: language() === 'en' }, 'English'),
       h('option', { value: 'es', selected: language() === 'es' }, 'Español')));
 
@@ -47,6 +48,20 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
   const aiCheck=h('input',{type:'checkbox',checked:activeConfig.ENABLE_AI_ICONS===true});
   const feedCheck=h('input',{type:'checkbox',checked:activeConfig.ENABLE_FEED_PROXY===true});
   const esCloud=language()==='es';
+  const ownerText={
+    local:'Local mode — not applicable',
+    'signup-open':'New user sign-up is enabled in this app. Finish Section 8, disable public sign-ups in Supabase Auth, and set ALLOW_NEW_USER: false.',
+    offline:'Owner authorization was previously verified; reconnect to check the current lock.',
+    unverified:'Owner lock could not be verified. Check Section 8 and disable public sign-ups in Supabase Auth.',
+    verified:'Verified single-owner lock active (owner RPC). Confirm public sign-ups are disabled in Supabase Auth.'
+  };
+  const ownerLine=h('p',{class:'banner warn',role:'status'});
+  const ownerLabel=state=>t('Owner lock')+': '+t(ownerText[state]);
+  const showOwner=state=>{ownerLine.textContent=ownerLabel(state);ownerLine.className=state==='verified'?'hint':'banner warn';};
+  if(mode==='cloud'){
+    showOwner(activeConfig.ALLOW_NEW_USER===true?'signup-open':ctx.offlineAuthorized?'offline':'unverified');
+    void checkOwnerLock(ctx).then(showOwner);
+  }
   // Optional capabilities are opt-in per project, not inherited across origins.
   let previousOrigin;
   const origin=value=>{try{return new URL(value).origin;}catch{return null;}};
@@ -62,6 +77,7 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
       ? 'Running on this device only, with sample data. Connect your own Supabase project below (saved in this browser) or via config.local.js / config.js to sync across devices.'
       : `Signed in as ${session?.user?.email ?? 'unknown'}.`),
     mode === 'cloud' ? h('p', { class: 'prose' }, syncStatus()) : null,
+    mode==='cloud'?ownerLine:null,
     ctx.offlineAuthorized?h('p',{class:'hint',role:'status'},'Offline: this device is using the previously verified account cache. Reconnect to verify access and upload changes.'):null,
     mode === 'cloud' ? h('div', { class: 'inline-actions' },
       h('button', { class: 'btn small', type: 'button', onclick: () => { store.sync.syncNow(); toast('Syncing'); } }, 'Sync now'),
@@ -435,10 +451,27 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
     h('div',{class:'theme-preview-controls'},previewPalette,previewScene),
     previewCard,applyThemePreview);
 
+  const optionalSections = [
+    ['hub', 'Hub'], ['feed', 'Feed'], ['expenses', 'Expenses'], ['diary', 'Logs'], ['library', 'Library'],
+  ];
+  const hiddenSet = new Set(Array.isArray(ui?.hidden_tabs) ? ui.hidden_tabs : []);
+  const sectionsControl = h('div', { class: 'feature-flags-group' },
+    h('h4', {}, language() === 'es' ? 'Secciones visibles' : 'Visible sections'),
+    h('p', { class: 'hint' }, language() === 'es' ? 'Oculta pestañas opcionales sin borrar tus datos.' : 'Hide optional navigation tabs without deleting any data.'),
+    h('div', { class: 'cat-field-controls' }, optionalSections.map(([routeKey, label]) => h('label', { class: 'check' },
+      h('input', { type: 'checkbox', checked: !hiddenSet.has(routeKey), onchange: async (e) => {
+        const cur = await store.getSetting('ui') || {};
+        const nextHidden = new Set(Array.isArray(cur.hidden_tabs) ? cur.hidden_tabs : []);
+        if (e.target.checked) nextHidden.delete(routeKey); else nextHidden.add(routeKey);
+        await store.setSetting('ui', { ...cur, hidden_tabs: [...nextHidden] });
+        window.dispatchEvent(new Event('tracker-theme-refresh'));
+      } }),
+      t(label)))));
+
   const display = h('section', { class: 'set-block' },
     h('h3', {}, 'Display'),
     h('label', {}, t('Theme presets')), presetChoices, presetName, previewBlock, h('h4',{},language()==='es'?'Mis temas':'My saved themes'),savedThemes,saveTheme,
-    h('label', {}, 'Desktop layout width'), layoutWidth,skyControls,
+    h('label', {}, 'Desktop layout width'), layoutWidth,skyControls,sectionsControl,
     h('label', {}, 'Accent color'), accentColor,
     h('p', { class: 'hint' }, 'Customize each part of the palette. Changes sync with your account.'), ...customColors,
     h('label', {}, 'Panel opacity'), panelOpacity,
@@ -454,21 +487,22 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
       h('option', { value: 'sun', selected: ui?.week_start === 'sun' }, 'Sunday')));
 
   // -- typography and navigation (saved on this device)
+  const devicePreference=(key,fallback)=>{try{return localStorage.getItem(key)||fallback;}catch{return fallback;}};
   const fontSelect = h('select', { 'aria-label': 'Interface font' },
     [['clean', 'Clean / sharper (recommended)'], ['pixel', 'Original pixel font'], ['mono', 'Monospace']].map(([value, label]) =>
-      h('option', { value, selected: (localStorage.getItem('tracker-font-v1') || 'clean') === value }, label)));
+      h('option', { value, selected: devicePreference('tracker-font-v1','clean') === value }, label)));
   const sizeSelect = h('select', { 'aria-label': 'Text size' },
-    [14, 15, 16, 17, 18, 19, 20, 21].map(value => h('option', { value: String(value), selected: Number(localStorage.getItem('tracker-font-size-v1') || 16) === value }, `${value}px`)));
-  fontSelect.addEventListener('change', () => { localStorage.setItem('tracker-font-v1', fontSelect.value); window.dispatchEvent(new Event('tracker-display-change')); });
-  sizeSelect.addEventListener('change', () => { localStorage.setItem('tracker-font-size-v1', sizeSelect.value); window.dispatchEvent(new Event('tracker-display-change')); });
+    [14, 15, 16, 17, 18, 19, 20, 21].map(value => h('option', { value: String(value), selected: Number(devicePreference('tracker-font-size-v1',16)) === value }, `${value}px`)));
+  fontSelect.addEventListener('change', () => { try{localStorage.setItem('tracker-font-v1', fontSelect.value); window.dispatchEvent(new Event('tracker-display-change'));}catch{toast(t('Could not save device preference'));} });
+  sizeSelect.addEventListener('change', () => { try{localStorage.setItem('tracker-font-size-v1', sizeSelect.value); window.dispatchEvent(new Event('tracker-display-change'));}catch{toast(t('Could not save device preference'));} });
   const typography = h('section', { class: 'set-block' }, h('h3', {}, 'Typography'),
     h('p', { class: 'hint' }, 'Choose a sharper font and a comfortable text size. Saved on this device.'),
     h('label', {}, 'Font'), fontSelect, h('label', {}, 'Text size'), sizeSelect);
-  const navNames = { overview: 'Overview', inventory: 'Pack', mud: 'Weather', calendar: 'Calendar', feed: 'Feed', diary: 'Logs', games: 'Library', hub: 'Personal Hub', expenses: 'Expenses' };
+  const navNames=Object.fromEntries(NAV_ROUTES.map(([key,label])=>[key,label]));
   const navOrder = h('div');
   function renderNavOrder() {
-    const order = (() => { try { return JSON.parse(localStorage.getItem('tracker-nav-order-v1') || 'null'); } catch { return null; } })();
-    const keys = Array.isArray(order) ? [...order.filter(k=>k in navNames),...Object.keys(navNames).filter(k=>!order.includes(k))] : Object.keys(navNames);
+    const live=[...document.querySelectorAll('.hotbar > .slot[data-route]')].map(node=>node.dataset.route);
+    const keys=live.length?live:orderedNavRoutes(readNavOrder()).map(route=>route[0]);
     navOrder.replaceChildren(...keys.map((key, i) => h('div', { class: 'nav-order-row' },
       h('span', {}, navNames[key]), h('div', { class: 'inline-actions' },
         h('button', { class: 'btn small', type: 'button', disabled: i === 0, 'aria-label': `Move ${navNames[key]} earlier`, onclick: () => { window.dispatchEvent(new CustomEvent('tracker-nav-change', { detail: { from: key, to: keys[i-1] } })); renderNavOrder(); } }, 'Up'),
@@ -513,7 +547,7 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
   // A portable TAR is an explicit, separate path from legacy structured JSON.
   // Partial category exports say which media were included. All downloads are
   // readable local files, so do not store them in public cloud drives.
-  const portableFile=h('input',{type:'file',accept:'.tar,application/x-tar','aria-label':'Portable TAR archive'});
+  const portableFile=h('input',{type:'file',accept:'.tar,.gz,application/x-tar,application/gzip','aria-label':'Portable TAR archive'});
   const portableScope=h('select',{'aria-label':'Portable media categories'},[
     ['all','All records, photos, game saves and local audio'],
     ['photos','Records and photos only'],
@@ -531,8 +565,9 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
       const selected=portableScope.value;
       const include={photos:['all','photos'].includes(selected),games:['all','games'].includes(selected),audio:['all','audio'].includes(selected)};
       const result=await exportPortableArchive({store,photos:ctx.photos,gameBackups:ctx.gameBackups,include});
-      downloadPortableArchive(result.blob);
-      portableStatus.textContent='Archive ready: '+result.manifest.assets.length+' media files ('+Math.round(result.blob.size/1048576)+' MB). Keep it private.';
+      const packed=await compressPortableTar(result.blob);
+      downloadPortableArchive(packed.blob,packed.filename);
+      portableStatus.textContent='Archive ready: '+result.manifest.assets.length+' media files ('+Math.round(packed.blob.size/1048576)+' MB). Keep it private.';
     }catch(err){portableStatus.textContent='Portable backup failed: '+err.message;}
     finally{portableExport.disabled=false;}
   }},'Download portable TAR');
@@ -596,8 +631,10 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
           }
         }catch{storage=es?'No se pudo comprobar':'Could not check';}
       }
+      const ownerState=await checkOwnerLock(ctx);
       const rows=[
         [es?'Conexión':'Connection',navigator.onLine===false?(es?'Sin conexión':'Offline'):(es?'En línea':'Online')],
+        [t('Owner lock'),t(ownerText[ownerState])],
         [es?'Almacenamiento local':'Local storage',store.adapter.kind==='memory'?(es?'Temporal: puede perderse':'Temporary: may be lost'):(es?'Persistente':'Persistent')],
         [es?'Uso de almacenamiento (origen)':'Storage usage (origin)',storageSize],
         [es?'Fotos guardadas en dispositivo':'Device photo cache',photoRows.length+' · '+mib(photoBytes)+' (est.)'],
@@ -629,7 +666,7 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
     ['data', 'Data & tools', [personalHub, backup, portable]],
     ['diagnostics', 'Diagnostics', [diagnostics]],
   ];
-  const selected = sessionStorage.getItem('tracker-settings-section') || 'general';
+  let selected='general';try{selected=sessionStorage.getItem('tracker-settings-section')||selected;}catch{}
   const tabs = h('nav', { class: 'settings-tabs', 'aria-label': t('Settings') });
   const panes = new Map();
   const buttons = new Map();
@@ -642,7 +679,7 @@ export async function openSettings({ ctx, syncStatus, weather, feed, proxySugges
   }
   function show(id) {
     if (!panes.has(id)) id = 'general';
-    sessionStorage.setItem('tracker-settings-section', id);
+    try{sessionStorage.setItem('tracker-settings-section', id);}catch{}
     for (const [key, pane] of panes) {
       pane.hidden = key !== id;
       buttons.get(key).classList.toggle('active', key === id);

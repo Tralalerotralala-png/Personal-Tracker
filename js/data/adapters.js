@@ -4,21 +4,52 @@
 //   del(store,key) clear(store)
 // Stores: one per table (keyed by that table's pk), plus 'outbox' and 'meta'.
 import { TABLES, TABLE_NAMES } from './schema.js';
-import { clone } from './util.js';
+import { clone, nextTimestamp } from './util.js';
+import { sameConflictValues } from './conflicts.js';
+import { isSharedLibrary, mergeLibraryRows } from './library-sync.js';
 
 const keyOf = (store, value) =>
   store === 'outbox' || store === 'meta' ? value.key : value[TABLES[store].pk];
+
+const sameRevision=(row,expected)=>row&&row.updated_at===expected.updated_at&&row.synced_at===expected.synced_at;
 
 // Preserve a losing offline edit before applying a newer server row. The same
 // record shape is exported by Settings > Export conflicting edits. Keep this
 // separate from the push-conflict path, because a user may edit a record while
 // a long-running pull is still in flight.
-const remoteConflict=(table,id,local)=> {
+const remoteConflict=(table,id,local,reason='Server replaced a pending local edit during download')=> {
   const savedAt=new Date().toISOString();
   const key='sync-conflict:'+table+':'+id+':'+Date.now()+':'+Math.random().toString(36).slice(2);
-  return {key,value:{table,id,local,savedAt,
-    reason:'Server replaced a pending local edit during download'}};
+  return {key,value:{table,id,local,savedAt,reason}};
 };
+
+function libraryEntry(table, entry, current, pending) {
+  if (!isSharedLibrary(table, entry.id)) return entry;
+  if (pending && !Object.hasOwn(pending, 'base')) return entry; // Legacy queued edit.
+  return { ...entry, base: pending ? pending.base : current ?? null };
+}
+
+function libraryReceipt(sent, cloud, recovery, current, pending) {
+  if (!current || !pending || String(current.synced_at ?? '') > String(cloud.synced_at ?? ''))
+    return null;
+  const editedAgain = !sameRevision(current, sent);
+  const row = editedAgain ? mergeLibraryRows(sent, current, cloud, { preferDevice: true }).row : cloud;
+  const stillPending = editedAgain && !sameConflictValues('settings', row, cloud);
+  if (stillPending) {
+    row.updated_at = nextTimestamp(() => row.updated_at, cloud.updated_at);
+    row.synced_at = cloud.synced_at;
+  }
+  const copy = recovery && remoteConflict('settings', sent.key, recovery, 'The same library field was changed on both devices');
+  return { row, copy, entry: stillPending ? { ...pending, base: cloud } : null };
+}
+
+function ignoreDownload(table, current, row, pending, deferPending) {
+  if (!current) return false;
+  if (deferPending && pending && !sameConflictValues(table, current, row)) return true;
+  if (deferPending && isSharedLibrary(table, row.key) && !pending && current.synced_at)
+    return current.synced_at > row.synced_at;
+  return current.updated_at > row.updated_at;
+}
 
 // In-memory adapter: used by the tests, and as a fallback when IndexedDB is
 // unavailable (e.g. some private-browsing modes). Data is lost on reload.
@@ -57,24 +88,32 @@ export function createMemoryAdapter() {
       for(const name of [...TABLE_NAMES,'outbox','meta'])s(name).clear();
     },
     async putWithOutbox(name,value,entry) {
+      entry=libraryEntry(name,entry,s(name).get(entry.id),s('outbox').get(entry.key));
       s(name).set(keyOf(name,value),clone(value));
       s('outbox').set(entry.key,clone(entry));
     },
     // One synchronous transaction for a record, its pending upload, and
     // associated device metadata (e.g. a selected image and retry marker).
-    async putWithMeta(name,value,entry,changes) {
+    async putWithMeta(name,value,entry,changes,guard) {
+      if(guard){
+        const current=s(name).get(entry.id);
+        if(!sameRevision(current,guard.current)||s('outbox').has(entry.key)||!s('meta').has(guard.key))return false;
+      }
+      if(entry)entry=libraryEntry(name,entry,s(name).get(entry.id),s('outbox').get(entry.key));
       s(name).set(keyOf(name,value),clone(value));
       if(entry)s('outbox').set(entry.key,clone(entry));
       for(const change of changes){
         if(change.remove)s('meta').delete(change.key);
         else s('meta').set(change.key,{key:change.key,value:clone(change.value)});
       }
+      return true;
     },
     async putBatchWithOutbox(changes) {
       // Memory adapter's synchronous loop cannot be interrupted by a browser task.
       for(const {table,row,entry} of changes) {
+        const queued=entry?libraryEntry(table,entry,s(table).get(entry.id),s('outbox').get(entry.key)):null;
         s(table).set(keyOf(table,row),clone(row));
-        if(entry)s('outbox').set(entry.key,clone(entry));
+        if(entry)s('outbox').set(entry.key,clone(queued));
       }
     },
     async settleIfUnchanged(table,id,stamp,key) {
@@ -82,11 +121,20 @@ export function createMemoryAdapter() {
       if(current && current.updated_at!==stamp)return false;
       s('outbox').delete(key);return true;
     },
-    async applyRemoteRow(table,row) {
+    async finishLibraryPush(sent,cloud,recovery) {
+      const key='settings:'+sent.key;
+      const result=libraryReceipt(sent,cloud,recovery,s('settings').get(sent.key),s('outbox').get(key));
+      if(!result)return false;
+      s('settings').set(sent.key,clone(result.row));
+      if(result.entry)s('outbox').set(key,clone(result.entry));else s('outbox').delete(key);
+      if(result.copy)s('meta').set(result.copy.key,clone(result.copy));
+      return true;
+    },
+    async applyRemoteRow(table,row,{deferPending=false}={}) {
       const id=keyOf(table,row),current=s(table).get(id),key=table+':'+id;
-      if(current && current.updated_at>row.updated_at)return false;
+      if(ignoreDownload(table,current,row,s('outbox').get(key),deferPending))return false;
       const same=current&&current.updated_at===row.updated_at&&current.synced_at===row.synced_at;
-      if(current&&s('outbox').has(key)&&!same){
+      if(current&&s('outbox').has(key)&&!same&&!sameConflictValues(table,current,row)){
         const copy=remoteConflict(table,id,current);
         s('meta').set(copy.key,clone(copy));
       }
@@ -133,23 +181,38 @@ export async function openIdbAdapter(dbName) {
     tx.onerror=()=>reject(tx.error||new Error('IndexedDB write failed'));
     tx.onabort=()=>reject(tx.error||new Error('IndexedDB transaction aborted'));
   });
+  function writeQueued(tx,name,value,entry,done=()=>{}) {
+    const table=tx.objectStore(name),outbox=tx.objectStore('outbox');
+    const write=queued=>{table.put(value);outbox.put(queued);done(true);};
+    if(!isSharedLibrary(name,entry.id)){write(entry);return;}
+    const current=table.get(entry.id),pending=outbox.get(entry.key);
+    pending.onsuccess=()=>write(libraryEntry(name,entry,current.result,pending.result));
+  }
   return {
     kind: 'indexeddb',
     putWithOutbox:(name,value,entry)=>atomic([name,'outbox'],tx=>{
-      tx.objectStore(name).put(value);tx.objectStore('outbox').put(entry);
+      writeQueued(tx,name,value,entry);
     }),
-    putWithMeta:(name,value,entry,changes)=>atomic([name,'meta',...(entry?['outbox']:[])],tx=>{
-      tx.objectStore(name).put(value);
-      if(entry)tx.objectStore('outbox').put(entry);
-      const meta=tx.objectStore('meta');
-      for(const change of changes){
-        if(change.remove)meta.delete(change.key);
-        else meta.put({key:change.key,value:change.value});
-      }
+    putWithMeta:(name,value,entry,changes,guard)=>atomic([name,'meta',...(entry?['outbox']:[])],(tx,done)=>{
+      const table=tx.objectStore(name),meta=tx.objectStore('meta');
+      const write=()=>{
+        if(entry)writeQueued(tx,name,value,entry,done);
+        else{table.put(value);done(true);}
+        for(const change of changes){
+          if(change.remove)meta.delete(change.key);
+          else meta.put({key:change.key,value:change.value});
+        }
+      };
+      if(!guard){write();return;}
+      const current=table.get(entry.id),pending=tx.objectStore('outbox').get(entry.key),copy=meta.get(guard.key);
+      copy.onsuccess=()=>{
+        if(sameRevision(current.result,guard.current)&&!pending.result&&copy.result)write();
+        else done(false);
+      };
     }),
     putBatchWithOutbox:changes=>changes.length?atomic([...changes.map(c=>c.table),...(changes.some(c=>c.entry)?['outbox']:[])],tx=>{
       for(const {table,row,entry} of changes){
-        tx.objectStore(table).put(row);if(entry)tx.objectStore('outbox').put(entry);
+        if(entry)writeQueued(tx,table,row,entry);else tx.objectStore(table).put(row);
       }
     }):Promise.resolve(),
     settleIfUnchanged:(table,id,stamp,key)=>atomic([table,'outbox'],(tx,done)=>{
@@ -180,19 +243,31 @@ export async function openIdbAdapter(dbName) {
         };
       };
     }),
-    applyRemoteRow:(table,row)=>atomic([table,'outbox','meta'],(tx,done)=>{
+    finishLibraryPush:(sent,cloud,recovery)=>atomic(['settings','outbox','meta'],(tx,done)=>{
+      const table=tx.objectStore('settings'),outbox=tx.objectStore('outbox'),key='settings:'+sent.key;
+      const current=table.get(sent.key),pending=outbox.get(key);
+      pending.onsuccess=()=>{
+        const result=libraryReceipt(sent,cloud,recovery,current.result,pending.result);
+        if(!result){done(false);return;}
+        table.put(result.row);
+        if(result.entry)outbox.put(result.entry);else outbox.delete(key);
+        if(result.copy)tx.objectStore('meta').put(result.copy);
+        done(true);
+      };
+    }),
+    applyRemoteRow:(table,row,{deferPending=false}={})=>atomic([table,'outbox','meta'],(tx,done)=>{
       const id=keyOf(table,row),key=table+':'+id;
       const req=tx.objectStore(table).get(id);
       req.onsuccess=()=>{
         const current=req.result;
-        if(current&&current.updated_at>row.updated_at){done(false);return;}
         const same=current&&current.updated_at===row.updated_at&&current.synced_at===row.synced_at;
         // Read the pending marker in the SAME transaction as the replacement.
         // If the user edited mid-sync, keep a recoverable copy instead of
         // deleting the only record of the unsynced edit.
         const marker=tx.objectStore('outbox').get(key);
         marker.onsuccess=()=>{
-          if(current&&marker.result&&!same)
+          if(ignoreDownload(table,current,row,marker.result,deferPending)){done(false);return;}
+          if(current&&marker.result&&!same&&!sameConflictValues(table,current,row))
             tx.objectStore('meta').put(remoteConflict(table,id,current));
           if(!same)tx.objectStore(table).put(row);
           tx.objectStore('outbox').delete(key);

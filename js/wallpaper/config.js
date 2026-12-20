@@ -1,6 +1,6 @@
 // Where the wallpaper's settings come from, in order of priority:
 //   1. Wallpaper Engine's property panel (applyUserProperties)
-//   2. the web address (?url=...&anon=...&key=... or #url=...), handy for previewing in a browser
+//   2. a same-origin browser preview handoff (old credential URLs are accepted for compatibility)
 //   3. whatever was used last time on this device
 const SAVED_KEY = 'wp:config';
 
@@ -57,6 +57,30 @@ export function fromAddress(search = '', hash = '') {
   return out;
 }
 
+// Credentials never pass through a URL or shared browser storage.
+export function receivePreviewCredentials(host=window){
+  return new Promise(resolve=>{
+    const opener=host.opener,origin=host.location.origin;
+    if(!opener||origin==='null'){resolve(null);return;}
+    let timer;
+    const finish=value=>{host.removeEventListener('message',receive);host.clearTimeout(timer);resolve(value);};
+    function receive(event){
+      if(event.source!==opener||event.origin!==origin||event.data?.type!=='tracker-wallpaper-credentials')return;
+      const data=event.data.credentials;
+      if(!data||typeof data.url!=='string'||typeof data.anonKey!=='string'||typeof data.wallpaperKey!=='string')return;
+      const url=normalizeUrl(data.url);
+      if(!url||!data.anonKey||!data.wallpaperKey)return;
+      const result={url,anonKey:data.anonKey,wallpaperKey:data.wallpaperKey,rememberCredentials:false,cacheSnapshot:false};
+      opener.postMessage({type:'tracker-wallpaper-ack'},origin);
+      try{host.opener=null;}catch{}
+      finish(result);
+    }
+    host.addEventListener('message',receive);
+    timer=host.setTimeout(()=>finish(null),15000);
+    try{opener.postMessage({type:'tracker-wallpaper-ready'},origin);}catch{finish(null);}
+  });
+}
+
 export function loadSaved(storage = globalThis.localStorage) {
   try { return JSON.parse(storage.getItem(SAVED_KEY)) ?? {}; } catch { return {}; }
 }
@@ -64,7 +88,7 @@ export function saveConfig(config, storage = globalThis.localStorage) {
   // Wallpaper Engine's property panel already retains keys; no additional
   // unencrypted copy is needed by default in this browser profile.
   const saved={...config};
-  if(!config.rememberCredentials){delete saved.anonKey;delete saved.wallpaperKey;}
+  if(config.rememberCredentials!==true){delete saved.anonKey;delete saved.wallpaperKey;}
   try { storage.setItem(SAVED_KEY, JSON.stringify(saved)); } catch { /* ignore */ }
 }
 export function clearSavedConfig(storage = globalThis.localStorage) {

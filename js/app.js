@@ -2,11 +2,14 @@ const openMedications=async (...args)=>(await import('./ui/medications.js')).ope
 // App shell: header, navigation, sign-in gate, sync indicator, service worker.
 import { initData, readRuntimeConfig, saveRuntimeConfig, clearRuntimeConfig } from './data/app-data.js';
 import { startTranslations, t, locale, language } from './ui/language.js';
+import {normalizeRoute,resolveRoute,orderedNavRoutes,readNavOrder,persistNavOrder,createViewMountController} from './ui/navigation.js';
 document.documentElement.lang = locale();
 import { createPhotos } from './photos.js';
-import { h, toast, openSheet, replace } from './ui/dom.js';
+import { h, toast, openSheet, replace, confirmDialog } from './ui/dom.js';
 import { glyphSvg, weatherGlyph, weatherIconSvg, navGlyphSvg, packAppearance, PACK_SHAPES, PACK_COLORS } from './ui/pixel-icon.js';
 import { normalizeIconStyle, currentIconStyle, kubaiIconSvg, installKubaiMotion } from './ui/kubai-icons.js';
+import { createMudView } from './ui/mud.js';
+import { createCalendarView } from './ui/calendar.js';
 import { createWeatherService } from './weather/service.js';
 import { createFeedService } from './feed/service.js';
 import { createOverviewView } from './ui/overview.js';
@@ -16,14 +19,32 @@ import { moonPhaseSvg } from './weather/moon-phase.js';
 import { skyLighting } from './weather/environment.js';
 import { skyEventIconSvg } from './weather/sky-events.js';
 import { createGameBackupService } from './game-backups.js';
-import {loadHub} from './data/hub-data.js';
-const openPersonalHub=async args=>(await import('./ui/personal-hub.js')).openPersonalHub(args);
 import { createLogin } from './ui/login.js';
 const openSettings=async args=>(await import('./ui/settings.js')).openSettings(args);
 const openQuickCapture=async args=>(await import('./ui/quick-capture.js')).openQuickCapture(args);
 import { exportAll, downloadBackup } from './data/backup.js';
-import { getSyncConflicts, exportSyncConflicts } from './data/conflicts.js';
+import { getSyncConflicts, exportSyncConflicts, dismissSyncConflict, conflictLabel, newConflictKeys, conflictDifferences, canReviewSyncConflict, canRestoreSyncConflict } from './data/conflicts.js';
 import { startParts } from './calendar/recurrence.js';
+import { startAutomaticLibraryWiki } from './data/library-wiki-fetch.js';
+
+const hubModule=()=>import('./ui/personal-hub.js');
+const loadHub=async store=>(await hubModule()).loadHub(store);
+const openPersonalHub=async options=>(await hubModule()).openPersonalHub(options);
+const startBrowserReminders=async store=>(await hubModule()).startBrowserReminders(store);
+
+function lazyView(load,create){
+ const placeholder=h('section',{class:'view lazy-view',hidden:true,'aria-busy':'true'});
+ let instance=null;
+ return {
+  get el(){return instance?.el||placeholder;},
+  async mount(){
+   if(!instance){instance=create(await load());instance.el.hidden=placeholder.hidden;instance.el.dataset.view=placeholder.dataset.view;placeholder.replaceWith(instance.el);}
+   await instance.mount?.();
+  },
+  show(...args){return instance?.show?.(...args);},
+  hide(...args){return instance?.hide?.(...args);},
+ };
+}
 
 // Shared recovery form for both startup failures and the signed-out screen.
 function cloudRecoveryForm(existing={}){
@@ -76,6 +97,7 @@ if(mode==='cloud'&&!store){
   if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }else{
 const photos = createPhotos({ store, client });
+startAutomaticLibraryWiki(store);
 const gameBackups = client ? createGameBackupService({store,client}) : null;
 const cloudMusic = client && mode==='cloud' ? createCloudMusicService({store,client}) : null;
 const weather = createWeatherService({ store });
@@ -130,12 +152,29 @@ window.addEventListener('tracker-clock-settings',async()=>{if(document.querySele
 
 // ---- sync indicator ----------------------------------------------------------------
 let photoStatus={pending:0,error:null},conflictCount=0,warningLoad=0;
+let knownConflictKeys=new Set(),acknowledgedConflictKeys=new Set();
+const conflictBanner=h('div',{class:'banner warn sync-conflict-banner',role:'status',hidden:true});
+function updateConflictBanner(conflicts){
+  const keys=new Set(conflicts.map(c=>c.key));
+  const fresh=newConflictKeys(knownConflictKeys,conflicts);
+  const unreviewed=newConflictKeys(acknowledgedConflictKeys,conflicts);
+  knownConflictKeys=keys;
+  acknowledgedConflictKeys=new Set([...acknowledgedConflictKeys].filter(key=>keys.has(key)));
+  if(fresh.length)toast(t('An older edit was kept only on this device — review in Sync'));
+  conflictBanner.hidden=!unreviewed.length;
+  if(!unreviewed.length)return;
+  replace(conflictBanner,h('span',{},t('An older edit was kept only on this device — review in Sync')),
+    h('div',{class:'inline-actions'},
+    h('button',{class:'btn small',type:'button',onclick:()=>{void showSyncInfo();}},t('Review conflicts')),
+    h('button',{class:'btn small ghost',type:'button',onclick:()=>{acknowledgedConflictKeys=new Set(keys);conflictBanner.hidden=true;}},t('Dismiss'))));
+}
 async function refreshPendingWarnings(){
   const version=++warningLoad;
   const [photosState,conflicts]=await Promise.all([photos.queueStatus(),getSyncConflicts(store)]);
   if(version!==warningLoad)return;
   photoStatus=photosState;
   conflictCount=conflicts.length;
+  updateConflictBanner(conflicts);
   renderPill(mode==='cloud'?store.sync.getStatus():{state:'local'});
 }
 photos.subscribe(()=>{void refreshPendingWarnings().catch(console.warn);});
@@ -171,9 +210,80 @@ function renderPill(s) {
     pill.className='pill s-error';
     pill.textContent=(s.pending?'Sync and photos pending':'Photos pending')+` (${photoStatus.pending})`;
   }
-  if(conflictCount){pill.className='pill s-error';pill.textContent+=` · ${conflictCount} conflicts`; }
+  if(conflictCount){pill.className='pill s-error';pill.textContent+=` · ${conflictCount} ${t('conflicts')}`; }
 }
-function showSyncInfo() {
+function reviewSyncConflict(item,onResolve){
+  const label=(en,es)=>language()==='es'?es:en;
+  const deviceTitle=label('Saved device edit','Edición guardada del dispositivo');
+  const cloudTitle=label('Latest downloaded cloud version','Última versión descargada de la nube');
+  const body=h('div',{class:'sync-review'});
+  const status=h('p',{role:'status',class:'hint'});
+  const sheet=openSheet({title:conflictLabel(item)||t('Review conflicts'),size:'sync-review-sheet',body});
+  const edited=row=>row?.updated_at?new Date(row.updated_at).toLocaleString(locale()):label('Unknown edit time','Hora de edición desconocida');
+  function display(value){
+    if(value===undefined)return label('Field absent','Campo ausente');
+    if(value===null)return label('Empty','Vacío');
+    if(typeof value==='string'&&/^(data:|[A-Za-z0-9+/=]{300,}$)/.test(value))
+      return label('Encoded data','Datos codificados');
+    return typeof value==='string'?(value||label('Empty','Vacío')):JSON.stringify(value,null,2);
+  }
+  async function render(){
+    replace(body,h('p',{role:'status'},label('Loading versions…','Cargando versiones…')));
+    const comparable=canReviewSyncConflict(item);
+    const [current,pending]=comparable?await Promise.all([
+      store.get(item.table,item.id,{includeDeleted:true}),store.adapter.get('outbox',item.table+':'+item.id)
+    ]):[];
+    const ready=current?.synced_at&&current.synced_at!==item.local?.synced_at&&!pending;
+    const differences=ready?conflictDifferences(item.table,item.local,current):[];
+    if(ready&&!differences.length){
+      await dismissSyncConflict(store,item.key);
+      sheet.close();onResolve();return;
+    }
+    const protectedRecord=comparable&&!canRestoreSyncConflict(item);
+    const detail=differences.map(({path,device,current})=>h('div',{class:'sync-review-change'},
+      h('h3',{},path.join(' / ')),
+      ...[[deviceTitle,device],[cloudTitle,current]].map(([title,value])=>h('div',{},
+        h('strong',{},title),h('pre',{},path[0]==='deleted_at'
+          ?(value?label('Deleted','Eliminado'):label('Active','Activo'))
+          :(protectedRecord?label('Encrypted journal data','Datos cifrados del diario'):display(value)))))));
+    const keep=h('button',{class:'btn',type:'button',onclick:()=>choose(false)},ready
+      ?label('Keep cloud version','Conservar versión de la nube'):label('Discard saved edit','Descartar edición guardada'));
+    const restore=h('button',{class:'btn primary',type:'button',onclick:()=>choose(true)},
+      item.local?.deleted_at?label('Apply device deletion','Aplicar eliminación del dispositivo'):label('Restore device edit','Restaurar edición del dispositivo'));
+    const actions=h('div',{class:'inline-actions'},keep,ready&&!protectedRecord?restore:null);
+    async function choose(useDevice){
+      keep.disabled=restore.disabled=true;
+      try{
+        const confirmed=await confirmDialog({
+          title:useDevice?restore.textContent:keep.textContent,
+          message:useDevice?label('This replaces the entire record with the saved device version and queues it for sync.','Esto reemplaza todo el registro con la versión guardada y lo pone en cola para sincronizar.'):
+            label('This permanently discards the saved device edit.','Esto descarta permanentemente la edición guardada.'),
+          confirmLabel:useDevice?restore.textContent:keep.textContent,danger:true
+        });
+        if(!confirmed)return;
+        const done=useDevice?await store.restoreSyncConflict(item.key,current):await dismissSyncConflict(store,item.key);
+        if(!done){
+          await render();
+          status.textContent=label('The record changed. Review the updated comparison before choosing again.','El registro cambió. Revisa la comparación actualizada antes de volver a elegir.');
+          return;
+        }
+        sheet.close();onResolve();
+        toast(useDevice?label('Device edit queued for sync.','Edición del dispositivo en cola.'):label('Saved edit discarded.','Edición guardada descartada.'));
+      }catch(error){status.textContent=label('Could not resolve this conflict.','No se pudo resolver este conflicto.');console.warn(error);}
+      finally{keep.disabled=restore.disabled=false;}
+    }
+    replace(body,h('p',{class:'hint'},item.table),
+      h('div',{class:'sync-review-versions'},h('p',{},h('strong',{},deviceTitle),h('br'),edited(item.local)),
+        h('p',{},h('strong',{},cloudTitle),h('br'),ready?edited(current):label('Unavailable','No disponible'))),
+      ready?(detail.length?detail:h('p',{},label('Both versions contain the same values.','Ambas versiones contienen los mismos valores.'))):
+        h('p',{},label('Sync first to download the cloud version or finish uploading pending edits, then reopen this comparison.','Sincroniza para descargar la versión de la nube o terminar de subir cambios pendientes y vuelve a abrir la comparación.')),
+      protectedRecord?h('p',{class:'hint'},label('Use the private journal to restore encrypted records.','Usa el diario privado para restaurar registros cifrados.')):null,
+      actions,status);
+  }
+  void render().catch(()=>replace(body,h('p',{role:'alert'},t('Conflict details unavailable.'))));
+}
+
+async function showSyncInfo() {
   if (store.adapter.kind === 'memory') {
     const body = h('p', { class: 'prose', role: 'alert' },
       'Browser storage is blocked or unavailable. This temporary session will disappear after a reload or closed tab. If online, some cloud writes may have synced, but pending writes may be lost. Download a structured backup now; photos, audio, and game backup files are not included.');
@@ -197,12 +307,29 @@ function showSyncInfo() {
   if(photoStatus.pending)body.push(h('p',{class:'prose',role:'status'},
     `${photoStatus.pending} photo upload(s) are still pending. Cloud records may be synced even when the images are not visible on other devices. `+
     (photoStatus.error?'Last upload error: '+photoStatus.error:'Keep this device online and retry before clearing browser storage.')));
-  if(conflictCount)body.push(
-    h('p',{class:'prose'},`${conflictCount} older edits from another device were preserved only in this device's recovery cache. Review or export them before clearing site storage.`),
-    h('button',{class:'btn small',type:'button',onclick:async()=>{
-      try{downloadBackup(await exportSyncConflicts(store),'personal-tracker-sync-conflicts.json');}
-      catch(error){toast('Could not export conflicting edits: '+error.message);}
-    }},'Export conflicting edits'));
+  let conflicts=[];
+  try{conflicts=await getSyncConflicts(store);}catch{body.push(h('p',{class:'hint'},t('Conflict details unavailable.')));}
+  if(conflicts.length){
+    const list=h('ul',{class:'sync-conflict-list'});
+    const section=h('section',{},h('h3',{},t('Review conflicts')),list,
+      h('button',{class:'btn small',type:'button',onclick:async()=>{
+        try{downloadBackup(await exportSyncConflicts(store),'personal-tracker-sync-conflicts.json');}
+        catch{toast(t('Could not export conflicting edits'));}
+      }},t('Export conflicting edits')));
+    const resolved=row=>{
+      row.remove();
+      if(!list.childElementCount)section.remove();
+      void refreshPendingWarnings().catch(console.warn);
+    };
+    for(const item of conflicts){
+      const row=h('li',{},h('strong',{},conflictLabel(item)||item.table),
+        h('p',{class:'hint'},new Date(item.savedAt).toLocaleString(locale())),
+        h('button',{class:'btn small',type:'button',onclick:()=>reviewSyncConflict(item,()=>resolved(row))},
+          language()==='es'?'Comparar versiones':'Compare versions'));
+      list.append(row);
+    }
+    body.push(section);
+  }
   if (s.error) body.push(h('p', { class: 'prose' }, `Details: ${s.error}`));
   if (s.state === 'unreachable') {
     body.push(h('p', { class: 'prose' },
@@ -218,6 +345,8 @@ function showSyncInfo() {
         toast(photoStatus.pending?'Records checked; photos still waiting to upload':'Sync check complete');
       }catch(error){toast('Could not complete sync: '+error.message);}
     } }, 'Sync records and photos')] });
+  for(const item of conflicts)acknowledgedConflictKeys.add(item.key);
+  conflictBanner.hidden=[...knownConflictKeys].every(key=>acknowledgedConflictKeys.has(key));
 }
 renderPill(mode === 'cloud' ? store.sync.getStatus() : { state: 'local' });
 void refreshPendingWarnings().catch(console.warn);
@@ -233,45 +362,17 @@ store.subscribe((e) => {
 });
 window.addEventListener('online', () => { void photos.flushQueue().catch(console.warn); });
 
-// ---- views: instantiate secondary routes only when first opened ------------
+// ---- views -----------------------------------------------------------------------------
+const inventory = lazyView(()=>import('./ui/inventory.js'),mod=>mod.createInventoryView({ store, photos, auth, config: ctx.config }));
+const mud = createMudView({ store, weather });
+const calendar = createCalendarView({ store, weather });
+const feedView = lazyView(()=>import('./ui/feed.js'),mod=>mod.createFeedView({ store, feed, proxySuggestion }));
 const audioPlayer = createAudioPlayer({ store, cloudMusic });
 const overview = createOverviewView({ store, ctx: { store, weather, feed, audioPlayer } });
-function lazyView(key,factory,eventName=null){
- let el=h('div',{class:'view route-loading',role:'status',hidden:true},h('p',{class:'hint'},language()==='es'?'Cargando…':'Loading…'));
- let actual=null,pending=null,mounted=null,queuedEvent=null;
- const initialEl=el;
- const remember=e=>{if(!actual&&(eventName!=='tracker-search-open'||e.detail?.target===key))queuedEvent=e.detail;};
- if(eventName)window.addEventListener(eventName,remember);
- async function mount(){
-  if(mounted)return mounted;
-  if(pending)return pending;
-  pending=(async()=>{
-   if(!actual){
-    const next=await factory();
-    const hidden=el.hidden;
-    // Keep controls installed by the shell (e.g. backpack customizer).
-    next.el.prepend(...initialEl.querySelectorAll('.pack-customize-button'));
-    next.el.hidden=true;
-    next.el.dataset.view=key;
-    el.replaceWith(next.el);el=next.el;actual=next;
-    if(eventName){window.removeEventListener(eventName,remember);if(queuedEvent){window.dispatchEvent(new CustomEvent(eventName,{detail:queuedEvent}));queuedEvent=null;}}
-    el.hidden=hidden;
-   }
-   await actual.mount();
-   if(el.hidden)actual.hide?.();
-  })();
-  try{await pending;mounted=Promise.resolve();}finally{pending=null;}
- }
- return {get el(){return el;},get showAfterMount(){return actual?.showAfterMount;},lazy:true,mount,async show(){await mount();if(!el.hidden)await actual.show?.();},hide(){actual?.hide?.();}};
-}
-const inventory=lazyView('inventory',async()=> (await import('./ui/inventory.js')).createInventoryView({store,photos,auth,config:ctx.config}));
-const mud=lazyView('mud',async()=> (await import('./ui/mud.js')).createMudView({store,weather}),'tracker-weather-open-day');
-const calendar=lazyView('calendar',async()=> (await import('./ui/calendar.js')).createCalendarView({store,weather}),'tracker-calendar-open');
-const feedView=lazyView('feed',async()=> (await import('./ui/feed.js')).createFeedView({store,feed,proxySuggestion}));
-const diary=lazyView('diary',async()=> (await import('./ui/dream-diary.js')).createDreamDiaryView({store}),'tracker-private-capture');
-const games=lazyView('games',async()=> (await import('./ui/media-library.js')).createMediaLibraryView({store,backups:gameBackups,music:cloudMusic,audioPlayer}),'tracker-search-open');
-const hubView=lazyView('hub',async()=> (await import('./ui/personal-hub.js')).createPersonalHubView({store}),'tracker-search-open');
-const expensesView=lazyView('expenses',async()=> (await import('./ui/expenses.js')).createExpensesView({store}),'tracker-search-open');
+const diary = lazyView(()=>import('./ui/dream-diary.js'),mod=>mod.createDreamDiaryView({ store }));
+const library = lazyView(()=>import('./ui/media-library.js'),mod=>mod.createMediaLibraryView({ store, backups:gameBackups, music:cloudMusic, audioPlayer, client }));
+const hubView = lazyView(hubModule,mod=>mod.createPersonalHubView({ store }));
+const expensesView = lazyView(()=>import('./ui/expenses.js'),mod=>mod.createExpensesView({ store }));
 const VIEWS = {
   inventory,
   mud,
@@ -279,28 +380,20 @@ const VIEWS = {
   feed: feedView,
   overview,
   diary,
-  games,
+  library,
   hub: hubView,
   expenses: expensesView,
 };
-const NAV = [
-  ['overview', 'Overview', 'board'], ['inventory', 'Pack', 'pack'], ['mud', 'Weather', 'weather'], ['calendar', 'Calendar', 'calendar'], ['feed', 'Feed', 'feed'], ['diary', 'Logs', 'moon'], ['games', 'Library', 'games'], ['hub', 'Personal Hub', 'board'], ['expenses', 'Expenses', 'expenses'],
-];
+const NAV=orderedNavRoutes(readNavOrder());
 
 const main = h('main', { id: 'main', tabindex: '-1' });
 for (const [key, view] of Object.entries(VIEWS)) { view.el.hidden = true; if(!view.lazy)view.el.dataset.view = key; main.append(view.el); }
 
-// Navigation preferences are device-local so they work even before sign-in.
-const NAV_KEY = 'tracker-nav-order-v1';
-const savedNav = (() => { try { return JSON.parse(localStorage.getItem(NAV_KEY) || 'null'); } catch { return null; } })();
-if (Array.isArray(savedNav)) {
-  // Preserve the user's old navigation order when a new tab is introduced.
-  NAV.sort((a,b)=>{const ia=savedNav.indexOf(a[0]),ib=savedNav.indexOf(b[0]);return (ia<0?999:ia)-(ib<0?999:ib);});
-}
+main.prepend(conflictBanner);
 const fontChoices = { pixel: "'Pixelify Sans', ui-monospace, monospace", clean: "system-ui, 'Segoe UI', sans-serif", mono: "Consolas, 'Courier New', monospace" };
 function applyTypography() {
-  const font = localStorage.getItem('tracker-font-v1') || 'clean';
-  const size = Math.max(14, Math.min(21, Number(localStorage.getItem('tracker-font-size-v1')) || 16));
+  let font='clean',size=16;
+  try{font=localStorage.getItem('tracker-font-v1')||font;size=Math.max(14,Math.min(21,Number(localStorage.getItem('tracker-font-size-v1'))||16));}catch{}
   document.documentElement.style.setProperty('--font', fontChoices[font] || fontChoices.clean);
   document.documentElement.style.fontSize = `${size}px`;
 }
@@ -313,8 +406,8 @@ const libraryNavArt=()=>h('img',{class:'library-nav-art',src:'./icons/library-me
   e.currentTarget.parentElement.innerHTML=navGlyphSvg('games');
  }});
 const navButtons = NAV.map(([key, label, glyph]) => h('a', { class: 'slot', href: `#${key}`, 'data-route': key },
-  h('span',key==='games'?{class:'slot-icon'}:{class:'slot-icon',html:navGlyphSvg(key==='hub'?'hub':glyph)},
-   key==='games'?libraryNavArt():null), h('span', { class: 'slot-label' }, label)));
+  h('span',key==='library'?{class:'slot-icon'}:{class:'slot-icon',html:navGlyphSvg(key==='hub'?'hub':glyph)},
+   key==='library'?libraryNavArt():null), h('span', { class: 'slot-label' }, label)));
 const packNav=navButtons.find(n=>n.dataset.route==='inventory');
 const packIcon=packNav?.querySelector('.slot-icon');
 const PACK_KEY='tracker-pack-appearance-v1';
@@ -328,7 +421,7 @@ function refreshPackIcon(){
 }
 function customizePack(){
  if(packSheet)return;
- let draft=readPack();const es=document.documentElement.lang.startsWith('es'),tr=(a,b)=>es?b:a;
+ let draft=readPack();const es=language()==='es',tr=(a,b)=>es?b:a;
  const preview=h('div',{class:'pack-icon-preview'}),choices=h('div',{class:'pack-icon-choices'}),colors=h('div',{class:'pack-color-choices'});
  const picker=h('input',{type:'color',value:draft.color,'aria-label':tr('Custom backpack color','Color personalizado de mochila')});
  const names=[['Classic','Clásica'],['Rucksack','Excursionismo'],['Satchel','Bolso'],['Tactical','Táctica'],['Rolltop','Mochila enrollable'],['Messenger','Mensajero']];
@@ -348,6 +441,7 @@ const readNavIconChoices=()=>{
  try{
   const value=JSON.parse(localStorage.getItem(NAV_ICON_KEY)||'{}');
   if(!value||typeof value!=='object'||Array.isArray(value))return {};
+  if(value.games&&!value.library)value.library=value.games;
   return Object.fromEntries(Object.entries(value).filter(([route,choice])=>
    route!=='inventory'&&NAV.some(([key])=>key===route)
    &&NAV_ICON_GLYPHS.includes(choice?.glyph)&&validNavColor(choice?.color)));
@@ -368,7 +462,7 @@ function applyNavIconChoices(){
    const key=route==='hub'?'hub':glyph;
    const modern=kubaiIconSvg(key,currentIconStyle());
    if(modern)el.innerHTML=modern;
-   else if(route==='games')el.replaceChildren(libraryNavArt());
+   else if(route==='library')el.replaceChildren(libraryNavArt());
    else el.innerHTML=navGlyphSvg(key);
   }
  }
@@ -392,7 +486,7 @@ function customizeNavigationIcon(initialRoute='overview'){
   const defaultGlyph=alternateRoutes.find(([key])=>key===route)?.[2]||'board';
   const modern=!selected&&kubaiIconSvg(route==='hub'?'hub':defaultGlyph,currentIconStyle());
   if(modern)preview.innerHTML=modern;
-  else if(route==='games'&&!selected)preview.replaceChildren(libraryNavArt());
+  else if(route==='library'&&!selected)preview.replaceChildren(libraryNavArt());
   else preview.innerHTML=navGlyphSvg(selected?.glyph||defaultGlyph,selected||{});
  }
  routeSelect.addEventListener('change',draw);
@@ -442,6 +536,8 @@ const skyBadge=h('button',{class:'sky-today-badge',type:'button',hidden:true,'ar
 async function refreshEnvironmentalLight(){
   try {
     currentUi=await store.getSetting('ui')||{};
+    const hiddenTabs = new Set(Array.isArray(currentUi.hidden_tabs) ? currentUi.hidden_tabs : []);
+    for (const a of navButtons) a.hidden = hiddenTabs.has(a.dataset.route);
     const sky=skyLighting(weather.getState(),currentUi,new Date());
     const rootStyle=document.documentElement.style;
     document.documentElement.dataset.skyLight=sky.mode==='off'?'off':'on';
@@ -517,8 +613,11 @@ sidebarGrip.addEventListener('keydown', e => {
   const next = applySidebarWidth(e.key === 'Home' ? sidebarDefault : current + (e.key === 'ArrowRight' ? 12 : -12));
   try { localStorage.setItem(sidebarWidthKey, String(next)); } catch {}
 });
-function saveNavOrder() { localStorage.setItem(NAV_KEY, JSON.stringify([...nav.children].map(n => n.dataset.route))); }
+function saveNavOrder() {
+  if(!persistNavOrder([...nav.querySelectorAll('.slot')].map(n=>n.dataset.route)))toast(t('Could not save navigation order'));
+}
 function moveNav(from, to) {
+  from=normalizeRoute(from);to=normalizeRoute(to);
   const items = [...nav.children];
   const source = items.find(n => n.dataset.route === from);
   const target = items.find(n => n.dataset.route === to);
@@ -547,12 +646,19 @@ const closeSearch = () => { searchWrap.dataset.open = 'false'; searchToggle.setA
 searchToggle.addEventListener('click', () => searchWrap.dataset.open === 'true' ? closeSearch() : openSearch());
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); } else if (e.key === 'Escape' && searchWrap.dataset.open === 'true') closeSearch(); });
 let searchSeq = 0;
+let pendingDeepLink = null;
 function quickCommands() {
   const es = locale().startsWith('es');
   const tr = (en, sp) => es ? sp : en;
   return [
     { type: tr('Action','Acción'),title:tr('Medications & health','Medicamentos y salud'),detail:'medication pharmacy farmacia health stock',run:()=>openMedications(store) },
     { type: tr('Action', 'Acción'), title: tr('Quick Capture (+)', 'Captura rápida (+)'), detail: 'add new task expense item book film album', run: () => openQuickCapture({ store }) },
+    { type: tr('Action', 'Acción'), title: tr('New event', 'Nuevo evento'), detail: 'calendar schedule appointment', run: () => { location.hash = '#calendar'; } },
+    { type: tr('Action', 'Acción'), title: tr('Log expense', 'Registrar gasto'), detail: 'money budget finance transaction', run: () => openQuickCapture({ store, initialKind: 'expense' }) },
+    { type: tr('Action', 'Acción'), title: tr('Add item', 'Agregar artículo'), detail: 'pack inventory stock gear', run: () => openQuickCapture({ store, initialKind: 'item' }) },
+    { type: tr('Action', 'Acción'), title: tr('Export backup', 'Exportar respaldo'), detail: 'download json tar archive restore', run: () => openSettings({ ctx: { ...ctx, photos, gameBackups, cloudMusic }, syncStatus, weather, feed, proxySuggestion }) },
+    { type: tr('Action', 'Acción'), title: tr('Open Medications & health', 'Abrir Medicamentos y salud'), detail: 'dose schedule reminders', run: () => { import('./ui/medications.js').then(m => m.openMedications(store)).catch(error => toast(error.message)); } },
+    { type: tr('Action', 'Acción'), title: tr('Switch language', 'Cambiar idioma'), detail: 'english spanish idioma', run: () => { try { localStorage.setItem('tracker-language', es ? 'en' : 'es'); } catch { toast(t('Could not save device preference')); return; } location.reload(); } },
     { type: tr('Action', 'Acción'), title: tr('Open Settings', 'Abrir Configuración'), detail: 'theme palette backup sync preferences', run: () => openSettings({ ctx: { ...ctx, photos, gameBackups, cloudMusic }, syncStatus, weather, feed, proxySuggestion }) },
     { type: tr('Action', 'Acción'), title: tr('Toggle Scanlines', 'Alternar líneas retro'), detail: 'crt display visual', run: async () => { const cur = await store.getSetting('ui') || {}; await store.setSetting('ui', { ...cur, scanlines: !cur.scanlines }); window.dispatchEvent(new Event('tracker-theme-refresh')); } },
     { type: tr('Action', 'Acción'), title: tr('Sync Now', 'Sincronizar ahora'), detail: 'cloud refresh upload', run: () => showSyncInfo() },
@@ -576,6 +682,8 @@ async function renderGlobalSearch() {
     searchResults.hidden = false;
     return;
   }
+  searchResults.replaceChildren();
+  searchResults.hidden = true;
   const [items, events, places, hub, gameLibrary, otherMedia] = await Promise.all([
     store.list('items'),store.list('events'),store.list('locations'),loadHub(store),
     store.getSetting('game_library_v1'),store.getSetting('other_media_library_v1')
@@ -592,11 +700,11 @@ async function renderGlobalSearch() {
     ...hub.note.map(x => ({ type: t('Note'), title: x.title, detail: x.body || '', deepLink:{target:'hub',kind:'note',id:x.id} })),
     ...hub.expense.map(x => ({ type: t('Expense'), title: x.title, detail: x.category || '', deepLink:{target:'expenses',kind:'expense',id:x.id} })),
     ...(Array.isArray(gameLibrary?.games)?gameLibrary.games:[]).map(x=>({
-      type:languageLabel('Game','Juego'),title:x.title,detail:[x.platform,x.notes,x.status].filter(Boolean).join(' '),deepLink:{target:'games',kind:'game',id:x.id}
+      type:languageLabel('Game','Juego'),title:x.title,detail:[x.platform,x.notes,x.status].filter(Boolean).join(' '),deepLink:{target:'library',kind:'game',id:x.id}
     })),
     ...['books','films','albums'].flatMap(kind=>(Array.isArray(otherMedia?.[kind])?otherMedia[kind]:[]).map(x=>({
       type:languageLabel(kind==='books'?'Book':kind==='films'?'Film':'Album',kind==='books'?'Libro':kind==='films'?'Película':'Álbum'),
-      title:x.title,detail:[x.creator,x.notes,x.status].filter(Boolean).join(' '),deepLink:{target:'games',kind,id:x.id}
+      title:x.title,detail:[x.creator,x.notes,x.status].filter(Boolean).join(' '),deepLink:{target:'library',kind,id:x.id}
     }))),
   ];
   const found = entries.filter(x => searchFold(`${x.title || ''} ${x.detail} ${x.type}`).includes(query)).slice(0, 14);
@@ -616,12 +724,10 @@ async function renderGlobalSearch() {
       if(location.hash==='#calendar')void calendar.show();
       else location.hash='#calendar';
     }else if(entry.deepLink){
-      // The existing view owns its editor and loads records itself. Queue a
-      // validated id-based selection without copying any private row into a
-      // global object or URL. Also handle searches within the current route.
+      pendingDeepLink = entry.deepLink;
       window.dispatchEvent(new CustomEvent('tracker-search-open',{detail:entry.deepLink}));
       const target='#'+entry.deepLink.target;
-      if(location.hash===target)void VIEWS[entry.deepLink.target].show?.();
+      if(location.hash===target){pendingDeepLink=null;void VIEWS[entry.deepLink.target].show?.();}
       else location.hash=target;
     }else if (entry.hub) openPersonalHub({ store });
     else location.hash = `#${entry.target}`;
@@ -655,6 +761,7 @@ document.addEventListener('keydown', e=>{
     e.preventDefault();
     openSheet({title:locale().startsWith('es')?'Atajos de teclado':'Keyboard shortcuts',size:'small',body:h('div',{class:'prose'},
       h('p',{},'Ctrl/⌘ + K: ',locale().startsWith('es')?'Buscar':'Search'),
+      h('p',{},'Ctrl/⌘ + Shift + K: ',locale().startsWith('es')?'Captura rápida':'Quick Capture'),
       h('p',{},'Alt + 1–9: ',locale().startsWith('es')?'Abrir una sección de la barra lateral':'Open the corresponding navigation section'),
       h('p',{},'Esc: ',locale().startsWith('es')?'Cerrar búsqueda':'Close search'))});
   }
@@ -682,6 +789,9 @@ replace(root, h('a', { class: 'skip-link', href: '#main', onclick: e => { e.prev
   store.adapter.kind==='memory'?h('div',{class:'temporary-storage-banner',role:'alert'},'Temporary device storage: changes may disappear after a refresh. Export a backup before leaving this page.'):null,
   ctx.offlineAuthorized?h('div',{class:'verified-offline-banner',role:'status'},'Offline device mode: previously verified account data is available. Uploads resume when you reconnect.'):null,
   main,nav,audioPlayer.el);
+const measureHeader=()=>root.style.setProperty('--shell-header-height',header.offsetHeight+'px');
+measureHeader();
+if(typeof ResizeObserver==='function')new ResizeObserver(measureHeader).observe(header);
 function refreshShellIconStyle(){
   applyNavIconChoices();refreshPackIcon();
   const style=currentIconStyle();
@@ -694,12 +804,19 @@ window.addEventListener('tracker-icon-style-change',refreshShellIconStyle);
 installKubaiMotion(document);
 startTranslations(document.body);
 
-const mountPromises = new Map();
+const mountController=createViewMountController(VIEWS);
 let navigationVersion = 0;
 async function route() {
   const version = ++navigationVersion;
-  const wanted = location.hash.replace(/^#\/?/, '');
-  const key = Object.hasOwn(VIEWS,wanted) ? wanted : 'overview';
+  const rawHash = String(location.hash || '');
+  const placeMatch = rawHash.match(/^#inventory\?place=([^&]+)/);
+  if (placeMatch) {
+    try { sessionStorage.setItem('tracker-open-place', decodeURIComponent(placeMatch[1])); } catch {}
+  }
+  const baseHash = rawHash.split('?')[0];
+  const key = resolveRoute(baseHash);
+  if(key==='library'&&location.hash!=='#library')
+    history.replaceState(history.state,'',location.pathname+location.search+'#library');
   for (const [k, view] of Object.entries(VIEWS)) {
     view.el.hidden = k !== key;
     // Lock sensitive views immediately when leaving, not after another tab's
@@ -709,22 +826,17 @@ async function route() {
   navButtons.forEach((a) => { const on = a.dataset.route === key; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if(matchMedia('(max-width: 899px)').matches)
     requestAnimationFrame(()=>nav.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'auto'}));
-  const firstMount = !mountPromises.has(key);
-  if(firstMount) mountPromises.set(key,Promise.resolve().then(()=>VIEWS[key].mount()));
-  const promise=mountPromises.get(key);
-  try { await promise; }
-  catch (error) {
-    // A failed first mount must be retryable instead of leaving a permanently
-    // mounted-but-broken tab on subsequent navigation.
-    if(mountPromises.get(key)===promise)mountPromises.delete(key);
+  try{
+    if(!await mountController.show(key,()=>version===navigationVersion))return;
+    if(pendingDeepLink&&pendingDeepLink.target===key){
+      const detail=pendingDeepLink;pendingDeepLink=null;
+      window.dispatchEvent(new CustomEvent('tracker-search-open',{detail}));
+      await VIEWS[key].show?.();
+    }
+  }catch(error){
     if(version===navigationVersion)toast('Could not load this section: '+String(error?.message||error));
     return;
   }
-  // Only the most recent navigation may run its completion callbacks.
-  if(version!==navigationVersion)return;
-  if(!firstMount||(VIEWS[key].showAfterMount!==false&&VIEWS[key].mount!==VIEWS[key].show))
-    await VIEWS[key].show?.();
-  if(version!==navigationVersion)return;
   document.title = `${t(NAV.find((n) => n[0] === key)[1])} - Personal Tracker`;
 }
 window.addEventListener('hashchange', route);

@@ -4,10 +4,11 @@
 //
 //   mountWidget(id, bodyEl, ctx) -> { destroy() }      ctx = { store, weather, feed }
 import { h, replace, daysSince, openSheet, toast } from '../ui/dom.js';
+import {createCoverStorage} from '../data/media-covers.js';
 import { WIDGET_DEFS } from './defs.js';
 import {forecastAgendaDays,fitWidgetRows,observeWidgetFit} from './fit.js';
 import { mountCurrency } from './currency.js';
-import { uvMeter, mudBar, mudClass, dayShort, dayMonth, dayLong, summarySentence, localizedWeather, localizedMudLabel } from '../ui/mud-format-v2.js';
+import { uvMeter, aqiMeter, mudBar, mudClass, dayShort, dayMonth, dayLong, summarySentence, localizedWeather, localizedMudLabel } from '../ui/mud-format-v2.js';
 import { groupByDay, addDaysKey, todayKeyLocal } from '../calendar/recurrence.js';
 import { locationPath } from '../data/inventory-logic.js';
 import { timeAgo } from '../ui/format.js';
@@ -171,10 +172,12 @@ function mountMud(el, { weather, store, interactive }) {
       const sum = s.summary;
       const days = s.rows.filter(r => r.phase !== 'past').slice(0, 7);
       return h('div', { class: 'w-mud-compact' },
-        sum ? h('div', { class: `w-mud-now ${mudClass(sum.today.label)}` },
-          h('span', { class: 'w-mud-label' }, localizedMudLabel(sum.today.label)),
-          h('span', { class: 'w-mud-num' }, `${sum.today.index}/100`)) : null,
-        uvMeter(c?.uv_index, { stale: s.status === 'stale' }),
+        h('div', { class: 'w-weather-meters' },
+          sum ? h('div', { class: `w-mud-now ${mudClass(sum.today.label)}` },
+            h('span', { class: 'w-mud-label' }, localizedMudLabel(sum.today.label)),
+            h('span', { class: 'w-mud-num' }, `${sum.today.index}/100`)) : null,
+          uvMeter(c?.uv_index, { stale: s.status === 'stale' }),
+          aqiMeter(s.airQuality, { compact: true })),
         h('div', { class: 'w-forecast-cards' }, days.map((r) => {
           const icon = weatherGlyph(r.raw?.weather_code);
           const temperature = Number.isFinite(r.raw?.tmax) ? `${Math.round(r.raw.tmax)}°` : '—';
@@ -425,17 +428,21 @@ function mountPhrase(el, { store }) {
 }
 
 function mountGames(el,{store}){
+ const covers=createCoverStorage(store);
  const render=async()=>{
   const saved=await store.getSetting('game_library_v1');
   const games=(saved?.games||[]).filter(g=>g.status==='Playing').slice(0,5);
-  replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#games'},g.cover&&(/^(https:\/\/|data:image\/)/.test(g.cover))?h('img',{src:g.cover,alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note('No games marked Playing yet. Open Game Library to add one.'));
+    await covers.prime(games);
+  replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#library'},covers.source(g)?h('img',{src:covers.source(g),alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note('No games marked Playing yet. Open Game Library to add one.'));
  };
  return live(render,run=>[storeTables(store,['settings'],run)]);
 }
 function mountRecentlyPlayed(el,{store}) {
+  const covers=createCoverStorage(store);
   const render=async()=>{const saved=await store.getSetting('game_library_v1');
     const games=(saved?.games||[]).filter(x=>x.lastOpened).sort((a,b)=>String(b.lastOpened).localeCompare(String(a.lastOpened))).slice(0,5);
-    replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#games'},g.cover&&(/^(https:\/\/|data:image\/)/.test(g.cover))?h('img',{src:g.cover,alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note(t('Open a game in your library to see it here.')));
+    await covers.prime(games);
+    replace(el,games.length?h('div',{class:'game-cover-grid'},games.map(g=>h('a',{class:'game-book',href:'#library'},covers.source(g)?h('img',{src:covers.source(g),alt:g.title,loading:'lazy'}):h('span',{class:'game-placeholder'},'G'),h('span',{},g.title)))):note(t('Open a game in your library to see it here.')));
   };
   return live(render,run=>[storeTables(store,['settings'],run)]);
 }

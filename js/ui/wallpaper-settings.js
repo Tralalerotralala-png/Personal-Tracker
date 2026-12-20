@@ -34,6 +34,27 @@ function copyRow(label, value) {
     h('button', { class: 'btn small', type: 'button', onclick: () => copyText(value, input) }, 'Copy')));
 }
 
+// Only the exact same-origin popup can request or acknowledge a handoff.
+export function openWallpaperPreview(credentials, host=window){
+  const url=new URL('wallpaper/index.html',host.location.href);
+  if(url.origin!==host.location.origin||!['https:','http:'].includes(url.protocol))return false;
+  url.searchParams.set('preview','1');
+  let secret={url:credentials.url,anonKey:credentials.anonKey,wallpaperKey:credentials.wallpaperKey};
+  let child=null,timer;
+  const cleanup=()=>{secret=null;host.removeEventListener('message',receive);host.clearTimeout(timer);};
+  function receive(event){
+    if(!child||!secret||event.origin!==url.origin||event.source!==child)return;
+    if(event.data?.type==='tracker-wallpaper-ready'){
+      child.postMessage({type:'tracker-wallpaper-credentials',credentials:secret},url.origin);
+    }else if(event.data?.type==='tracker-wallpaper-ack')cleanup();
+  }
+  host.addEventListener('message',receive);
+  try{child=host.open(url.href,'_blank');}catch{cleanup();return false;}
+  if(!child){cleanup();return false;}
+  timer=host.setTimeout(cleanup,15000);
+  return true;
+}
+
 export function openWallpaperSettings({ ctx }) {
   const body = h('div', { class: 'wp-settings' });
   const sheet = openSheet({ title: 'Wallpaper', body });
@@ -47,7 +68,6 @@ export function openWallpaperSettings({ ctx }) {
   const cfg = ctx.config ?? {};
 
   function revealKey(key, showPlaces) {
-    const previewUrl = `${new URL('wallpaper/index.html', location.href).href}#${new URLSearchParams({ url: cfg.SUPABASE_URL, anon: cfg.SUPABASE_ANON_KEY, key })}`;
     replace(body,
       h('p', { class: 'banner warn', role: 'status' }, 'Copy these now. The wallpaper key is shown only this once and cannot be looked up later. If you lose it, make a new one.'),
       h('p', { class: 'prose' }, 'In Wallpaper Engine, open this wallpaper\'s settings and paste the three values:'),
@@ -56,7 +76,7 @@ export function openWallpaperSettings({ ctx }) {
       copyRow('Wallpaper key', key),
       h('p', { class: 'hint' }, showPlaces ? 'The wallpaper may show where items are stored.' : 'The wallpaper will not show where items are stored.'),
       h('div', { class: 'inline-actions' },
-        h('a', { class: 'btn', href: previewUrl, target: '_blank', rel: 'noopener' }, 'Preview in a browser'),
+        h('button', { class: 'btn', type: 'button', onclick:()=>{if(!openWallpaperPreview({url:cfg.SUPABASE_URL,anonKey:cfg.SUPABASE_ANON_KEY,wallpaperKey:key}))toast('Could not open preview. Allow pop-ups and try again.');} }, 'Preview in a browser'),
         h('button', { class: 'btn ghost', type: 'button', onclick: () => build() }, 'Done')));
   }
 

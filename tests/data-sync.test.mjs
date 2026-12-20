@@ -25,7 +25,7 @@ import * as _m20 from '../js/data/conflicts.js';
   // ==== cloud-config-fallback.test.mjs ====
   const test = _m0.default ?? _m0;
   const assert = _m1.default ?? _m1;
-  const { resolveStorageMode, saveRuntimeConfig, readRuntimeConfig, clearRuntimeConfig, RUNTIME_CONFIG_KEY } = _m2;
+  const { resolveStorageMode, saveRuntimeConfig, readRuntimeConfig, clearRuntimeConfig, RUNTIME_CONFIG_KEY, shouldLoadLocalConfigFile } = _m2;
   const { readFileSync } = _m3;
 
 const cloud = {SUPABASE_URL:'https://example.supabase.co',SUPABASE_ANON_KEY:'public-project-key'};
@@ -55,6 +55,13 @@ test('runtime Supabase config validates URL/key and round-trips safely',()=>{
   assert.throws(() => saveRuntimeConfig({ SUPABASE_URL: 'https://demo.supabase.co', SUPABASE_ANON_KEY: 'sb_secret_123' }), /secret key/i);
   const serviceKey='header.'+btoa(JSON.stringify({role:'service_role'}))+'.signature';
   assert.throws(()=>saveRuntimeConfig({SUPABASE_URL:'https://demo.supabase.co',SUPABASE_ANON_KEY:serviceKey}),/secret key/i);
+  const unpaddedAnon='header.'+btoa(JSON.stringify({role:'anon',iss:'supabase'})).replace(/=+$/,'').replace(/\+/g,'-').replace(/\//g,'_')+'.sig';
+  assert.notEqual(unpaddedAnon.split('.')[1].length % 4, 0);
+  assert.equal(saveRuntimeConfig({SUPABASE_URL:'https://demo.supabase.co',SUPABASE_ANON_KEY:unpaddedAnon}).SUPABASE_ANON_KEY, unpaddedAnon);
+  clearRuntimeConfig();
+  assert.equal(shouldLoadLocalConfigFile('localhost'), true);
+  assert.equal(shouldLoadLocalConfigFile('127.0.0.1'), true);
+  assert.equal(shouldLoadLocalConfigFile('tralalerotralala-png.github.io'), false);
   assert.throws(()=>saveRuntimeConfig({SUPABASE_URL:'https://demo.supabase.co@evil.example',SUPABASE_ANON_KEY:'sb_publishable_demo'}),/https:\/\//);
   assert.throws(()=>resolveStorageMode({config:null,previouslyCloud:true}),{code:'TRACKER_CLOUD_CONFIG_MISSING'});
   const saved = saveRuntimeConfig({ SUPABASE_URL: 'https://demo.supabase.co/', SUPABASE_ANON_KEY: 'sb_publishable_demo', ALLOW_NEW_USER: true });
@@ -756,7 +763,8 @@ test('stopping sync prevents later scheduled or manual cloud requests during dev
   const test = _m0.default ?? _m0;
   const assert = _m1.default ?? _m1;
   const { webcrypto } = _m17;
-  const { createPortableTar, inspectPortableTar, restorePortableArchive, chunkHashes, exportPortableArchive } = _m18;
+  const {compactThumbFromPixels}=_m16;
+  const { createPortableTar, compressPortableTar, inspectPortableTar, restorePortableArchive, chunkHashes, exportPortableArchive } = _m18;
   const { createStore } = _m4;
   const { createMemoryAdapter } = _m5;
   const { TABLE_NAMES } = _m6;
@@ -777,6 +785,25 @@ test('portable TAR round-trips structured records without external dependencies'
  assert.equal(result.index.size,1);
  assert.equal(result.inspection.counts.items,0);
  assert.deepEqual(result.manifest.backup,backup());
+});
+
+test('compact inventory photo placeholder is deterministic and bounded',()=>{
+ const pixels=new Uint8ClampedArray(4*4*4);
+ for(let i=0;i<16;i++){pixels[i*4]=i<8?255:0;pixels[i*4+1]=0;pixels[i*4+2]=i<8?0:255;pixels[i*4+3]=255;}
+ assert.equal(compactThumbFromPixels(pixels,4,4),'ff0000,0000ff');
+ assert.equal(compactThumbFromPixels(new Uint8Array(2),4,4),null);
+});
+
+test('portable TAR compresses to gzip and restores through SHA-256 preflight',async()=>{
+ const b=backup();b.tables.settings.push({key:'compressible',value:'personal data '.repeat(12000)});
+ const {blob}=await createPortableTar({backup:b});
+ const packed=await compressPortableTar(blob);
+ if(typeof CompressionStream==='function'){
+  assert.equal(packed.compressed,true);assert.ok(packed.blob.size<blob.size);assert.match(packed.filename,/\.tar\.gz$/);
+  const parsed=await inspectPortableTar(packed.blob);assert.deepEqual(parsed.manifest.backup,b);
+  const bytes=new Uint8Array(await packed.blob.arrayBuffer());bytes[bytes.length-10]^=0xff;
+  await assert.rejects(inspectPortableTar(new Blob([bytes])));
+ }else{assert.equal(packed.compressed,false);assert.match(packed.filename,/\.tar$/);}
 });
 
 test('photo, game save and local audio are archived with checked binary data',async()=>{

@@ -1,6 +1,9 @@
 // Supabase glue: the "remote" used by sync.js, and sign-in helpers.
 // No top-level network imports, so this file is safe to load anywhere.
-import { TABLES, pickColumns } from './schema.js';
+import { TABLES, pickColumns, normalizeRemoteRow } from './schema.js';
+import { sameConflictValues } from './conflicts.js';
+import { mergeLibraryRows } from './library-sync.js';
+import { nextTimestamp } from './util.js';
 
 // Decide what a failed request means for the sync engine.
 //   auth     -> sign in again
@@ -37,6 +40,58 @@ export function createSupabaseRemote(client, expectedUserId=null) {
   }
 
   return {
+    deferPendingDownloads: true,
+
+    async pushLibrary(device, base) {
+      const userId = await currentUserId();
+      const scoped = query => query.eq('user_id', userId).eq('key', device.key);
+      const same = (a, b) => sameConflictValues('settings', a, b);
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const read = await scoped(client.from('settings').select('*')).maybeSingle();
+        if (read.error) throw wrap(read.error, read.status);
+        if (read.data && read.data.user_id !== userId)
+          throw Object.assign(new Error('Unexpected row owner'), { code: 'AUTH' });
+        const cloud = read.data && normalizeRemoteRow('settings', read.data);
+        let merged = device;
+        let recovery = null;
+        if (cloud) {
+          // Old queued edits carry their previous server stamp, but no base
+          // content. Only use them directly if that revision still matches.
+          if (base === undefined && device.synced_at !== cloud.synced_at) {
+            merged = cloud;
+            if (!same(device, cloud)) recovery = device;
+          } else {
+            const ancestor = base === undefined ? cloud : base;
+            const result = mergeLibraryRows(ancestor, device, cloud);
+            merged = result.row;
+            if (result.conflict) recovery = mergeLibraryRows(ancestor, device, cloud, { preferDevice: true }).row;
+          }
+          if (same(merged, cloud)) {
+            await currentUserId();
+            return { row: cloud, recovery };
+          }
+        }
+        const outgoing = { ...merged, updated_at: nextTimestamp(() => device.updated_at, cloud?.updated_at) };
+        const write = cloud
+          ? scoped(client.from('settings').update({
+              value: outgoing.value, updated_at: outgoing.updated_at, deleted_at: outgoing.deleted_at,
+            })).eq('synced_at', cloud.synced_at)
+          : client.from('settings').upsert({ ...pickColumns('settings', outgoing), user_id: userId }, {
+              onConflict: TABLES.settings.onConflict, ignoreDuplicates: true,
+            });
+        const saved = await write.select('*').maybeSingle();
+        if (saved.error) throw wrap(saved.error, saved.status);
+        await currentUserId();
+        if (saved.data && saved.data.user_id !== userId)
+          throw Object.assign(new Error('Unexpected row owner'), { code: 'AUTH' });
+        if (saved.data && same(outgoing, normalizeRemoteRow('settings', saved.data)))
+          return { row: saved.data, recovery };
+        // Another writer touched this library between the read and update.
+        // Retry against that revision using the same original device intent.
+      }
+      throw Object.assign(new Error('Library changed during upload'), { code: 'SYNC_RETRY' });
+    },
+
     async pull(table, since, limit, offset = 0) {
       const uid=await currentUserId();
       let q = client
@@ -57,20 +112,23 @@ export function createSupabaseRemote(client, expectedUserId=null) {
 
     async push(table, rows) {
       const userId = await currentUserId();
-      const payload = rows.map((r) => ({ ...pickColumns(table, r), user_id: userId }));
-      // Postgres's last-write-wins trigger may silently decline an older edit.
-      // Request the persisted values to detect and preserve the losing copy.
-      const { data, error, status } = await client
-        .from(table)
-        .upsert(payload, { onConflict: TABLES[table].onConflict })
-        .select(TABLES[table].pk+',updated_at');
-      if (error) throw wrap(error, status);
+      // The LWW trigger returns the persisted row, even when it kept the
+      // previous version. Compare editable content instead of clock stamps.
+      const result = await client.from(table)
+        .upsert(rows.map(r => ({ ...pickColumns(table, r), user_id: userId })), { onConflict: TABLES[table].onConflict })
+        .select('*');
+      if (result.error) throw wrap(result.error, result.status);
       await currentUserId();
-      const server=new Map((data||[]).map(r=>[String(r[TABLES[table].pk]),r]));
-      const conflicts=rows.filter(row=>{
-        const returned=server.get(String(row[TABLES[table].pk]));
-        return !returned || Date.parse(returned.updated_at)>Date.parse(row.updated_at)+1;
-      }).map(row=>String(row[TABLES[table].pk]));
+      const pk = TABLES[table].pk;
+      const server = new Map((result.data ?? []).map(row => [row[pk], row]));
+      const conflicts = [];
+      for (const local of rows) {
+        const persisted = server.get(local[pk]);
+        if (!persisted) throw new Error('Database did not confirm the upload');
+        if (persisted.user_id !== userId) throw Object.assign(new Error('Unexpected row owner'), { code: 'AUTH' });
+        if (!sameConflictValues(table, normalizeRemoteRow(table, pickColumns(table, local)),
+          normalizeRemoteRow(table, persisted))) conflicts.push(String(local[pk]));
+      }
       return {conflicts};
     },
 

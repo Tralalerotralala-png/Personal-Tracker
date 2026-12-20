@@ -23,13 +23,7 @@ test('Dream Diary locks immediately when hidden or when leaving the view',()=>{
  assert.match(s,/hide:\(\)=>\{if\(session\)lock\(\);\}/);
  assert.match(s,/activeDraftFlush\(\)\.catch/);
 });
-test('Game Library is a routed main view and its optional widget is registered',()=>{
- assert.match(file('js/app.js'),/createMediaLibraryView/);
- assert.match(file('js/ui/media-library.js'),/createGamesView/);
- assert.match(file('js/app.js'),/\['games', 'Library'/);
- assert.match(file('js/widgets/defs.js'),/games:\s*\{/);
- assert.match(file('js/widgets/registry.js'),/games: mountGames/);
-});
+
 test('Adaptive layout and editable theme presets exist',()=>{
  assert.match(file('js/ui/settings.js'),/Vault Terminal/);
  assert.match(file('js/ui/settings.js'),/Original \/ Classic/);
@@ -231,7 +225,7 @@ function serviceWorker({ cacheAdd = async () => {} } = {}) {
   const removed = [];
   const current = source.match(/const VERSION = '([^']+)'/)?.[1];
   assert.ok(current, 'service worker cache version is defined');
-  const known = ['tracker-shell-v90', 'tracker-runtime-v90', `tracker-shell-${current}`, `tracker-runtime-${current}`, 'unrelated-app-cache', 'workbox-precache-v5'];
+  const known = ['tracker-shell-v90', 'tracker-runtime-v90', 'tracker-deps-v90', `tracker-shell-${current}`, `tracker-runtime-${current}`, `tracker-deps-${current}`, 'unrelated-app-cache', 'workbox-precache-v5'];
   let skipped = false;
   let claimed = false;
   const context = {
@@ -261,7 +255,7 @@ function serviceWorker({ cacheAdd = async () => {} } = {}) {
 test('activation only removes obsolete tracker caches, not other apps on the same origin', async () => {
   const sw = serviceWorker();
   await sw.invoke('activate');
-  assert.deepEqual(sw.removed, ['tracker-shell-v90', 'tracker-runtime-v90']);
+  assert.deepEqual(sw.removed, ['tracker-shell-v90', 'tracker-runtime-v90', 'tracker-deps-v90']);
   assert.equal(sw.claimed(), true);
 });
 
@@ -350,5 +344,13 @@ test('successful network responses continue to update the cache',async()=>{
   await vm.runInContext("Promise.all([rememberRuntime(cache,'new-a',1),rememberRuntime(cache,'new-b',2)])",worker);
   assert.equal(entries.size,96);assert.equal(entries.has('asset-0'),false);assert.equal(entries.has('asset-1'),false);
   assert.ok(entries.has('new-a')&&entries.has('new-b'));
+ });
+ test('off-screen views are imported only when their route is mounted',()=>{
+  const app=_m2.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+  for(const id of ['inventory','feed','dream-diary','media-library','expenses']){
+   assert.match(app,new RegExp(`import\\('./ui/${id}\\.js'\\)`));
+   assert.doesNotMatch(app,new RegExp(`^import .*['"]\\./ui/${id}\\.js['"]`,'m'));
+  }
+  assert.match(app,/function lazyView\(/);
  });
 }

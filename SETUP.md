@@ -48,14 +48,16 @@ Complete this step **before entering personal data**:
 ## 5. Optional Components
 
 - **PWA Installation:** Open the hosted URL on mobile and select **Add to Home Screen** (iOS) or **Install app** (Android).
-- **Wallpaper Engine:**
+- **Wallpaper Engine & Lively Wallpaper:**
   1. In the app, open **Settings → Wallpaper → Wallpaper access** and create a revocable wallpaper key.
   2. Copy the `wallpaper/` directory to a permanent local path.
-  3. In Wallpaper Engine, open `wallpaper/project.json` and paste the project URL, publishable key, and wallpaper key into the wallpaper properties.
+  3. In Wallpaper Engine, open `wallpaper/project.json` (or load `wallpaper/index.html` in Lively Wallpaper via `livelyPropertyListener`) and paste the project URL, publishable key, and wallpaper key into the properties.
+- **Free Tier Operational Limits (Supabase):**
+  - Free projects include 1 GB Storage (`game-backups` capped 50 MB/file, `music-tracks` 25 MB/file, `item-photos` 1 MB/file), pause after 7 days without requests (prevented by `.github/workflows/keep-alive.yml` when secrets are set), and limit built-in Auth SMTP to 2 emails/hour (configure a custom SMTP provider in **Authentication → SMTP** for broader OTP usage).
 - **Private Game Backups & Music:** Already provisioned in [`supabase/schema.sql`](supabase/schema.sql) Section 5; verify the `game-backups` and `music-tracks` Storage buckets are **Private** with owner-scoped policies.
 - **Keep-Alive Workflow:** Add `SUPABASE_URL` and `SUPABASE_ANON_KEY` as GitHub Actions secrets to enable `.github/workflows/keep-alive.yml`.
 - **Optional Edge Functions (disabled by default):**
-  - `supabase/functions/feed-proxy`: Deploy and set `ENABLE_FEED_PROXY: true` in `config.js` to proxy RSS feeds.
+  - `supabase/functions/feed-proxy`: Deploy and set `ENABLE_FEED_PROXY: true` in `config.js` to proxy RSS feeds (forwards `If-None-Match` / `If-Modified-Since` for `304 Not Modified`).
   - `supabase/functions/pixel-icon-ai`: Deploy with `supabase functions deploy pixel-icon-ai --no-verify-jwt`, set `OPENAI_API_KEY` via `supabase secrets set`, and set `ENABLE_AI_ICONS: true` in `config.js`.
 
 ## 6. Updating
@@ -67,7 +69,8 @@ Complete this step **before entering personal data**:
 ## 7. Data Backup & Recovery
 
 - **JSON Export (Settings → Data & tools):** Exports structured records and settings (excludes photos, game saves, and audio).
-- **Portable TAR Export:** Bundles structured records with media and SHA-256 integrity manifests (bounds: 150 MB per file, 512 MB per archive). Restores are merge-only and bound to the originating account or storage mode.
+- **Portable TAR / TAR.GZ Export:** Uses native `CompressionStream('gzip')` (`.tar.gz`) when smaller and restores both uncompressed `.tar` and gzipped `.tar.gz` archives transparently with SHA-256 verification (150 MB per file, 512 MB per archive). Restores are merge-only and bound to the originating account or storage mode.
+- **Journal v4 Passphrase Encryption:** Uses a 256-bit AES-GCM DEK wrapped by a 600,000-iteration PBKDF2-HMAC-SHA256 KEK for $O(1)$ passphrase rotation while preserving backward compatibility with legacy v1/v2/v3 journals.
 - **Device Erasure:** Use **Settings → General → Erase account data from device** on shared machines after syncing pending changes.
 
 ### Reliability and diagnostics
@@ -106,11 +109,12 @@ Weather, ground mud modeling, UV index, and Calendar scheduling share one color-
 **Surfaces:**
 - **Calendar Month Grid:** Each forecast day renders a 24-segment horizontal ribbon (switchable across *Sky 24h*, *UV*, and *Rain/Mud* lenses), live current-hour marker on Today, mud dot, Peak UV pip, and daily high temperature.
 - **Overview & Wallpaper Widgets:** Both the Weather widget (`wd-mud`) and Calendar agenda widget (`wd-calendar`) render compact 24-hour ribbons; Calendar widget ribbons mark scheduled event hours. The Weather widget's analog clock (`analogClockSvg`) renders the next 12 color-coded hours as a high-contrast outer bezel aligned to the place's timezone, with an automatic daily summary fallback before hourly data arrives.
+- **Weather Widget Parity Rule:** The Weather widget (`wd-mud`, shared by Overview and Wallpaper Engine) must always reflect as much of the full Weather view's feature set as possible within reason—including current conditions, 12-hour color-coded analog clock bezel, Mud Index, UV meter, color-coded 5-segment Air Quality meter (`aqiMeter`), and 7-day forecast cards with 24h ribbons.
 - **7-Day Forecast & Day Sheets:** Each 7-day forecast card includes the 24-hour ribbon. Opening any day in Calendar or Weather displays an interactive **Radial 24-Hour Weather Clock** (sun-arc orientation: `12h` top, `00h` bottom) with outer weather ring, inner UV arc, center mud/UV readout, and timed Calendar events pinned to their start hour.
 
 ### Layout & Widget Grid
 
-- **Shell:** Adaptive layout with persistent desktop navigation rail (resizable/collapsible) and mobile bottom hotbar, sticky header with `Ctrl+K` command palette, Quick Capture (`+`), sync status pill, and Settings.
+- **Shell:** Adaptive layout with persistent desktop navigation rail (resizable/collapsible) and mobile bottom hotbar, sticky header with `Ctrl+K` search, Quick Capture (`Ctrl+Shift+K`), sync status pill, and Settings. Press `?` for the shortcut list.
 - **Overview Grid:** Independent desktop (12-column) and mobile widget layouts stored in `widget_layout`, with a live daily briefing strip above the grid.
 - **Wallpaper Engine Bundle:** `scripts/build-wallpaper.mjs` compiles `js/wallpaper/main.js` and its dependencies into a single classic script (`wallpaper/wallpaper.js`, capped under 375 KiB raw) with LF line endings and mirrors `css/app.css` to `wallpaper/app.css`.
 
@@ -119,6 +123,10 @@ Weather, ground mud modeling, UV index, and Calendar scheduling share one color-
 - **Offline-First Storage:** Browser IndexedDB holds structured records, outbox markers, and local media caches; a service worker (`sw.js`) precaches the application shell for offline boot.
 - **Optional Cloud Sync:** Supabase provides email-OTP authentication, single-owner restrictive Row Level Security (`tracker_account_allowed()`), private Storage buckets, and revocable read-only wallpaper snapshots (`wallpaper_snapshot`).
 - **Encryption Boundaries:** General IndexedDB data and JSON/TAR exports are not encrypted at rest. The private Logs journal encrypts individual entries client-side using AES-GCM with PBKDF2-derived keys (no passphrase recovery).
+
+### Verify both owner-lock controls
+
+Section 8 establishes the owner identity; rerun Section 7, disable public sign-ups in Supabase Authentication, and set `ALLOW_NEW_USER: false` in the app. The client flag does not change Supabase Auth. Check Settings → Account and sync → Owner lock and Diagnostics; a successful owner RPC does not prove the Auth signup toggle was disabled.
 
 ### Cloud maintenance
 

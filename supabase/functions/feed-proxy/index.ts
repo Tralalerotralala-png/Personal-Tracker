@@ -18,7 +18,7 @@ import { blockedHost, blockedAddress, allowedUrl } from './safe-target.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, if-none-match, if-modified-since',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
 };
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -72,7 +72,9 @@ Deno.serve(async (req) => {
     for(let hop=0;hop<4;hop++){
       const candidate=await guardedFetch(url,{
         dispatcher:feedAgent,redirect:'manual',signal:controller.signal,
-        headers:{'User-Agent':'PersonalTracker/1.0 (feed reader)',Accept:'application/rss+xml, application/atom+xml, application/xml, text/xml, */*'},
+        headers:{'User-Agent':'PersonalTracker/1.0 (feed reader)',Accept:'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
+          ...(req.headers.get('If-None-Match')?{'If-None-Match':req.headers.get('If-None-Match')!}:{}),
+          ...(req.headers.get('If-Modified-Since')?{'If-Modified-Since':req.headers.get('If-Modified-Since')!}:{})},
       });
       if(candidate.status<300||candidate.status>=400){res=candidate;break;}
       if(hop===3)return reply(502,'Too many redirects');
@@ -83,6 +85,7 @@ Deno.serve(async (req) => {
       url=next;
     }
     if(!res)return reply(502,'Feed redirect failed');
+    if(res.status===304)return new Response(null,{status:304,headers:{...CORS,'ETag':res.headers.get('ETag')||req.headers.get('If-None-Match')||'','Last-Modified':res.headers.get('Last-Modified')||req.headers.get('If-Modified-Since')||'','Cache-Control':'no-store'}});
     if (!res.ok) return reply(502, `The feed answered with an error (${res.status})`);
     const reader = res.body?.getReader();
     if (!reader) return reply(502, 'The feed sent nothing');

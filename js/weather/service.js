@@ -125,7 +125,7 @@ export function retainWeatherPlaces(byPlace,key,entry,today){
  return Object.fromEntries(Object.entries(result).slice(-12));
 }
 export function createWeatherService({ store, fetchImpl = globalThis.fetch, now = () => new Date() }) {
-  let state = { status: 'idle', place: null, rows: [], summary: null, fetchedAt: null, error: null, soilAvailable: false, current: null, hourly: [], history: [], forecastReview:null, forecastTracking:null };
+  let state = { status: 'idle', place: null, rows: [], summary: null, fetchedAt: null, error: null, soilAvailable: false, current: null, airQuality:null, hourly: [], history: [], forecastReview:null, forecastTracking:null };
   const listeners = new Set();
   let running = null;
   let placeVersion = 0; // invalidates in-flight requests when the selected place changes
@@ -162,6 +162,7 @@ export function createWeatherService({ store, fetchImpl = globalThis.fetch, now 
       if (!place) { set({ status: 'no-location', place: null, rows: [], history: [], hourly: [], summary: null, current: null, forecastReview:null, forecastTracking:null, error: null }); return state; }
 
       const interval = ((await store.getSetting('refresh_minutes'))?.weather ?? 60) * 60_000;
+      const model=(await store.getSetting('weather_forecast_model','auto'))||'auto';
       const cached = (await store.meta.get(CACHE_KEY)) ?? null;
       const sameplace = cached && cached.key === placeKey(place);
       if (version !== placeVersion) return state;
@@ -170,7 +171,7 @@ export function createWeatherService({ store, fetchImpl = globalThis.fetch, now 
       // Display its cached forecast immediately, but refresh the new fields.
       const needsLightingData = sameplace && !cached.raw.skyRefreshChecked && (!cached.raw.days?.some(d => d.sunrise && d.sunset)
         || !('cloud_cover' in (cached.raw.current || {})));
-      const age = sameplace && !needsLightingData && cached.raw.uvRequested
+      const age = sameplace && cached.raw.model===model && !needsLightingData && cached.raw.uvRequested
         ? now().getTime() - new Date(cached.raw.fetchedAt).getTime() : Infinity;
       const dayChanged=sameplace&&todayInTimezone(cached.raw.timezone,now())!==
         todayInTimezone(cached.raw.timezone,new Date(cached.raw.fetchedAt));
@@ -186,7 +187,7 @@ export function createWeatherService({ store, fetchImpl = globalThis.fetch, now 
            (savedArchive.place===placeKey(place)?{forecasts:savedArchive.forecasts}:{}));
           const past=updateForecastArchive(entry,[],todayInTimezone(cached.raw.timezone,now()));
           set({ place, ...c, fetchedAt: cached.raw.fetchedAt, soilAvailable: cached.raw.soilAvailable,
-           current: cached.raw.current ?? null, hourly: cached.raw.hourly?.length ? cached.raw.hourly : state.hourly,
+           current: cached.raw.current ?? null, airQuality:cached.raw.airQuality??null, hourly: cached.raw.hourly?.length ? cached.raw.hourly : state.hourly,
            status: age < interval&&!dayChanged?'ok':'stale',forecastReview:past.review,
            forecastTracking:past.tracking,error: null });
         }
@@ -196,7 +197,7 @@ export function createWeatherService({ store, fetchImpl = globalThis.fetch, now 
 
       try {
         if (!state.rows.length) set({ status: 'loading' });
-        const raw = await fetchWeather(place, { fetchImpl });
+        const raw = await fetchWeather(place, { fetchImpl,model });
         if (version !== placeVersion) return state;
         raw.uvRequested = true;
         raw.skyRefreshChecked = true;
@@ -221,7 +222,7 @@ export function createWeatherService({ store, fetchImpl = globalThis.fetch, now 
         if(version!==placeVersion)return null;
         const c=await compute(raw);
         if(version!==placeVersion)return null;
-        set({ place, ...c, fetchedAt: raw.fetchedAt, soilAvailable: raw.soilAvailable, current: raw.current ?? null, hourly: raw.hourly?.length ? raw.hourly : state.hourly, status: c.todayFound ? 'ok' : 'error', forecastReview:updated.review, forecastTracking:updated.tracking, error: c.todayFound ? null : 'The weather data did not include today.' });
+        set({ place, ...c, fetchedAt: raw.fetchedAt, soilAvailable: raw.soilAvailable, current: raw.current ?? null, airQuality:raw.airQuality??null, hourly: raw.hourly?.length ? raw.hourly : state.hourly, status: c.todayFound ? 'ok' : 'error', forecastReview:updated.review, forecastTracking:updated.tracking, error: c.todayFound ? null : 'The weather data did not include today.' });
         return updated;
         });
         if(!updated||version!==placeVersion)return state;
@@ -247,7 +248,7 @@ export function createWeatherService({ store, fetchImpl = globalThis.fetch, now 
     if (hourlyPending?.key === key && hourlyPending.version === version) return hourlyPending.promise;
     const promise = (async () => {
       try {
-        const hourly = await fetchRainHours(place, { fetchImpl });
+        const hourly = await fetchRainHours(place, { fetchImpl,model:await store.getSetting('weather_forecast_model','auto')||'auto' });
         const selected = await loadPlace();
         if (version !== placeVersion || !selected || placeKey(selected) !== key) return [];
         if(!hourly.length)return hourlyKey===key?state.hourly:[];

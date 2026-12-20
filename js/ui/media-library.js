@@ -1,32 +1,203 @@
 import { createLibraryWiki } from './library-wiki.js';
-import { createShelfDrag, moveShelfItem, libraryShelfNames, removeLibraryShelf, shelfManagementButton } from './shelf-drag.js';
+import { fetchAndSaveLibraryWiki } from '../data/library-wiki-fetch.js';
+import { createShelfDrag, createShelfOrder, shelfHeader, reorderShelfItem, moveShelfItem, libraryShelfNames, reorderLibraryShelf, removeLibraryShelf, shelfManagementButton } from './shelf-drag.js';
 // One library with four shelves. Game records stay under game_library_v1,
 // preserving existing entries and widgets; other media share a compact generic editor.
 import { h, replace, openSheet, confirmDialog, promptDialog, toast, libraryCoverButton } from './dom.js';
 import { language } from './language.js';
 import { uuid } from '../data/util.js';
+import {createCoverStorage,findLibraryArtwork,createArtworkCache} from '../data/media-covers.js';
 import { createGamesView } from './games.js';
-import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaStarRating } from './media-art.js';
+import { createItemTagger } from './item-tags.js';
+import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaEntryTracking, mediaPageHeader, mediaStarRating } from './media-art.js';
 import { parseSongbridgeCsv, planSongbridgeImport, exportSongbridgeCsv, SONG_CSV_LIMIT } from './songbridge-import.js';
+import { createLibraryInsightsPanel } from './library-insights.js';
 const KEY='other_media_library_v1';
 const KINDS=['books','films','albums'];
-const LABELS={en:{games:'Games',books:'Books',films:'Films & TV',albums:'Albums',library:'Media Library',add:'Add',name:'Title',creator:'Author / Director / Artist',status:'Status',notes:'Notes',cover:'Cover URL (HTTPS)',save:'Save',cancel:'Back',edit:'Edit',delete:'Delete',journal:'Personal journal',entry:'Add note',shelf:'Shelf',view:'Toggle shelf/grid',rating:'Rating',grid:'Cover grid',shelves:'Bookshelves',replay:'Replay reveal',empty:'Build your collection',noResults:'No matching entries',items:'titles',newShelf:'New shelf'},es:{games:'Juegos',books:'Libros',films:'Películas y TV',albums:'Álbumes',library:'Biblioteca multimedia',add:'Agregar',name:'Título',creator:'Autor / Director / Artista',status:'Estado',notes:'Notas',cover:'URL de portada (HTTPS)',save:'Guardar',cancel:'Volver',edit:'Editar',delete:'Eliminar',journal:'Diario personal',entry:'Agregar nota',shelf:'Estante',view:'Cambiar estantes/cuadrícula',rating:'Calificación',grid:'Cuadrícula',shelves:'Estantes',replay:'Repetir apertura',empty:'Crea tu colección',noResults:'Sin resultados',items:'títulos',newShelf:'Nuevo estante'}};
+const LABELS={en:{games:'Games',books:'Books',films:'Films & TV',albums:'Albums',library:'Media Library',add:'Add',name:'Title',creator:'Author / Director / Artist',status:'Status',notes:'Notes',cover:'Cover URL (HTTPS)',save:'Save',cancel:'Back',edit:'Edit',delete:'Delete',journal:'Personal journal',entry:'Add note',shelf:'Shelf',view:'Toggle shelf/grid',rating:'Rating',grid:'Grid view',shelves:'Bookshelves',replay:'Replay reveal',empty:'Build your collection',noResults:'No matching entries',items:'titles',newShelf:'New shelf'},es:{games:'Juegos',books:'Libros',films:'Películas y TV',albums:'Álbumes',library:'Biblioteca multimedia',add:'Agregar',name:'Título',creator:'Autor / Director / Artista',status:'Estado',notes:'Notas',cover:'URL de portada (HTTPS)',save:'Guardar',cancel:'Volver',edit:'Editar',delete:'Eliminar',journal:'Diario personal',entry:'Agregar nota',shelf:'Estante',view:'Cambiar estantes/cuadrícula',rating:'Calificación',grid:'Vista de cuadrícula',shelves:'Estantes',replay:'Repetir apertura',empty:'Crea tu colección',noResults:'Sin resultados',items:'títulos',newShelf:'Nuevo estante'}};
 const names={books:{en:['To read','Reading','Finished'],es:['Por leer','Leyendo','Terminado']},films:{en:['To watch','Watching','Watched'],es:['Por ver','Viendo','Vista']},albums:{en:['To listen','Listening','Listened'],es:['Por escuchar','Escuchando','Escuchado']}};
 const clamp=(x,max)=>String(x??'').slice(0,max);
-export function createMediaLibraryView({store,backups=null,music=null,audioPlayer=null}) {
+export function encodeInteriorCanvas(canvas,maxLength=520000){
+ let src=canvas.toDataURL('image/webp',.76);
+ if(!src.startsWith('data:image/webp'))src=canvas.toDataURL('image/jpeg',.78);
+ if(src.length>maxLength){
+  let best=src;
+  for(const quality of [.68,.58,.48]){
+   const candidate=canvas.toDataURL('image/jpeg',quality);
+   if(candidate.startsWith('data:image/jpeg')&&candidate.length<best.length)best=candidate;
+   if(best.length<=maxLength)break;
+  }
+  src=best;
+ }
+ if(src.length>maxLength)throw Error('Image is too detailed; please use a smaller image.');
+ return src;
+}
+export function createMediaLibraryView({store,backups=null,music=null,audioPlayer=null,client=null}) {
  const el=h('div',{class:'view media-library-view'});
- const games=createGamesView({store,backups});
+ const games=createGamesView({store,backups,coverButton});
  const L=()=>LABELS[language()];
+ const covers=createCoverStorage(store);
+ const artworkLookups=createArtworkCache(store);
+ const itemTagger=createItemTagger({language,save:async(row,color)=>{
+  await commit(draft=>{const item=draft[active]?.find(entry=>entry.id===row.id);if(item)item.tagColor=color||null;});
+ },saveRepair:async(row,enabled)=>{
+  await commit(draft=>{const item=draft[active]?.find(entry=>entry.id===row.id);if(item)item.coverRepair=enabled||null;});
+ }});
+ const cleanupCover=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
+ const allRows=collection=>KINDS.flatMap(kind=>collection[kind]||[]);
+ const COVER_LIMIT=120*1024;
+ async function compactCover(payload){
+  if(!payload?.base64||!['image/jpeg','image/png','image/webp'].includes(payload.mime))throw Error('Downloaded file is not a supported image.');
+  const binary=atob(payload.base64),bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  const bitmap=await createImageBitmap(new Blob([bytes],{type:payload.mime}));
+  try{
+   let scale=Math.min(1,1400/Math.max(bitmap.width,bitmap.height));
+   for(let attempt=0;attempt<9;attempt++){
+    const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image conversion is unavailable.');
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',Math.max(.38,.88-attempt*.07)));
+    if(blob&&blob.size<=COVER_LIMIT)return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
+    scale*=.82;
+   }
+   throw Error('Could not compress this cover below 120 KB.');
+  }finally{bitmap.close?.();}
+ }
+ let coverImportRunning=false;
+ let stopRepair=false;
+ let wikiImportRunning=false;
+ function coverButton(){
+  const es=language()==='es';
+  return h('button',{class:'btn small',type:'button',onclick:()=>{
+   const status=h('p',{role:'status',class:'hint'});
+   const stop=h('button',{class:'btn ghost',type:'button',onclick:()=>{stopRepair=true;stop.disabled=true;status.textContent=es?'Deteniendo…':'Stopping…';}},es?'Detener':'Stop');
+   const run=async()=>{
+    if(coverImportRunning){status.textContent=es?'Descarga en curso.':'A download is running.';return;}
+    coverImportRunning=true;stopRepair=false;stop.disabled=false;
+    for(const button of body.querySelectorAll('button'))if(button!==stop)button.disabled=true;
+    try{
+     let saved=0,skipped=0;
+     const pending=[];
+     for(const kind of ['games',...KINDS]){
+      if(stopRepair)break;
+      const result=await migrateCovers(kind,status,()=>stopRepair);
+      saved+=result.saved;skipped+=result.skipped;
+      pending.push(...result.pending.map(title=>L()[kind]+' · '+title));
+      await games.reloadArtwork();
+      if(await refreshCollection()&&active!=='games'&&!page)render();
+     }
+     status.textContent=(stopRepair?(es?'Detenido. Guardadas: ':'Stopped. Saved: '):(es?'Guardadas: ':'Saved: '))+saved+(es?'. Ya guardadas: ':'. Already saved: ')+skipped+'.';
+     if(pending.length)status.textContent+=(es?' Sin resolver: ':' Still missing: ')+pending.join(', ');
+    }catch(error){status.textContent=String(error.message||error);}
+    finally{coverImportRunning=false;stop.disabled=true;for(const button of body.querySelectorAll('button'))if(button!==stop)button.disabled=false;}
+   };
+   const body=h('div',{class:'form'},
+    h('p',{class:'hint'},es?'Repara primero las portadas marcadas y luego completa las que faltan.':'Repair marked covers first, then fill the ones that are still missing.'),
+    stop,status);
+   openSheet({title:es?'Reparar portadas de toda la biblioteca':'Download missing covers across the library',body,size:'small'});
+   void run();
+  }},es?'Reparar portadas':'Repair covers');
+ }
+ async function downloadArtwork(url){
+  if(client?.functions?.invoke)try{
+   const result=await client.functions.invoke('cover-import',{body:{url}});
+   if(!result.error)return await compactCover(result.data);
+  }catch{}
+  return covers.download(url);
+ }
+ async function migrateCovers(kind,status,stopped=()=>false){
+  const key=kind==='games'?'game_library_v1':KEY;
+  const rows=(await store.getSetting(key))?.[kind]||[];
+  let saved=0,skipped=0;
+  const pending=[],unresolved=[];
+  async function saveImage(row,image){
+   const prepared=await covers.prepare(row,image);
+   try{
+    const result=await store.updateSetting(key,current=>({...current,[kind]:(current?.[kind]||[]).map(item=>
+     item.id===row.id?{...item,...prepared,coverRepair:row.coverRepair?null:item.coverRepair}:item)}));
+    if(result[kind].some(item=>item.id===row.id&&item.coverRef===prepared.coverRef)){saved++;return;}
+    pending.push(row.title);await cleanupCover(prepared.coverRef);
+   }catch(error){await cleanupCover(prepared.coverRef);pending.push(row.title);console.warn('Cover save failed',row.title,error);}
+  }
+  const ordered=[...rows].sort((a,b)=>Number(!!b.coverRepair)-Number(!!a.coverRepair));
+  const legacy=ordered.filter(row=>row.tagColor==='red'&&!row.coverRepair);
+  if(legacy.length){
+   await store.updateSetting(key,current=>({...current,[kind]:(current?.[kind]||[]).map(item=>item.tagColor==='red'&&!item.coverRepair?{...item,coverRepair:true}:item)}));
+   for(const row of legacy)row.coverRepair=true;
+   ordered.sort((a,b)=>Number(!!b.coverRepair)-Number(!!a.coverRepair));
+  }
+  for(let index=0;index<ordered.length;index++){
+   if(stopped())break;
+   const row=ordered[index];
+   status.textContent=L()[kind]+' · '+(index+1)+'/'+ordered.length+' · '+row.title;
+   const forceRepair=!!row.coverRepair;
+   const stored=Boolean(row.cover?.startsWith('data:image/')||row.coverRef&&await covers.resolve({...row,cover:''}));
+   if(!forceRepair&&stored){skipped++;continue;}
+   const primary=/^https:\/\//i.test(row.cover||'')?row.cover:'';
+   const alternates=[...new Set((Array.isArray(row.coverAlternates)?row.coverAlternates:[]).filter(url=>/^https:\/\//i.test(url)&&url!==primary))];
+   const urls=forceRepair&&stored?alternates:[...new Set([primary,...alternates].filter(Boolean))];
+   let image;
+   for(const url of urls){if(stopped())break;try{image=await downloadArtwork(url);break;}catch{}}
+   if(image)await saveImage(row,image);
+   else unresolved.push(row);
+  }
+  const looking=language()==='es'?'Buscando ':'Looking up ';
+  const matches=stopped()?new Map():await findLibraryArtwork(unresolved,kind,fetch,artworkLookups,{
+   stopped,
+   onProgress(row){status.textContent=L()[kind]+' · '+looking+row.title;}
+  });
+  for(const [row,url] of matches){
+   if(stopped())break;
+   status.textContent=L()[kind]+' · '+row.title;
+   if(!url){pending.push(row.title);continue;}
+   let image;
+   try{image=await downloadArtwork(url);}catch{pending.push(row.title);continue;}
+   await saveImage(row,image);
+  }
+  return {saved,skipped,pending};
+ }
+ async function migrateWiki(status,es){
+  if(wikiImportRunning)return {saved:0,skipped:0};
+  wikiImportRunning=true;
+  let saved=0,skipped=0;
+  try{
+   const gamesSetting=await store.getSetting('game_library_v1',{}),mediaSetting=await store.getSetting(KEY,{});
+   const groups=[['games',gamesSetting?.games||[]],...KINDS.map(kind=>[kind,mediaSetting?.[kind]||[]])];
+   for(const [kind,rows] of groups)for(const row of rows){
+    status.textContent=(es?'Buscando ficha: ':'Looking up wiki info: ')+row.title;
+    try{
+     const sheet=await fetchAndSaveLibraryWiki(store,kind,row,{force:true});
+     if(!sheet){skipped++;continue;}
+     saved++;
+    }catch(error){skipped++;console.warn('Wiki lookup failed for '+row.title,error);}
+   }
+  }finally{wikiImportRunning=false;}
+  return {saved,skipped};
+ }
+ function wikiButton(){
+  const es=language()==='es';
+  return h('button',{class:'btn small ghost',type:'button',onclick:()=>{
+   const status=h('p',{class:'hint',role:'status','aria-live':'polite'});
+   const run=h('button',{class:'btn',type:'button',onclick:async()=>{
+    run.disabled=true;
+    try{const result=await migrateWiki(status,es);status.textContent=(es?'Fichas guardadas: ':'Wiki sheets saved: ')+result.saved+(es?'. Omitidas: ':'. Skipped: ')+result.skipped+'.';}
+    catch(error){status.textContent=String(error.message||error);}
+    finally{run.disabled=false;}
+   }},es?'Actualizar fichas wiki':'Update wiki info');
+   openSheet({title:es?'Información wiki de toda la biblioteca':'Wiki info for the entire library',body:h('div',{class:'form'},h('p',{class:'hint'},es?'Busca una ficha de Wikipedia para cada juego, libro, película y álbum.':'Find a Wikipedia reference sheet for every game, book, film, and album.'),run,status),size:'small'});
+  }},es?'Wiki':'Wiki info');
+ }
  let active='games',data={books:[],films:[],albums:[],shelvesByKind:{books:[],films:[],albums:[]}},shelfMode=true,page=null,dirty=false,query='',statusFilter='all',sortBy='default',pendingSearch=null;
   const categoryUi=Object.fromEntries(KINDS.map(kind=>[kind,{page:null,query:'',statusFilter:'all',shelfMode:true,sortBy:'default'}]));
-  const bookSpreads=new Map();
+  const bookSpreads=new Map(),interiorDownloadJobs=new Map();
  // Retain actual DOM nodes and decoded image resources when changing categories.
  const cachedViews=new Map(),warmedCovers=new Map();
  let mountedKind=null,headerNode=null;
  function warmArtwork(){
   if(typeof Image==='undefined')return;
   for(const kind of KINDS)for(const row of list(kind).slice(0,10)){
-   const src=[row.cover,...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])]
+   const src=[covers.source(row),...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])]
     .find(value=>typeof value==='string'&&/^(https:\/\/|data:image\/)/i.test(value));
    if(!src||warmedCovers.has(src))continue;
    const img=new Image();img.decoding='async';img.src=src;
@@ -36,13 +207,19 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   }
  }
  window.addEventListener('tracker-search-open',event=>{
-  if(event.detail?.target==='games'&&['game','books','films','albums'].includes(event.detail.kind))
+  if((event.detail?.target==='library'||event.detail?.target==='games')&&['game','books','films','albums'].includes(event.detail.kind))
    pendingSearch={kind:event.detail.kind,id:event.detail.id};
  });
  const list=kind=>data[kind]||[];
  function normalizeData(val){
   const next=val&&typeof val==='object'?{...val}:{};
-  for(const kind of KINDS)next[kind]=Array.isArray(val?.[kind])?[...val[kind]]:[];
+  next.deletedItems={...val?.deletedItems};
+  for(const kind of KINDS){
+   next.deletedItems[kind]=Array.isArray(val?.deletedItems?.[kind])
+    ?[...new Set(val.deletedItems[kind].filter(id=>typeof id==='string'&&id.trim()))]:[];
+   const deleted=new Set(next.deletedItems[kind]);
+   next[kind]=(Array.isArray(val?.[kind])?val[kind]:[]).filter(row=>!deleted.has(row?.id));
+  }
   next.shelvesByKind={...val?.shelvesByKind};
   for(const kind of KINDS)
    next.shelvesByKind[kind]=Array.isArray(val?.shelvesByKind?.[kind])
@@ -51,11 +228,51 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
  }
  async function refreshCollection(){
   const next=normalizeData(await store.getSetting(KEY));
-  if(JSON.stringify(next)===JSON.stringify(data))return false;
+  const coverChanged=await covers.prime(allRows(next));
+  if(JSON.stringify(next)===JSON.stringify(data)&&!coverChanged)return false;
   data=next;cachedViews.clear();warmArtwork();return true;
  }
+ const jthmMigrationKey='media-migration:jthm-replacement-v1';
+ const jthmTitle=title=>String(title||'').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ async function migrateJohnnyHomicidalManiac(){
+  if(await store.meta.get(jthmMigrationKey))return false;
+  const current=normalizeData(await store.getSetting(KEY));
+  const matches=current.books.filter(row=>['johnny the homicidal maniac','jthm'].includes(jthmTitle(row.title)));
+  if(matches.length!==1)return false;
+  const original=matches[0],replacementId=uuid();
+  const oldCloudKey=syncedPagesKey(original.id),newCloudKey=syncedPagesKey(replacementId);
+  const oldLocalKey=localPagesKey(original.id),newLocalKey=localPagesKey(replacementId);
+  const cloudPages=await store.getSetting(oldCloudKey,null);
+  const localPages=await store.meta.get(oldLocalKey);
+  let committed=false;
+  try{
+   if(cloudPages!==null)await store.setSetting(newCloudKey,cloudPages);
+   if(localPages!==undefined)await store.meta.set(newLocalKey,localPages);
+   await store.updateSetting(KEY,raw=>{
+    const draft=normalizeData(raw),index=draft.books.findIndex(row=>row.id===original.id);
+    if(index<0)throw Error('The original JTHM record changed before migration.');
+    draft.books[index]={...draft.books[index],id:replacementId};
+    return draft;
+   });
+   committed=true;
+   await store.meta.set(jthmMigrationKey,{originalId:original.id,replacementId,migratedAt:new Date().toISOString()});
+   await store.remove('settings',oldCloudKey);
+   await store.meta.delete(oldLocalKey);
+   return true;
+  }catch(error){
+   if(!committed){
+    if(cloudPages!==null)await store.remove('settings',newCloudKey).catch(()=>{});
+    if(localPages!==undefined)await store.meta.delete(newLocalKey).catch(()=>{});
+   }
+   throw error;
+  }
+ }
  const shelfNames=kind=>libraryShelfNames(data,kind);
- async function load(){await refreshCollection();await games.mount();render();}
+ async function load(){
+  await refreshCollection();
+  if(await migrateJohnnyHomicidalManiac())await refreshCollection();
+  await games.mount();render();
+ }
  // Read and update the latest settings value INSIDE the store's serialized write.
  // This prevents an old screen snapshot overwriting a fresh rating, journal or shelf.
  async function commit(mutator){
@@ -65,24 +282,73 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    return draft;
   },{books:[],films:[],albums:[]});
   data=normalizeData(next);
+  await covers.prime(allRows(data));
   cachedViews.clear();warmArtwork();
   return data;
  }
  const localPagesKey=id=>'media-inner-pages:v1:'+id;
  const syncedPagesKey=id=>'media-inner-pages:cloud:v1:'+id;
- const validPage=page=>page&&typeof page.src==='string'&&
-  /^data:image\/(?:webp|png|jpeg);base64,/.test(page.src)&&page.src.length<=520000;
- const pagesFor=async id=>{
+ const validPage=page=>page&&typeof page.src==='string'&&(
+  (/^data:image\/(?:webp|png|jpeg);base64,/.test(page.src)&&page.src.length<=520000)||
+  (/^https:\/\//i.test(page.src)&&page.src.length<=2048)
+ );
+ async function compactInteriorPayload(payload){
+  if(!payload?.base64||!['image/jpeg','image/png','image/webp'].includes(payload.mime))
+   throw Error('Downloaded interior image is not a supported format.');
+  const binary=atob(payload.base64),bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  const bitmap=await createImageBitmap(new Blob([bytes],{type:payload.mime}));
+  try{
+   let scale=Math.min(1,1100/Math.max(bitmap.width,bitmap.height));
+   for(let attempt=0;attempt<10;attempt++){
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+    canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image conversion is unavailable.');
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',Math.max(.38,.8-attempt*.045)));
+    if(blob&&blob.size<=380*1024){
+     return await new Promise((resolve,reject)=>{
+      const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));
+      reader.onerror=reject;reader.readAsDataURL(blob);
+     });
+    }
+    scale*=.84;
+   }
+   throw Error('Interior image could not be compressed below the sync limit.');
+  }finally{bitmap.close?.();}
+ }
+ const pagesFor=async (id,maxPages=8,onPreview=null)=>{
   if(!id)return [];
-  // Explicitly synced pages coexist with older device-only image uploads.
-  // Never silently upload previously local pages.
   const [synced,local]=await Promise.all([
    store.getSetting(syncedPagesKey(id),[]),store.meta.get(localPagesKey(id))
   ]);
-  return [
-   ...(Array.isArray(synced)?synced.filter(validPage).map(page=>({...page,cloud:true})):[]),
-   ...(Array.isArray(local)?local.filter(validPage).map(page=>({...page,cloud:false})):[])
-  ].slice(0,8);
+  let cloudPages=Array.isArray(synced)?synced.filter(validPage).map(page=>({...page,cloud:true})):[];
+  const merged=cloud=>[...cloud,...(Array.isArray(local)?local.filter(validPage).map(page=>({...page,cloud:false})):[])].slice(0,maxPages);
+  if(cloudPages.some(page=>/^https:\/\//i.test(page.src)))onPreview?.(merged(cloudPages));
+  if(client?.functions?.invoke){
+   cloudPages=await Promise.all(cloudPages.map(async page=>{
+    if(!/^https:\/\//i.test(page.src))return page;
+    const jobKey=JSON.stringify([id,page.id,page.src]);
+    if(interiorDownloadJobs.has(jobKey))return interiorDownloadJobs.get(jobKey);
+    const job=(async()=>{
+     try{
+      const result=await client.functions.invoke('cover-import',{body:{url:page.src}});
+      if(result.error)throw result.error;
+      if(result.data?.error)throw Error(result.data.error);
+      const src=await compactInteriorPayload(result.data);
+      await store.updateSetting(syncedPagesKey(id),current=>
+       (Array.isArray(current)?current:[]).map(item=>item.id===page.id&&item.src===page.src?{...item,src}:item),[]);
+      return {...page,src};
+     }catch(error){console.warn('Interior page download deferred:',page.id,error);return page;}
+     finally{interiorDownloadJobs.delete(jobKey);}
+    })();
+    interiorDownloadJobs.set(jobKey,job);
+    return job;
+   }));
+  }
+  return merged(cloudPages);
  };
  async function convertInteriorImage(file){
   if(!['image/jpeg','image/png','image/webp'].includes(file?.type)||file.size>8*1024*1024)
@@ -101,9 +367,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
      if(!ctx)throw Error('Image conversion unavailable.');
      ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
      ctx.drawImage(img,0,0,canvas.width,canvas.height);
-     let src=canvas.toDataURL('image/webp',.76);
-     if(src.length>520000)src=canvas.toDataURL('image/jpeg',.68);
-     if(src.length>520000)throw Error('Image is too detailed; please use a smaller image.');
+     const src=encodeInteriorCanvas(canvas);
      resolve({id:uuid(),src,caption:''});
     }catch(e){reject(e);}finally{release();}
    };
@@ -114,7 +378,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   const kind=active==='books'?(row.mediaType==='comic'?'comic':'books'):active==='films'?(row.mediaType==='series'?'series':'films'):'albums';
   const fallback=()=>h('span',{class:'game-placeholder media-cover-placeholder','aria-hidden':'true'},
    mediaIcon(kind,row.title),h('span',{class:'media-cover-caption'},row.title));
-  const sources=[row.cover,...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])]
+  const sources=[covers.source(row),...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])]
    .filter(url=>typeof url==='string'&&/^(https:\/\/|data:image\/)/i.test(url));
   if(!sources.length)return fallback();
   let index=0;
@@ -125,9 +389,11 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     else e.currentTarget.replaceWith(fallback());
    }});
  }
- async function back(){if(dirty&&!await confirmDialog({title:language()==='es'?'¿Descartar cambios?':'Discard changes?',message:language()==='es'?'Los cambios no guardados se perderán.':'Unsaved changes will be lost.',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true}))return;dirty=false;page=null;render();}
- function show(entry=null,editing=false){page={entry,editing};render();}
- function edit(entry){page={entry,editing:true};render();}
+ async function closePageFromHistory(){if(dirty&&!await confirmDialog({title:language()==='es'?'¿Descartar cambios?':'Discard changes?',message:language()==='es'?'Los cambios no guardados se perderán.':'Unsaved changes will be lost.',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true})){history.pushState({...history.state,trackerLibraryPage:'media'},'');return;}dirty=false;page=null;render();}
+ window.addEventListener('popstate',event=>{if(page&&event.state?.trackerLibraryPage!=='media')void closePageFromHistory();});
+ async function back(){if(history.state?.trackerLibraryPage==='media'){history.back();return;}await closePageFromHistory();}
+ function show(entry=null,editing=false){if(!page)history.pushState({...history.state,trackerLibraryPage:'media'},'');page={entry,editing};render();}
+ function edit(entry){if(!page)history.pushState({...history.state,trackerLibraryPage:'media'},'');page={entry,editing:true};render();}
  function caseArt(row){
   const book=active==='books',vinyl=active==='albums',comic=book&&row.mediaType==='comic';
   const media=book?h('div',{class:'media-book-pages',role:'group','aria-label':row.title+' interior preview'},
@@ -185,6 +451,73 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   replace(panel,h('h3',{},language()==='es'?'Canciones del álbum':'Album songs'),h('p',{class:'hint'},language()==='es'?'Archivos privados en Supabase, disponibles en tus dispositivos con sesión iniciada. Hasta 25 MB por canción.':'Private Supabase files playable on your signed-in devices. 25 MB per song.'),h('div',{class:'inline-actions'},chooser,upload),status,entries,available);
   void refresh();return panel;
  }
+ function albumTracklistPanel(row){
+  const panel=h('section',{class:'album-tracklist game-journal'});
+  const tracks=Array.isArray(row.tracklist)?row.tracklist:[];
+  const progress=h('p',{class:'album-tracklist-progress',role:'status','aria-live':'polite'});
+  const list=h('ol',{class:'album-tracklist-list'});
+  const drawProgress=()=>{
+   const done=tracks.filter(track=>track.completed).length;
+   progress.textContent=(language()==='es'?'Escuchadas: ':'Listened: ')+done+' / '+tracks.length;
+  };
+  const persist=async(mutator)=>{
+   try{
+    await commit(draft=>{
+     const saved=draft.albums.find(item=>item.id===row.id);
+     if(!saved)throw Error('Album was removed on another screen.');
+     if(!Array.isArray(saved.tracklist))saved.tracklist=[];
+     mutator(saved.tracklist);
+    });
+    const saved=data.albums.find(item=>item.id===row.id);
+    if(saved){row.tracklist=saved.tracklist;page.entry=saved;}
+    drawProgress();
+   }catch(error){
+    console.error('Could not save track progress',error);
+    toast(language()==='es'?'No se pudo guardar el progreso.':'Could not save track progress.');
+   }
+  };
+  replace(list,...tracks.map((track,index)=>{
+   const trackId=track.id||String(index);
+   let trackRow;
+   const check=h('input',{type:'checkbox',checked:!!track.completed,'aria-label':
+    (language()==='es'?'Escuchada: ':'Listened: ')+track.title,
+    onchange:async event=>{
+     const completed=event.currentTarget.checked;
+     track.completed=completed;
+     trackRow?.classList.toggle('is-complete',completed);
+     await persist(rows=>{
+      const target=rows.find(item=>item.id===trackId)||rows[index];
+      if(target)target.completed=completed;
+     });
+    }});
+   const rating=mediaStarRating(track.rating,{editable:true,
+    label:(language()==='es'?'Calificación de ':'Rating for ')+track.title});
+   const save=h('button',{class:'btn small album-track-rating-save',type:'button',
+    onclick:async()=>{
+     const value=rating.getValue();
+     if(value!==null&&(!Number.isFinite(value)||value<0||value>10||
+       Math.abs(value*10-Math.round(value*10))>1e-8)){
+      toast(language()==='es'?'Usa de 0 a 10 en pasos de 0,1.':'Use 0–10 in 0.1 steps.');
+      return;
+     }
+     save.disabled=true;
+     await persist(rows=>{
+      const target=rows.find(item=>item.id===trackId)||rows[index];
+      if(target)target.rating=value;
+     });
+     track.rating=value;
+     save.disabled=false;
+    }},language()==='es'?'Guardar':'Save');
+   trackRow=h('li',{class:'album-track-row'+(track.completed?' is-complete':'')},
+    h('label',{class:'album-track-check'},check,h('span',{class:'album-track-title'},track.title)),
+    h('div',{class:'album-track-rating'},rating.el,save));
+   return trackRow;
+  }));
+  drawProgress();
+  replace(panel,h('div',{class:'album-tracklist-head'},h('h3',{},language()==='es'?'Lista de canciones':'Tracklist'),progress),
+   tracks.length?list:h('p',{class:'hint'},language()==='es'?'No hay canciones añadidas todavía.':'No tracks added yet.'));
+  return panel;
+ }
  function renderDetail(row){
   const kind=active,stage=caseArt(row);
   const journal=h('textarea',{rows:3,maxlength:5000,placeholder:language()==='es'?'Una nota de hoy...':'A note from today...'});
@@ -201,10 +534,11 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     }catch(error){console.warn('Could not save media journal',error);toast(language()==='es'?'No se pudo guardar la nota.':'Could not save note.');}
    }},L().entry),
    ...(row.journal||[]).map(e=>h('p',{class:'game-journal-entry'},h('small',{},new Date(e.date).toLocaleDateString()),' ',e.text)));
-  const info=h('div',{class:'media-detail-info'},h('h2',{},row.title),h('p',{},row.creator||'—'),
-   h('p',{},`${L().status}: ${row.status||'—'}`),
-   h('div',{class:'media-rating-detail'},h('span',{},L().rating),mediaStarRating(row.rating,{label:L().rating}).el),
-   createLibraryWiki({store,kind,row,language}),h('p',{class:'media-notes'},row.notes||''),journalPanel);
+  const interiorGrid=kind==='books'?h('div',{class:'media-inner-gallery'}):null;
+  const interiorGallery=kind==='books'?h('section',{class:'media-interiors'},
+   h('h3',{},language()==='es'?'Páginas interiores':'Interior pages'),
+   h('p',{class:'media-inner-privacy'},language()==='es'?'Dos imágenes independientes, guardadas y sincronizadas con tu biblioteca.':'Two independent interior images, saved and synced with your library.'),
+   interiorGrid):null;
   if(kind==='books'){
    const casing=stage.querySelector('.media-case-books');
    const left=casing.querySelector('.media-mini-left'),right=casing.querySelector('.media-mini-right');
@@ -221,7 +555,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     casing.classList.toggle('has-interior-art',visible.length>0);
     const miniImage=(item,n)=>item?h('img',{
      src:item.src,alt:item.caption||`${row.title}, interior page ${index+n+1}`,
-     title:item.caption||`${row.title}, page ${index+n+1}`,loading:'lazy'}):null;
+     title:item.caption||`${row.title}, page ${index+n+1}`,loading:'eager'}):null;
     replace(left,miniImage(visible[0],0));
     replace(right,miniImage(visible[1],1));
     previous.disabled=index===0;next.disabled=index+2>=pages.length;
@@ -231,25 +565,20 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    previous.addEventListener('click',()=>{index=Math.max(0,index-2);draw();});
    next.addEventListener('click',()=>{index=Math.min(Math.max(0,pages.length-1),index+2);draw();});
    draw();
-   pagesFor(row.id).then(saved=>{
+   const displayPages=saved=>{
     const current=active==='books'&&page?.entry?.id===row.id&&stage.isConnected;
     const preserved=cachedViews.get('books')?.contains(stage)&&categoryUi.books?.page?.entry?.id===row.id;
     if(!current&&!preserved)return;
     pages=saved;draw();
-   })
+    replace(interiorGrid,...(saved.length?saved.map((item,n)=>h('figure',{class:`media-inner-page-card media-inner-page-card-${n+1}`},
+     h('img',{src:item.src,alt:item.caption||`${row.title}, interior image ${n+1}`,loading:'lazy',decoding:'async'}),
+     h('figcaption',{},item.caption||`${language()==='es'?'Imagen interior':'Interior image'} ${n+1}`))):[
+      h('p',{class:'media-inner-empty'},language()==='es'?'Aún no hay imágenes interiores. Agrega hasta dos desde Editar.':'No interior images yet. Add up to two from Edit.') ]));
+   };
+   pagesFor(row.id,['comic','manga'].includes(row.mediaType)?2:8,displayPages).then(displayPages)
     .catch(error=>console.warn('Could not load private book images',error));
   }
-  if(kind==='albums'){
-    const songs=Array.isArray(row.tracklist)?row.tracklist:[];
-    if(songs.length)info.append(h('section',{class:'game-journal album-imported-tracks'},
-     h('h3',{},language()==='es'?'Canciones importadas':'Imported songs'),
-     h('p',{class:'hint'},language()==='es'?
-      'Solo metadatos; no se han transferido archivos ni me gusta.':
-      'Metadata only; no audio or account likes were transferred.'),
-     h('ol',{},songs.map(song=>h('li',{},song.title)))));
-    info.append(albumSongPanel(row));
-   }
-  info.append(h('div',{class:'inline-actions'},
+  const actions=[
    h('button',{class:'btn primary',type:'button',onclick:()=>edit(row)},L().edit),
    h('button',{class:'btn danger',type:'button',onclick:async()=>{
     if(!await confirmDialog({title:L().delete,message:row.title,confirmLabel:L().delete,danger:true}))return;
@@ -259,40 +588,67 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
       for(const song of linked)await music.assignAlbum(song,null);
       void audioPlayer?.refreshCloud();
      }
-     await commit(draft=>{draft[kind]=draft[kind].filter(x=>x.id!==row.id);});
+     await commit(draft=>{
+      draft[kind]=draft[kind].filter(x=>x.id!==row.id);
+      draft.deletedItems??={};
+      draft.deletedItems[kind]=[...new Set([...(draft.deletedItems[kind]||[]),row.id])];
+     });
+     await cleanupCover(row.coverRef);
      if(kind==='books'){
       await store.meta.delete(localPagesKey(row.id));
       await store.remove('settings',syncedPagesKey(row.id));
      }
      dirty=false;page=null;render();
     }catch(error){console.error('Could not delete media entry',error);toast(language()==='es'?'No se pudo eliminar.':'Could not delete entry.');}
-   }},L().delete)));
-  return h('section',{class:'media-detail game-detail'},stage,info);
+   }},L().delete)];
+  const tracking=mediaEntryTracking({row,language,statusLabel:L().status,ratingLabel:L().rating,
+   statusOptions:names[kind].en.map((value,index)=>[value,names[kind][language()][index]]),
+   save:async(field,value)=>{
+    const id=row.id;
+    await commit(draft=>{
+     const existing=draft[kind].find(item=>item.id===id);
+     if(!existing)throw Error('Media entry no longer exists');
+     existing[field]=value;
+    });
+    row=data[kind].find(item=>item.id===id);
+    if(active===kind&&page?.entry?.id===id&&!page.editing)page.entry=row;
+    return row;
+   }});
+  return mediaDetailLayout({
+   stage,title:row.title,byline:row.creator||'—',tracking:tracking.el,
+   wiki:createLibraryWiki({store,kind,row,language}),
+   notes:h('p',{class:'media-notes'},row.notes||''),journal:journalPanel,actions,
+   extras:kind==='albums'?[albumTracklistPanel(row),albumSongPanel(row)]:[interiorGallery],
+  });
  }
  function renderEditor(row){
-  const kind=active,draftId=row?.id||uuid();
-  const field=(label,control)=>h('label',{class:'media-field'},h('span',{},label),control);
+  const kind=active,draftId=row?.id||uuid(),es=language()==='es';
+  const field=mediaEditorField;
   const title=h('input',{type:'text',maxlength:120,value:row?.title||''});
   const creator=h('input',{type:'text',maxlength:150,value:row?.creator||''});
-  const notes=h('textarea',{rows:8,maxlength:10000},row?.notes||'');
+  const genre=h('input',{type:'text',maxlength:120,value:row?.genre||'',placeholder:es?'Drama, ciencia ficción…':'Drama, science fiction…'});
+  const releaseYear=h('input',{type:'number',min:1800,max:2100,step:1,value:row?.releaseYear||'',placeholder:'YYYY'});
+  const notes=h('textarea',{rows:4,maxlength:10000},row?.notes||'');
   const coverUrl=h('input',{type:'url',value:row?.cover?.startsWith('https:')?row.cover:'',placeholder:'https://'});
   const upload=h('input',{type:'file',accept:'image/png,image/jpeg,image/webp'});
   const rating=mediaStarRating(row?.rating,{editable:true,label:L().rating,onChange:()=>{dirty=true;}});
   const status=h('select',{},names[kind].en.map((name,i)=>
    h('option',{value:name,selected:(row?.status||names[kind].en[0])===name},names[kind][language()][i])));
   const shelf=h('input',{type:'text',maxlength:60,value:row?.shelf||shelfNames(kind).at(-1)||'Collection'});
-  const choices=kind==='books'?[['book','Book','Libro'],['comic','Comic book','Cómic']]:
-   kind==='films'?[['film','Film','Película'],['series','TV series','Serie de TV']]:
+  const choices=kind==='books'?[['book','Book','Libro'],['comic','Comic book','Cómic'],['manga','Manga','Manga']]:
+   kind==='films'?[['film','Film','Película'],['series','TV series','Serie de TV'],['anime','Anime','Anime']]:
    [['vinyl','Vinyl record','Disco de vinilo'],['digital','Digital album','Álbum digital']];
   const mediaType=h('select',{},choices.map(([value,en,es])=>
    h('option',{value,selected:(row?.mediaType||choices[0][0])===value},language()==='es'?es:en)));
-  const error=h('p',{class:'form-error',role:'alert'});
-  const fields=[field(L().name,title),field(L().creator,creator),field(L().status,status),
-   field(language()==='es'?'Formato':'Format',mediaType),field(L().shelf,shelf),
-   field(L().rating,rating.el),field(L().cover,coverUrl),
-   field(language()==='es'?'Subir portada':'Upload cover',upload)];
+  const error=h('p',{class:'form-error library-editor-error',role:'alert'});
+  const main=[field(L().name,title),field(L().creator,creator),field(es?'Género':'Genre',genre),field(es?'Año de lanzamiento':'Release year',releaseYear),
+   h('div',{class:'library-editor-pair'},field(L().status,status),field(es?'Formato':'Format',mediaType)),
+   field(L().shelf,shelf),h('div',{class:'media-field'},h('span',{},L().rating),rating.el)];
+  const side=[field(L().notes,notes),field(L().cover,coverUrl),field(es?'Subir portada':'Upload cover',upload)];
+  let interiorUpload;
   let interiorPages=[],originalSyncedPages=[];
-  const ready=kind==='books'?pagesFor(row?.id).then(saved=>{
+  const maxInteriorPages=()=>['comic','manga'].includes(mediaType.value)?2:8;
+  const ready=kind==='books'?pagesFor(row?.id,maxInteriorPages()).then(saved=>{
    interiorPages=saved;originalSyncedPages=saved.filter(item=>item.cloud).map(({cloud,...page})=>page);
    drawPages();
   }):Promise.resolve();
@@ -310,34 +666,38 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
      }},language()==='es'?'Quitar':'Remove'))));
   }
   if(kind==='books'){
-   const interiorUpload=h('input',{type:'file',accept:'image/png,image/jpeg,image/webp',multiple:true,
+   const interiorHint=h('p',{class:'media-inner-privacy'});
+   function printInteriorLimit(){
+    interiorHint.textContent=es?('Hasta '+maxInteriorPages()+' imágenes. Las páginas nuevas se sincronizan al guardar.'):
+     ('Up to '+maxInteriorPages()+' images. New pages sync to your library when you save.');
+   }
+   printInteriorLimit();
+   mediaType.addEventListener('change',printInteriorLimit);
+   interiorUpload=h('input',{type:'file',accept:'image/png,image/jpeg,image/webp',multiple:true,
     'aria-label':language()==='es'?'Añadir páginas interiores':'Add interior pages',
     onchange:async event=>{
      // currentTarget is cleared after the first await; keep the input reference.
      const chooser=event.currentTarget,chosen=[...chooser.files];
+     if(!chosen.length)return;
      error.textContent='';
+     chooser.disabled=true;saveButton.disabled=true;
      try{
       await ready;
-      if(interiorPages.length+chosen.length>8)
-       throw Error(language()==='es'?'Máximo 8 imágenes.':'Maximum 8 interior images.');
+      if(interiorPages.length+chosen.length>maxInteriorPages())
+       throw Error(language()==='es'?`Máximo ${maxInteriorPages()} imágenes.`:`Maximum ${maxInteriorPages()} interior images.`);
       const images=await Promise.all(chosen.map(convertInteriorImage));
       interiorPages.push(...images);dirty=true;drawPages();
      }catch(e){error.textContent=e.message||'Could not add pages.';}
-     finally{chooser.value='';}
+     finally{chooser.value='';chooser.disabled=false;saveButton.disabled=false;}
     }});
-   fields.push(h('section',{class:'media-interior-editor'},
-    h('h3',{},language()==='es'?'Páginas interiores':'Interior pages'),
-    h('p',{class:'media-inner-privacy'},language()==='es'?
-      'Adjunta hasta 8 imágenes. Las cargas nuevas permanecen solo en este dispositivo.':
-      'Attach up to 8 images. New uploads stay on this device; synced pages are marked below.'),
-    interiorUpload,preview));
+   side.push(h('details',{class:'library-editor-options'},
+    h('summary',{},es?'Páginas interiores':'Interior pages'),
+    h('div',{class:'media-interior-editor'},interiorHint,interiorUpload,preview)));
   }
-  fields.push(field(L().notes,notes),error);
-  const form=h('div',{class:'form media-editor'},...fields);
-  form.addEventListener('input',()=>{dirty=true;});
+  const form=mediaEditorForm({className:'media-editor',onInput:()=>{dirty=true;},main,side});
   const saveButton=h('button',{class:'btn primary',type:'button',onclick:async()=>{
    error.textContent='';
-   if(!title.value.trim()){error.textContent=L().name+' required';return;}
+   if(!title.value.trim()){error.textContent=es?'Escribe un título.':'Enter a title.';title.focus();return;}
    const parsed=rating.getValue();
    if(parsed!==null&&(!Number.isFinite(parsed)||parsed<0||parsed>10||
        Math.abs(parsed*10-Math.round(parsed*10))>1e-8)){
@@ -349,6 +709,8 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     error.textContent='HTTPS required';return;
    }
    saveButton.disabled=true;
+   if(interiorUpload)interiorUpload.disabled=true;
+   let prepared;
    try{
     await ready;
     if(upload.files?.length){
@@ -361,9 +723,10 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
       reader.readAsDataURL(file);
      });
     }
+    prepared=await covers.prepare(row,image);
     const input={id:draftId,title:clamp(title.value,120).trim(),
-     creator:clamp(creator.value,150).trim(),status:status.value,mediaType:mediaType.value,
-     shelf:shelf.value.trim()||'Collection',rating:parsed,cover:image,
+     creator:clamp(creator.value,150).trim(),genre:clamp(genre.value,120).trim(),releaseYear:releaseYear.value?Math.max(1800,Math.min(2100,Number(releaseYear.value)||0)):null,status:status.value,mediaType:mediaType.value,
+     shelf:shelf.value.trim()||'Collection',rating:parsed,...prepared,
      notes:clamp(notes.value,10000)};
     await commit(draft=>{
      const records=draft[kind],index=records.findIndex(item=>item.id===draftId);
@@ -372,12 +735,14 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
      if(!draft.shelvesByKind[kind].includes(input.shelf))
       draft.shelvesByKind[kind].push(input.shelf);
     });
+    if(row?.coverRef!==input.coverRef)await cleanupCover(row?.coverRef);
     if(kind==='books'){
-     const synced=interiorPages.filter(item=>item.cloud).map(({cloud,...image})=>image);
-     const local=interiorPages.filter(item=>!item.cloud).map(({cloud,...image})=>image);
+     const pageLimit=['comic','manga'].includes(mediaType.value)?2:8;
+     interiorPages=interiorPages.slice(0,pageLimit);
+     const synced=interiorPages.map(({cloud,...image})=>image);
      if(JSON.stringify(synced)!==JSON.stringify(originalSyncedPages))
       await store.setSetting(syncedPagesKey(draftId),synced);
-     await store.meta.set(localPagesKey(draftId),local);
+     await store.meta.delete(localPagesKey(draftId));
     }
     // Check what is actually persisted, rather than trusting an old UI object.
     const saved=normalizeData(await store.getSetting(KEY))[kind].find(item=>item.id===draftId);
@@ -385,11 +750,12 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
        saved.title!==input.title)throw Error('Saved entry could not be verified.');
     dirty=false;page={entry:saved,editing:false};render();toast(L().save);
    }catch(e){
+    if(prepared?.coverRef!==row?.coverRef)await cleanupCover(prepared?.coverRef);
     console.error('Could not persist media edits',e);
     error.textContent=(language()==='es'?'No se guardó. ':'Not saved. ')+(e.message||'Try again.');
-   }finally{saveButton.disabled=false;}
+   }finally{saveButton.disabled=false;if(interiorUpload)interiorUpload.disabled=false;}
   }},L().save);
-  return h('div',{},form,saveButton);
+  return {form,saveButton,error};
  }
  function songCsvControls(){
   const es=language()==='es';
@@ -455,6 +821,33 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    h('small',{class:'hint'},es?'Compatible con Songbridge; no conecta cuentas.':
     'Songbridge-compatible metadata; no account connections.'));
  }
+ async function openInsightEntry(kind,id){
+  if(dirty){toast(language()==='es'?'Guarda o descarta los cambios antes de abrir otro título.':'Save or discard the editor before opening another title.');return;}
+  if(kind==='game'){
+   if(active!=='games'&&!await games.canNavigate())return;
+   if(active!=='games')categoryUi[active]={page,query,statusFilter,shelfMode,sortBy};
+   active='games';page=null;render();await games.mount();games.openById(id);return;
+  }
+  if(active!=='games')categoryUi[active]={page,query,statusFilter,shelfMode,sortBy};
+  const latest=await store.getSetting(KEY);
+  if(latest)data=normalizeData(latest);
+  const row=list(kind).find(item=>item.id===id);
+  if(!row)return;
+  active=kind;page={entry:row,editing:false};query='';statusFilter='all';render();
+ }
+ function insightsButton(){
+  return h('button',{class:'btn small',type:'button',onclick:async()=>{
+   if(dirty){toast(language()==='es'?'Guarda o descarta los cambios primero.':'Save or discard your edits first.');return;}
+   try{
+    let insightsSheet=null;
+    const panel=await createLibraryInsightsPanel({store,openEntry:async(kind,id)=>{
+     await openInsightEntry(kind,id);
+     insightsSheet?.close();
+    }});
+    insightsSheet=openSheet({title:language()==='es'?'Explorar biblioteca':'Explore library',body:panel,size:'large'});
+   }catch(error){toast((language()==='es'?'No se pudieron cargar las herramientas: ':'Could not load library tools: ')+(error.message||error));}
+  }},language()==='es'?'Explorar':'Explore');
+ }
  function render({reuse=false}={}){
    if(mountedKind!==null&&mountedKind!==active){
     const fragment=document.createDocumentFragment();
@@ -478,7 +871,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
         }}catch(error){console.warn('Could not refresh media library',error);}
        }
      }},mediaIcon(k),h('span',{},L()[k]))));
-   const top=h('div',{class:'panel-head media-library-header'},h('h2',{},L().library),tabs);
+   const top=h('div',{class:'panel-head media-library-header'},h('h2',{},L().library),tabs,h('div',{class:'inline-actions'},insightsButton(),coverButton(),wikiButton()));
    games.el.hidden=active!=='games';
    if(reuse&&mountedKind===active&&headerNode?.parentNode===el){
     headerNode.replaceWith(top);headerNode=top;return;
@@ -490,7 +883,17 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    }
    headerNode=top;mountedKind=active;
    if(active==='games'){replace(el,top,games.el);return;}
-   if(page){replace(el,top,h('div',{class:'game-page-head'},h('button',{class:'btn small',onclick:back},L().cancel),h('h2',{},page.entry?.title||`${L().add} ${L()[active]}`)),h('div',{class:'game-page-body'},page.editing?renderEditor(page.entry):renderDetail(page.entry)));return;}
+   if(page){
+    const entry=page.entry;
+    const editor=page.editing?renderEditor(entry):null;
+    const header=mediaPageHeader({
+     title:entry?(editor?L().edit+': '+entry.title:entry.title):L().add+' '+L()[active],
+     backLabel:editor?(language()==='es'?'Cancelar':'Cancel'):L().cancel,onBack:back,
+     save:editor?.saveButton,error:editor?.error,
+    });
+    replace(el,top,header,h('div',{class:'game-page-body'},editor?.form||renderDetail(entry)));
+    return;
+   }
    const rows=list(active).filter(x=>(statusFilter==='all'||x.status===statusFilter)&&(!query||`${x.title} ${x.creator} ${x.notes||''} ${x.shelf||''}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
    const shelves=[...new Set(rows.map(x=>x.shelf||'Collection'))];
    const header=mediaCollectionToolbar({
@@ -513,35 +916,57 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    });
    const results=h('div',{class:'media-filter-results'});
    const dragKind=active;
+   const reorderShelf=async(name,target)=>{
+    await commit(draft=>Object.assign(draft,reorderLibraryShelf(draft,dragKind,name,target)));
+    if(active===dragKind&&!page)updateResults();
+   };
+   const shelfOrder=createShelfOrder({host:results,focusRoot:el,language,reorder:reorderShelf});
    header.querySelector('.media-collection-actions').prepend(shelfManagementButton({language,kind:dragKind,getData:()=>data,
+    reorder:reorderShelf,
     remove:async(name,destination)=>{
      await commit(draft=>Object.assign(draft,removeLibraryShelf(draft,dragKind,name,destination)));
      if(active===dragKind&&!page)render();
-    }}));
+    }}),coverButton());
    const drag=createShelfDrag({host:results,language,kind:dragKind,shelves:()=>shelfNames(dragKind),
+    reorder:async(id,target,shelf)=>{
+     await commit(draft=>Object.assign(draft,reorderShelfItem(draft,dragKind,id,target,shelf)));
+     if(active===dragKind&&!page){sortBy='default';render();}
+    },
     move:async(id,to,from)=>{
      await commit(draft=>{Object.assign(draft,moveShelfItem(draft,dragKind,id,to,from));});
      if(active===dragKind&&!page)render();
     }});
 
    function updateResults(){
-     const base=list(active).filter(x=>(statusFilter==='all'||x.status===statusFilter)&&(!query||`${x.title} ${x.creator} ${x.notes||''} ${x.shelf||''}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
-     const filtered=sortBy==='rating'
-       ?[...base].sort((a,b)=>(Number(b.rating)||-1)-(Number(a.rating)||-1)||String(a.title||'').localeCompare(String(b.title||'')))
-       :sortBy==='title'
-       ?[...base].sort((a,b)=>String(a.title||'').localeCompare(String(b.title||'')))
-       :base;
-     const names=[...new Set([...(!query&&statusFilter==='all'&&shelfMode?data.shelvesByKind[active]:[]),...filtered.map(x=>x.shelf||'Collection')])];
+     const base=list(active).filter(x=>(statusFilter==='all'||x.status===statusFilter)&&(!query||`${x.title} ${x.creator} ${x.genre||''} ${x.notes||''} ${x.shelf||''}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
+     const yearOf=row=>Number(row.releaseYear)||Number(String(row.title||'').match(/\b(18|19|20)\d{2}\b/)?.[0])||0;
+     const alpha=(a,b)=>String(a.title||'').localeCompare(String(b.title||''),undefined,{sensitivity:'base'});
+     const filtered=[...base].sort((a,b)=>{
+      if(sortBy==='rating')return (Number(b.rating)||-1)-(Number(a.rating)||-1)||alpha(a,b);
+      if(sortBy==='title')return alpha(a,b);
+      if(sortBy==='creator')return String(a.creator||'').localeCompare(String(b.creator||''),undefined,{sensitivity:'base'})||alpha(a,b);
+      if(sortBy==='year-new')return yearOf(b)-yearOf(a)||alpha(a,b);
+      if(sortBy==='year-old')return yearOf(a)-yearOf(b)||alpha(a,b);
+      if(sortBy==='genre')return String(a.genre||'').localeCompare(String(b.genre||''),undefined,{sensitivity:'base'})||alpha(a,b);
+      if(sortBy==='favorites')return Number(/favou?rites?/i.test(b.shelf||''))-Number(/favou?rites?/i.test(a.shelf||''))||alpha(a,b);
+      return 0;
+     });
+     const visibleShelves=new Set(filtered.map(x=>x.shelf||'Collection'));
+     const names=shelfNames(active).filter(name=>(!query&&statusFilter==='all'&&shelfMode)||visibleShelves.has(name));
      replace(results,drag.dock,(filtered.length||(!query&&statusFilter==='all'&&shelfMode&&names.length))?h('div',{class:'game-shelves '+(!shelfMode?'game-library-grid':'')},
       names.map(name=>{
        const contents=filtered.filter(x=>(x.shelf||'Collection')===name);
-       return drag.target(h('section',{class:'game-shelf'},
-        h('div',{class:'game-shelf-head'},mediaIcon(active,name),h('h3',{},name),h('small',{},String(contents.length))),
+       const count=list(active).filter(x=>(x.shelf||'Collection')===name).length;
+       const section=h('section',{class:'game-shelf'},
+        shelfHeader({icon:mediaIcon(active,name),name,kind:active,count,visible:contents.length,language,
+         handle:shelfOrder.handle(name,{inline:true,disabled:names.length<2})}),
         h('div',{class:'game-cover-grid'},contents.length?contents.map(x=>{
          const button=libraryCoverButton(cover(x),x.title,()=>show(x),el,{transition:false});
          button.classList.add('media-kind-'+active);
+         itemTagger.attach(button,x);
          return drag.cover(button,x,name);
-        }):h('p',{class:'media-empty-shelf'},language()==='es'?'Estante vacío':'Empty shelf')),shelfMode?h('div',{class:'game-wood','aria-hidden':'true'}):null),name);
+        }):h('p',{class:'media-empty-shelf'},language()==='es'?'Estante vacío':'Empty shelf')),shelfMode?h('div',{class:'game-wood','aria-hidden':'true'}):null);
+       return drag.target(shelfOrder.target(section,name),name);
       })):
      h('div',{class:'media-empty-state'},mediaIcon(active),h('h3',{},list(active).length?L().noResults:L().empty),
        h('p',{},list(active).length?(language()==='es'?'Prueba otro filtro.':'Try changing the search or status filter.'):
@@ -561,7 +986,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    const search=h('input',{type:'search',value:query,placeholder:language()==='es'?'Buscar en la colección':'Search this collection','aria-label':language()==='es'?'Buscar en la colección':'Search collection',oninput:e=>{query=e.target.value;updateResults();}});
    const filter=h('select',{'aria-label':language()==='es'?'Filtrar por estado':'Filter by status',onchange:e=>{statusFilter=e.target.value;updateResults();}},[['all',language()==='es'?'Todos los estados':'All statuses'],...names[active].en.map((x,i)=>[x,names[active][language()][i]])].map(([value,name])=>h('option',{value,selected:value===statusFilter},name)));
    const sorter=h('select',{'aria-label':es?'Ordenar':'Sort',onchange:e=>{sortBy=e.target.value;updateResults();}},
-     [['default',es?'Orden original':'Default order'],['rating',es?'Mejor calificados':'Highest rated'],['title',es?'Título A–Z':'Title A–Z']].map(([value,name])=>h('option',{value,selected:value===sortBy},name)));
+     [['default',es?'Orden original':'Default order'],['title',es?'Título A–Z':'Title A–Z'],['creator',es?'Creador A–Z':'Creator A–Z'],['year-new',es?'Año: más reciente':'Release year: newest'],['year-old',es?'Año: más antiguo':'Release year: oldest'],['genre',es?'Género A–Z':'Genre A–Z'],['rating',es?'Mejor calificados':'Highest rated'],['favorites',es?'Favoritos primero':'Favorites first']].map(([value,name])=>h('option',{value,selected:value===sortBy},name)));
    const more=h('details',{class:'media-collection-more'},
      h('summary',{class:'btn small'},es?'Más':'More',h('span',{'aria-hidden':'true'},' ▾')),
      h('div',{class:'media-collection-more-panel'},
@@ -570,6 +995,15 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    updateResults();replace(el,top,header,h('div',{class:'media-search-filters media-search-compact'},search,filter,more),results);
  }
  window.addEventListener('tracker-quick-capture-saved',async e=>{if(!['book','film','album'].includes(e.detail?.kind))return;const saved=await store.getSetting(KEY);if(!saved)return;for(const k of KINDS){const existing=new Set((data[k]||[]).map(x=>x.id));data[k]=[...(data[k]||[]),...(Array.isArray(saved[k])?saved[k]:[]).filter(x=>!existing.has(x.id))];}cachedViews.clear();warmArtwork();if(active!=='games'&&!page&&!el.hidden)render();});
+ store.subscribe(event=>{
+  if(event.type!=='change'||event.source!=='sync'||!event.tables?.includes('settings')||dirty||el.hidden||active==='games')return;
+  const kind=active;
+  void refreshCollection().then(changed=>{
+   if(!changed||dirty||el.hidden||kind!==active)return;
+   if(page?.entry?.id){const latest=list(kind).find(row=>row.id===page.entry.id);page=latest?{...page,entry:latest}:null;}
+   render();
+  }).catch(console.warn);
+ });
  return {el,mount:load,show:async()=>{
    if(pendingSearch&&dirty){pendingSearch=null;toast(language()==='es'?'Guarda o descarta el editor antes de abrir otro elemento.':'Save or discard your edits before opening another item.');return;}
    if(pendingSearch){
@@ -587,7 +1021,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     }
     const latest=await store.getSetting(KEY);
     if(latest&&typeof latest==='object'){
-     data=normalizeData(latest);cachedViews.clear();warmArtwork();
+     data=normalizeData(latest);await covers.prime(allRows(data));cachedViews.clear();warmArtwork();
     }
     const row=data[kind]?.find(item=>item.id===id);
     if(row){active=kind;page={entry:row,editing:false};render();return;}

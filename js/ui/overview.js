@@ -82,10 +82,11 @@ export function createOverviewView({ store, ctx }) {
       monthSpent > 0 ? h('button', { class: 'ov-brief-chip', type: 'button', onclick: () => { location.hash = '#expenses'; } },
         h('b', {}, new Intl.NumberFormat(locale(), { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(monthSpent)), es ? 'este mes' : 'this month') : null,
       h('button', { class: 'btn small primary', type: 'button', onclick: () => openQuickCapture({ store }) }, es ? '+ Captura' : '+ Capture'),
+      h('button', { class: 'btn small ov-edit-layout', type: 'button', onclick: () => openLayoutEditor({ store, ctx, profile: p }) }, 'Edit layout'),
     ].filter(Boolean);
     const briefing = h('section', { class: 'ov-briefing', 'aria-label': es ? 'Resumen diario' : 'Daily briefing' },
       h('div', { class: 'ov-brief-head' },
-        h('span', { class: 'ov-brief-greeting' }, greetingFor(today)),
+        h('h2', { class: 'ov-brief-greeting' }, greetingFor(today)),
         h('span', { class: 'ov-brief-date' }, dateLabel)),
       h('div', { class: 'ov-brief-chips' }, ...briefChips));
     try{
@@ -106,9 +107,6 @@ export function createOverviewView({ store, ctx }) {
     if(destroyed||revision!==renderRevision){next.forEach(card=>card.destroy());return;}
     cards.forEach(card=>card.destroy());cards=next;lastDay=day;
     replace(el,
-      h('div',{class:'panel-head'},
-        h('h2',{},'Overview'),
-        h('button',{class:'btn small',type:'button',onclick:()=>openLayoutEditor({ store, ctx, profile: p })},'Edit layout')),
       briefing,
       grid);
   }

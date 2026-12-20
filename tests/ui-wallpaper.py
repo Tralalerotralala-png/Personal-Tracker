@@ -212,8 +212,16 @@ with sync_playwright() as p:
     print('values to paste:', [v[:30] for v in vals])
     assert vals[0] == SB and vals[1] == ANON and vals[2].startswith('wp_') and len(vals[2]) > 30
     assert 'shown only this once' in page.locator('dialog[open]').inner_text()
-    href = page.locator('dialog[open] a:has-text("Preview")').get_attribute('href')
-    assert '/wallpaper/index.html#' in href and 'key=wp_' in href and '?key' not in href, 'the key belongs in the # part, never in the query'
+    assert page.locator('dialog[open] a:has-text("Preview")').count() == 0
+    ctx.route('https://abc.supabase.co/**', handle)
+    with page.expect_popup() as popup_info:
+        page.get_by_role('button',name='Preview in a browser').click()
+    preview=popup_info.value
+    preview.wait_for_function("()=>window.__wallpaper?.getConfig().wallpaperKey==='(set)'")
+    assert '?preview=1' in preview.url and vals[2] not in preview.url and ANON not in preview.url
+    assert preview.evaluate("()=>window.__wallpaper.getConfig().rememberCredentials") is False
+    assert preview.evaluate("()=>window.__wallpaper.getConfig().cacheSnapshot") is False
+    preview.close()
     page.locator('dialog[open] .copy-row button').nth(2).click()
     assert page.evaluate('navigator.clipboard.readText()') == vals[2], 'Copy must put the key on the clipboard'
     page.screenshot(path=shot('w6_key_screen_created'))
