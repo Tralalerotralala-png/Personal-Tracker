@@ -2090,7 +2090,7 @@ button.w-analog-clock{cursor:pointer;}button.w-analog-clock:hover,button.w-analo
 @media(pointer:coarse){.overview .ov-grid>.widget:not(.widget-scroll-active)>.widget-body{overflow:clip;touch-action:pan-y;}.overview .ov-grid>.widget:not(.widget-scroll-active) :is(.w-feed-scroll,.w-sky-scroll,.audio-list){overflow:clip;touch-action:pan-y;}.overview .ov-grid>.widget.widget-scroll-active>.widget-body{overflow:auto;max-height:60vh;}.overview .ov-grid>.widget.widget-scroll-active :is(.w-feed-scroll,.w-sky-scroll,.audio-list){overflow:auto;}}
 @media(max-width:899px){.overview .ov-grid>.widget:not(.widget-scroll-active)>.widget-body{overflow:visible;}}
 /* Slim transport, expandable library and a smaller floating footprint. */
-.floating-audio{right:10px;width:min(290px,calc(100vw - 20px));bottom:calc(var(--hotbar-h) + var(--safe-b) + 50px);}
+.floating-audio{right:10px;width:min(290px,calc(100vw - 20px));}
 .floating-audio .audio-player{padding:7px;max-height:min(58vh,450px);}
 .audio-player,.audio-body,.audio-library{gap:5px;}
 .audio-heading{gap:3px;padding-bottom:4px;flex-wrap:wrap;}
