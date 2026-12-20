@@ -153,7 +153,10 @@ for width,height in [(390,844),(1280,900)]:
             const body=document.createElement('div');body.className='widget-body';
             widget.append(body);document.body.append(widget);
             const instance=mountWidget('mud',body,{weather,store,interactive:true});
-            await new Promise(resolve=>setTimeout(resolve,130));
+            const deadline=performance.now()+5000;
+            while(!body.querySelector('.w-weather-place') && performance.now()<deadline){
+              await new Promise(resolve=>requestAnimationFrame(resolve));
+            }
             const city=body.querySelector('.w-weather-place');
             const icon=body.querySelector('.w-weather-glyph');
             results.push({width,text:city?.textContent,whitespace:city?getComputedStyle(city).whiteSpace:null,
