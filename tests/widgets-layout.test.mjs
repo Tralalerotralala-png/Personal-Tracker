@@ -698,7 +698,7 @@ test('rapid reading writes preserve bookmark and both articles',async()=>{
   assert.equal(kubaiIconSvg('__proto__','kubai'),'');
   assert.equal(kubaiIconSvg('"><script>','minimal'),'');
  });
- test('Kubai preference is offline, license is MIT, and motion respects both settings',()=>{
+ test('Kubai preference is offline, license is MITNC-1.0, and motion respects both settings',()=>{
    const root={classList:{contains:()=>false},dataset:{spriteMotion:'subtle'}};
    assert.equal(kubaiMotionAllowed(root),true);
    assert.equal(kubaiMotionAllowed(root,true),false);
@@ -706,7 +706,8 @@ test('rapid reading writes preserve bookmark and both articles',async()=>{
    assert.equal(kubaiMotionAllowed({...root,classList:{contains:()=>true}}),false);
    assert.match(read('sw.js'),/['"]\.\/js\/ui\/kubai-icons\.js['"]/);
    assert.match(read('sw.js'),/['"]\.\/css\/kubai\.css['"]/);
-   assert.match(read('LICENSE'),/^MIT License/);
+   assert.match(read('LICENSE'),/^MIT \+ NO CLAUDE License \(MITNC-1\.0\)/);
+   assert.match(read('LICENSE'),/SPDX-License-Identifier: LicenseRef-MITNC-1\.0/);
    assert.match(read('js/ui/kubai-icons.js'),/Copyright \(c\) 2026 Kubai087 and the Kubai Icons contributors/);
  });
 }
