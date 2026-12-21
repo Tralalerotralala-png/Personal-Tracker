@@ -32,7 +32,9 @@ export function createCoverStorage(store){
  async function downloadFrom(url){
   const response=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});
   if(!response.ok)throw new Error('Cover download failed ('+response.status+').');
-  const blob=await response.blob();
+  return encodeCoverFile(await response.blob());
+ }
+ async function encodeCoverFile(blob){
   if(!/^image\/(?:png|jpeg|webp|avif|gif)$/i.test(blob.type)||blob.size>12*1024*1024)throw new Error('Unsupported or oversized cover image.');
   const bitmap=await createImageBitmap(blob);
   try{
@@ -80,6 +82,7 @@ export function createCoverStorage(store){
    return changed;
   },
   download,
+  encodeCoverFile,
   storeDownloaded,
   async resolve(row){
    const direct=legacyCover(row?.cover);

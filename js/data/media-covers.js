@@ -1,6 +1,20 @@
 import {isStoredCover} from './cover-storage.js';
 export {createCoverStorage, isStoredCover, MEDIA_COVER_PREFIX, MEDIA_COVER_MAX_BYTES} from './cover-storage.js';
 const markedForRepair=row=>Boolean(row.coverRepair||row.tagColor==='red');
+const libraryKey=kind=>kind==='games'?'game_library_v1':'other_media_library_v1';
+async function needsCover(row,covers){
+ return markedForRepair(row)||!(
+  typeof row.cover==='string'&&row.cover.startsWith('data:image/')||
+  row.coverRef&&isStoredCover(await covers.resolve({...row,cover:''}))
+ );
+}
+export async function listCoverRepairs(store,covers,kinds){
+ const [games,media]=await Promise.all([store.getSetting(libraryKey('games')),store.getSetting(libraryKey('films'))]);
+ const entries=kinds.flatMap(kind=>((kind==='games'?games:media)?.[kind]||[]).map(row=>({kind,row})));
+ const needed=await Promise.all(entries.map(({row})=>needsCover(row,covers)));
+ return entries.filter((_,index)=>needed[index])
+  .sort((a,b)=>Number(markedForRepair(b.row))-Number(markedForRepair(a.row)));
+}
 function artworkTitles(row,kind){
  const terms={games:['video game'],books:['comic book','novel','book','manga'],films:['film','TV series'],albums:['album']};
  const rawTitle=String(row.title||'').trim();
@@ -311,16 +325,42 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=se
  }
 }
 
-// The library row and its separately synced image are committed in that order
-// of dependency: publish the image first, then link it and clear the marker.
+// Save the payload before linking it and clearing the repair marker. Reject
+// stale cover edits while preserving concurrent changes to unrelated fields.
+export async function saveLibraryCover({store,covers,kind,row,image,stopped=()=>false}){
+ if(!isStoredCover(image))throw Error('Invalid cover image.');
+ if(stopped())return false;
+ const cleanup=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
+ const prepared=await covers.prepare(row,image);
+ if(!prepared.coverRef)throw Error('Cover payload was not saved.');
+ const unchanged=['title','creator','platform','mediaType','releaseYear','wikiUrl','cover','coverRef','coverRepair','tagColor','coverAlternates'];
+ const aborted=Symbol();
+ try{
+  await store.updateSetting(libraryKey(kind),current=>{
+   if(stopped())throw aborted;
+   const index=current?.[kind]?.findIndex(item=>item.id===row.id)??-1;
+   const item=current?.[kind]?.[index];
+   if(!item||!unchanged.every(field=>JSON.stringify(item[field])===JSON.stringify(row[field])))
+    throw Error('Library entry changed while repairing the cover.');
+   const entries=current[kind].slice();
+   entries[index]={...item,...prepared,coverRepair:null,tagColor:item.tagColor==='red'?null:item.tagColor};
+   return {...current,[kind]:entries};
+  });
+ }catch(error){
+  await cleanup(prepared.coverRef);
+  if(error===aborted)return false;
+  throw error;
+ }
+ await cleanup(row.coverRef);
+ return true;
+}
+
 export async function repairLibraryCovers({store,covers,kind,download,fetcher,artworkCache,stopped=()=>false,onProgress=()=>{}}){
- const key=kind==='games'?'game_library_v1':'other_media_library_v1';
- const rows=(await store.getSetting(key))?.[kind]||[];
+ const rows=(await store.getSetting(libraryKey(kind)))?.[kind]||[];
  const ordered=[...rows].sort((a,b)=>Number(markedForRepair(b))-Number(markedForRepair(a)));
  const unresolved=[],pending=[];
  const attempted=new Map();
  let saved=0,skipped=0;
- const cleanup=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
  async function tryImage(row,url){
   if(stopped()||typeof url!=='string'||!/^https:\/\//i.test(url))return false;
   if(!attempted.has(row))attempted.set(row,new Set());
@@ -330,44 +370,21 @@ export async function repairLibraryCovers({store,covers,kind,download,fetcher,ar
   try{
    const image=await download(url);
    if(stopped()||!isStoredCover(image))return false;
-   await save(row,image);
+   try{
+    if(await saveLibraryCover({store,covers,kind,row,image,stopped}))saved++;
+    else return false;
+   }catch(error){
+    pending.push(row.title);
+    console.warn('Cover save failed',error);
+   }
    return true;
   }catch{return false;}
- }
- async function save(row,image){
-  let prepared;
-  try{
-   prepared=await covers.prepare(row,image);
-   if(!prepared.coverRef)throw Error('Cover payload was not saved.');
-   if(stopped()){await cleanup(prepared.coverRef);return;}
-   const fields=['title','creator','platform','wikiUrl','cover','coverRef','coverRepair','tagColor','coverAlternates'];
-   const result=await store.updateSetting(key,current=>{
-    if(!Array.isArray(current?.[kind]))return current;
-    return {...current,[kind]:current[kind].map(item=>{
-     if(item.id!==row.id||!fields.every(field=>JSON.stringify(item[field])===JSON.stringify(row[field])))return item;
-     return {...item,...prepared,coverRepair:null,tagColor:item.tagColor==='red'?null:item.tagColor};
-    })};
-   });
-   if(!result?.[kind]?.some(item=>item.id===row.id&&item.coverRef===prepared.coverRef)){
-    pending.push(row.title);
-    await cleanup(prepared.coverRef);
-    return;
-   }
-   saved++;
-   await cleanup(row.coverRef);
-  }catch(error){
-   if(prepared?.coverRef)await cleanup(prepared.coverRef);
-   pending.push(row.title);
-   console.warn('Cover save failed',error);
-  }
  }
  for(const row of ordered){
   if(stopped())break;
   onProgress(row,false);
   try{
-   const stored=typeof row.cover==='string'&&row.cover.startsWith('data:image/')||
-    row.coverRef&&isStoredCover(await covers.resolve({...row,cover:''}));
-   if(!markedForRepair(row)&&stored){skipped++;continue;}
+   if(!await needsCover(row,covers)){skipped++;continue;}
    const urls=[row.cover,...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])];
    let found=false;
    for(const url of urls)if(await tryImage(row,url)){found=true;break;}

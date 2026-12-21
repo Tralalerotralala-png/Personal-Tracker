@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {createStore} from '../js/data/store.js';
 import {createMemoryAdapter} from '../js/data/adapters.js';
-import {createCoverStorage,isStoredCover,findLibraryArtwork,createArtworkCache,repairLibraryCovers} from '../js/data/media-covers.js';
+import {createCoverStorage,isStoredCover,findLibraryArtwork,createArtworkCache,repairLibraryCovers,listCoverRepairs,saveLibraryCover} from '../js/data/media-covers.js';
 test('cover lookup groups editions and rejects redirects to an unrelated game section',async()=>{
  const rows=[{title:'Example (1996)'},{title:'Example (2002 Remake)'},{title:'Spin-off (2002)'}];
  const matches=await findLibraryArtwork(rows,'games',async url=>{
@@ -133,6 +133,35 @@ test('artwork cache evicts the least recently used entry',async()=>{
 import {exportPortableArchive,restorePortableArchive} from '../js/data/portable-archive.js';
 const image='data:image/png;base64,iVBORw0KGgo=';
 const makeStore=()=>createStore({adapter:createMemoryAdapter()});
+test('manual repair queues marked entries first and keeps unrelated edits when saving',async()=>{
+ const store=makeStore(),covers=createCoverStorage(store);
+ const game={id:'missing',title:'Missing'};
+ const marked={id:'film',title:'Marked',coverRepair:true,tagColor:'blue',...await covers.prepare(null,image)};
+ const healthy={id:'healthy',title:'Healthy',...await covers.prepare(null,image)};
+ await store.setSetting('game_library_v1',{games:[game,healthy]});
+ await store.setSetting('other_media_library_v1',{films:[marked]});
+ const queue=()=>listCoverRepairs(store,covers,['games','films']);
+ assert.deepEqual((await queue()).map(({row})=>row.id),['film','missing']);
+ await store.setSetting('other_media_library_v1',{films:[{...marked,notes:'Edited while selecting a cover'}]});
+ assert.equal(await saveLibraryCover({store,covers,kind:'films',row:marked,image}),true);
+ const [saved]=(await store.getSetting('other_media_library_v1')).films;
+ assert.equal(saved.notes,'Edited while selecting a cover');
+ assert.equal(saved.tagColor,'blue');
+ assert.equal(saved.coverRepair,null);
+ assert.notEqual(saved.coverRef,marked.coverRef);
+ assert.equal(await covers.resolve(saved),image);
+ assert.equal(await store.getSetting(marked.coverRef),null);
+ assert.deepEqual((await queue()).map(({row})=>row.id),['missing']);
+});
+test('manual repair refuses a stale replacement and keeps the current cover',async()=>{
+ const store=makeStore(),covers=createCoverStorage(store);
+ const row={id:'one',title:'Example',coverRepair:true};
+ const current={...row,...await covers.prepare(null,image)};
+ await store.setSetting('game_library_v1',{games:[current]});
+ await assert.rejects(saveLibraryCover({store,covers,kind:'games',row,image}),/entry changed/);
+ assert.deepEqual((await store.getSetting('game_library_v1')).games,[current]);
+ assert.deepEqual((await store.list('settings')).filter(item=>item.key.startsWith('media_cover:')).map(item=>item.key),[current.coverRef]);
+});
 for(const [key,kind] of [['game_library_v1','games'],['other_media_library_v1','books']]){
  test(key+' stores independently synced cover references and round-trips through TAR',async()=>{
   const store=makeStore(),covers=createCoverStorage(store);
