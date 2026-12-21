@@ -6,7 +6,7 @@ import { createShelfDrag, createShelfOrder, shelfHeader, reorderShelfItem, moveS
 import { h, replace, openSheet, confirmDialog, promptDialog, toast, libraryCoverButton } from './dom.js';
 import { language } from './language.js';
 import { uuid } from '../data/util.js';
-import {createCoverStorage,findLibraryArtwork,createArtworkCache} from '../data/media-covers.js';
+import {createCoverStorage,repairLibraryCovers,createArtworkCache,listCoverRepairs,saveLibraryCover} from '../data/media-covers.js';
 import { createGamesView } from './games.js';
 import { createItemTagger } from './item-tags.js';
 import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaEntryTracking, mediaPageHeader, mediaStarRating } from './media-art.js';
@@ -52,6 +52,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
   const bitmap=await createImageBitmap(new Blob([bytes],{type:payload.mime}));
   try{
+   if(bitmap.width<32||bitmap.height<32)throw Error('Cover image is blank.');
    let scale=Math.min(1,1400/Math.max(bitmap.width,bitmap.height));
    for(let attempt=0;attempt<9;attempt++){
     const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
@@ -65,38 +66,114 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   }finally{bitmap.close?.();}
  }
  let coverImportRunning=false;
- let stopRepair=false;
  let wikiImportRunning=false;
  function coverButton(){
   const es=language()==='es';
   return h('button',{class:'btn small',type:'button',onclick:()=>{
+   if(coverImportRunning){toast(es?'Ya se está reparando una portada.':'Cover repair is already running.');return;}
+   const kinds=['games',...KINDS];
+   let entries=[],closed=false,stopped=false;
    const status=h('p',{role:'status',class:'hint'});
-   const stop=h('button',{class:'btn ghost',type:'button',onclick:()=>{stopRepair=true;stop.disabled=true;status.textContent=es?'Deteniendo…':'Stopping…';}},es?'Detener':'Stop');
-   const run=async()=>{
-    if(coverImportRunning){status.textContent=es?'Descarga en curso.':'A download is running.';return;}
-    coverImportRunning=true;stopRepair=false;stop.disabled=false;
-    for(const button of body.querySelectorAll('button'))if(button!==stop)button.disabled=true;
+   const queueStatus=h('p',{role:'status',class:'hint'});
+   const error=h('p',{role:'alert',class:'form-error'});
+   const fields=h('fieldset',{class:'form',hidden:true,style:'min-inline-size:0'});
+   const entry=h('select',{onchange:choose});
+   const search=h('a',{target:'_blank',rel:'noopener noreferrer'},es?'Buscar imágenes':'Search for artwork');
+   const file=h('input',{type:'file',accept:'image/png,image/jpeg,image/webp,image/avif,image/gif'});
+   const url=h('input',{type:'url',placeholder:'https://…'});
+   const stop=h('button',{class:'btn ghost',type:'button',disabled:true,onclick:()=>{stopped=true;stop.disabled=true;status.textContent=es?'Deteniendo…':'Stopping…';}},es?'Detener':'Stop');
+   const auto=h('button',{class:'btn',type:'button',disabled:true,onclick:run},es?'Buscar automáticamente':'Search automatically');
+   const save=h('button',{class:'btn primary',type:'button',onclick:saveManual},es?'Guardar portada':'Save cover');
+   function choose(){
+    file.value='';url.value='';error.textContent='';
+    const selected=entries[entry.selectedIndex];
+    if(selected){
+     const term={games:'video game cover',books:'book cover',films:'poster',albums:'album cover'}[selected.kind];
+     search.href='https://www.google.com/search?'+new URLSearchParams({tbm:'isch',q:[selected.row.title,selected.row.creator,term].filter(Boolean).join(' ')});
+    }
+   }
+   async function refreshQueue(){
+    entries=await listCoverRepairs(store,covers,kinds);
+    replace(entry,entries.map(({kind,row})=>h('option',{},L()[kind]+' · '+row.title)));
+    fields.hidden=!entries.length;
+    choose();
+    queueStatus.textContent=entries.length?(es?'Portadas pendientes: ':'Covers to fix: ')+entries.length:
+     (es?'No hay portadas pendientes.':'No covers need repair.');
+   }
+   async function reloadCovers(){
+    await games.reloadArtwork();
+    if(await refreshCollection()&&active!=='games'&&!page)render();
+   }
+   async function saveManual(){
+    const selected=entries[entry.selectedIndex];
+    if(!selected||coverImportRunning)return;
+    const imageFile=file.files?.[0],imageUrl=url.value.trim();
+    if((!imageFile&&!imageUrl)||(imageFile&&imageUrl)){
+     error.textContent=es?'Elige un archivo o una URL de imagen.':'Choose either an image file or an image URL.';return;
+    }
+    if(!imageFile&&!/^https:\/\/[^\s]+$/i.test(imageUrl)){
+     error.textContent=es?'Usa una URL de imagen HTTPS.':'Use an HTTPS image URL.';return;
+    }
+    coverImportRunning=fields.disabled=auto.disabled=true;
+    error.textContent='';
+    let image,completed=false;
     try{
-     let saved=0,skipped=0;
-     const pending=[];
-     for(const kind of ['games',...KINDS]){
-      if(stopRepair)break;
-      const result=await migrateCovers(kind,status,()=>stopRepair);
-      saved+=result.saved;skipped+=result.skipped;
-      pending.push(...result.pending.map(title=>L()[kind]+' · '+title));
-      await games.reloadArtwork();
-      if(await refreshCollection()&&active!=='games'&&!page)render();
+     try{image=imageFile?await covers.encodeCoverFile(imageFile):await downloadArtwork(imageUrl);}
+     catch(e){
+      console.warn('Could not read replacement cover',e);
+      error.textContent=imageFile?(es?'Usa una imagen válida de hasta 12 MB y al menos 32 × 32 píxeles.':'Use a valid image up to 12 MB and at least 32 × 32 pixels.'):
+       (es?'No se pudo descargar la imagen. Prueba con un archivo.':'Could not download the image. Try uploading a file.');return;
      }
-     status.textContent=(stopRepair?(es?'Detenido. Guardadas: ':'Stopped. Saved: '):(es?'Guardadas: ':'Saved: '))+saved+(es?'. Ya guardadas: ':'. Already saved: ')+skipped+'.';
-     if(pending.length)status.textContent+=(es?' Sin resolver: ':' Still missing: ')+pending.join(', ');
+     if(!await saveLibraryCover({store,covers,...selected,image,stopped:()=>closed}))return;
+     status.textContent=(es?'Portada guardada: ':'Cover saved: ')+selected.row.title;
+     await refreshQueue();
+     await reloadCovers();
+     completed=true;
+    }catch(e){
+     console.warn('Manual cover save failed',e);
+     error.textContent=es?'No se pudo completar la reparación. Vuelve a abrir la lista para actualizarla.':
+      'Could not finish the repair. Reopen the list to refresh it.';
+    }finally{
+     coverImportRunning=fields.disabled=auto.disabled=false;
+     if(completed&&!closed)(fields.hidden?auto:entry).focus();
+    }
+   }
+   async function run(){
+    if(coverImportRunning)return;
+    coverImportRunning=fields.disabled=auto.disabled=true;
+    stopped=false;stop.disabled=false;
+    try{
+     let saved=0,skipped=0,pending=0;
+     for(const kind of kinds){
+      if(closed||stopped)break;
+      const result=await migrateCovers(kind,status,()=>closed||stopped);
+      saved+=result.saved;skipped+=result.skipped;
+      pending+=result.pending.length;
+     }
+     await reloadCovers();
+     if(closed)return;
+     await refreshQueue();
+     status.textContent=(stopped?(es?'Detenido. Guardadas: ':'Stopped. Saved: '):(es?'Guardadas: ':'Saved: '))+saved+(es?'. Ya guardadas: ':'. Already saved: ')+skipped+'.';
+     if(pending)status.textContent+=(es?' La búsqueda no resolvió: ':' Search could not fix: ')+pending+'.';
     }catch(error){status.textContent=String(error.message||error);}
-    finally{coverImportRunning=false;stop.disabled=true;for(const button of body.querySelectorAll('button'))if(button!==stop)button.disabled=false;}
-   };
+    finally{coverImportRunning=fields.disabled=auto.disabled=false;stop.disabled=true;}
+   }
+   fields.append(h('legend',{},es?'Reparar manualmente':'Repair manually'),
+    h('label',{},es?'Título':'Title',entry),search,
+    h('label',{},es?'Archivo de imagen':'Image file',file),
+    h('label',{},es?'O pega una URL de imagen (HTTPS)':'Or paste an image URL (HTTPS)',url),save,error);
    const body=h('div',{class:'form'},
-    h('p',{class:'hint'},es?'Repara primero las portadas marcadas y luego completa las que faltan.':'Repair marked covers first, then fill the ones that are still missing.'),
-    stop,status);
-   openSheet({title:es?'Reparar portadas de toda la biblioteca':'Download missing covers across the library',body,size:'small'});
-   void run();
+    h('p',{class:'hint'},es?'Elige una portada para reemplazarla o busca automáticamente. Las portadas marcadas aparecen primero.':
+     'Choose a cover to replace it yourself, or search automatically. Marked covers appear first.'),
+    queueStatus,fields,h('div',{class:'inline-actions'},auto,stop),status,
+    h('p',{class:'hint'},es?'Portadas de series: ':'TV artwork: ',h('a',{href:'https://www.tvmaze.com/',target:'_blank',rel:'noopener noreferrer'},'TVmaze'),' · ',h('a',{href:'https://creativecommons.org/licenses/by-sa/4.0/',target:'_blank',rel:'noopener noreferrer'},'CC BY-SA')),
+   );
+   openSheet({title:es?'Reparar portadas de toda la biblioteca':'Download missing covers across the library',body,size:'small',onClose:()=>{closed=true;}});
+   queueStatus.textContent=es?'Cargando…':'Loading…';
+   void refreshQueue().then(()=>{auto.disabled=false;}).catch(e=>{
+    console.warn('Could not list cover repairs',e);
+    queueStatus.textContent=es?'No se pudo cargar la lista de portadas.':'Could not load the cover list.';
+   });
   }},es?'Reparar portadas':'Repair covers');
  }
  async function downloadArtwork(url){
@@ -107,55 +184,10 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   return covers.download(url);
  }
  async function migrateCovers(kind,status,stopped=()=>false){
-  const key=kind==='games'?'game_library_v1':KEY;
-  const rows=(await store.getSetting(key))?.[kind]||[];
-  let saved=0,skipped=0;
-  const pending=[],unresolved=[];
-  async function saveImage(row,image){
-   const prepared=await covers.prepare(row,image);
-   try{
-    const result=await store.updateSetting(key,current=>({...current,[kind]:(current?.[kind]||[]).map(item=>
-     item.id===row.id?{...item,...prepared,coverRepair:row.coverRepair?null:item.coverRepair}:item)}));
-    if(result[kind].some(item=>item.id===row.id&&item.coverRef===prepared.coverRef)){saved++;return;}
-    pending.push(row.title);await cleanupCover(prepared.coverRef);
-   }catch(error){await cleanupCover(prepared.coverRef);pending.push(row.title);console.warn('Cover save failed',row.title,error);}
-  }
-  const ordered=[...rows].sort((a,b)=>Number(!!b.coverRepair)-Number(!!a.coverRepair));
-  const legacy=ordered.filter(row=>row.tagColor==='red'&&!row.coverRepair);
-  if(legacy.length){
-   await store.updateSetting(key,current=>({...current,[kind]:(current?.[kind]||[]).map(item=>item.tagColor==='red'&&!item.coverRepair?{...item,coverRepair:true}:item)}));
-   for(const row of legacy)row.coverRepair=true;
-   ordered.sort((a,b)=>Number(!!b.coverRepair)-Number(!!a.coverRepair));
-  }
-  for(let index=0;index<ordered.length;index++){
-   if(stopped())break;
-   const row=ordered[index];
-   status.textContent=L()[kind]+' · '+(index+1)+'/'+ordered.length+' · '+row.title;
-   const forceRepair=!!row.coverRepair;
-   const stored=Boolean(row.cover?.startsWith('data:image/')||row.coverRef&&await covers.resolve({...row,cover:''}));
-   if(!forceRepair&&stored){skipped++;continue;}
-   const primary=/^https:\/\//i.test(row.cover||'')?row.cover:'';
-   const alternates=[...new Set((Array.isArray(row.coverAlternates)?row.coverAlternates:[]).filter(url=>/^https:\/\//i.test(url)&&url!==primary))];
-   const urls=forceRepair&&stored?alternates:[...new Set([primary,...alternates].filter(Boolean))];
-   let image;
-   for(const url of urls){if(stopped())break;try{image=await downloadArtwork(url);break;}catch{}}
-   if(image)await saveImage(row,image);
-   else unresolved.push(row);
-  }
   const looking=language()==='es'?'Buscando ':'Looking up ';
-  const matches=stopped()?new Map():await findLibraryArtwork(unresolved,kind,fetch,artworkLookups,{
-   stopped,
-   onProgress(row){status.textContent=L()[kind]+' · '+looking+row.title;}
+  return repairLibraryCovers({store,covers,kind,download:downloadArtwork,fetcher:fetch,artworkCache:artworkLookups,stopped,
+   onProgress(row,lookup){status.textContent=L()[kind]+' · '+(lookup?looking:'')+row.title;}
   });
-  for(const [row,url] of matches){
-   if(stopped())break;
-   status.textContent=L()[kind]+' · '+row.title;
-   if(!url){pending.push(row.title);continue;}
-   let image;
-   try{image=await downloadArtwork(url);}catch{pending.push(row.title);continue;}
-   await saveImage(row,image);
-  }
-  return {saved,skipped,pending};
  }
  async function migrateWiki(status,es){
   if(wikiImportRunning)return {saved:0,skipped:0};
