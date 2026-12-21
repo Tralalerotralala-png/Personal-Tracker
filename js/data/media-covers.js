@@ -1,7 +1,10 @@
+import {isStoredCover} from './cover-storage.js';
 export {createCoverStorage, isStoredCover, MEDIA_COVER_PREFIX, MEDIA_COVER_MAX_BYTES} from './cover-storage.js';
+const markedForRepair=row=>Boolean(row.coverRepair||row.tagColor==='red');
 function artworkTitles(row,kind){
  const terms={games:['video game'],books:['comic book','novel','book','manga'],films:['film','TV series'],albums:['album']};
- const title=row.title.trim().replace(/\s+[–—]\s+/g,': ');
+ const rawTitle=String(row.title||'').trim();
+ const title=rawTitle.replace(/\s+[–—]\s+/g,': ');
  const suffix=title.match(/\s*\((\d{4})(?:\s+remake)?\)$/i);
  const year=suffix?.[1];
  const base=suffix?title.slice(0,suffix.index):title;
@@ -15,7 +18,7 @@ function artworkTitles(row,kind){
  for(const term of terms[kind])names.add(base+' ('+term+')');
  names.add(base);
  names.add(base.replace(/: /g,' '));
- names.add(row.title.replace(/\s*\(\d{4}(?: remake)?\)$/i,''));
+ names.add(rawTitle.replace(/\s*\(\d{4}(?: remake)?\)$/i,''));
  if(kind==='games'&&year&&base.includes(': '))names.add(base.slice(base.indexOf(': ')+2));
  names.add(title);
  return {names,year};
@@ -42,7 +45,7 @@ async function lookupArtwork(names,fetcher,stopped){
  if(error)throw Error(error.info);
  return query;
 }
-function selectArtwork({names,year},kind,query){
+function* selectArtwork({names,year},kind,query){
  const pages=Object.values(query?.pages||{});
  const types={games:/\b(video game|game)\b/i,films:/\b(film|movie|television|series|anime)\b/i,books:/\b(book|novel|comic|manga)\b/i,albums:/\b(album|ep|recording)\b/i};
  for(const name of names){
@@ -57,9 +60,8 @@ function selectArtwork({names,year},kind,query){
   if(year&&(edition?edition!==year:!description.includes(year)))continue;
   if(!types[kind].test(description))continue;
   const source=page.thumbnail?.source||page.original?.source;
-  if(source)return source;
+  if(source)yield source;
  }
- return '';
 }
 function normalizeArtworkTitle(value){
  return String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -68,7 +70,7 @@ async function searchArtworkForRow(row,kind,fetcher){
  const type={games:'video game',books:'book OR manga OR comic',films:'film OR television OR anime',albums:'album'}[kind]||kind;
  const title=String(row.title||'').replace(/\s*\(\d{4}[^)]*\)\s*$/,'').trim();
  const queryText=['"'+title+'"',row.creator||'',kind==='games'?row.platform||'':'',type].filter(Boolean).join(' ');
- const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:queryText,gsrnamespace:'0',gsrlimit:'5',prop:'pageimages|pageprops',piprop:'thumbnail',pithumbsize:'480',format:'json',origin:'*'});
+ const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:queryText,gsrnamespace:'0',gsrlimit:'5',prop:'pageimages|pageprops',piprop:'thumbnail',pithumbsize:'480',pilicense:'any',format:'json',origin:'*'});
  const response=await fetcher('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(15000)});
  if(!response.ok)throw Error('Artwork search HTTP '+response.status);
  const pages=Object.values((await response.json()).query?.pages||{});
@@ -82,7 +84,7 @@ async function searchArtworkForRow(row,kind,fetcher){
   const year=String(row.title).match(/\b(19|20)\d{2}\b/)?.[0],yearMatch=!year||description.includes(year)||candidate.includes(year);
   return {page,score:(exact?4:0)+overlap*3+(creatorMatch?2:0)+(typeMatch?1:0)+(yearMatch?0.5:0),valid:overlap>=0.68&&typeMatch&&yearMatch};
  }).filter(item=>item.valid&&item.page.thumbnail?.source).sort((a,b)=>b.score-a.score);
- return ranked[0]?.page.thumbnail.source||'';
+ return ranked.map(item=>item.page.thumbnail.source);
 }
 async function openLibraryCover(row,fetcher,stopped){
  const title=String(row.title||'').replace(/\s*\(\d{4}[^)]*\)\s*$/,'').trim();
@@ -93,7 +95,7 @@ async function openLibraryCover(row,fetcher,stopped){
  if(!response?.ok)return '';
  const wanted=normalizeArtworkTitle(title),creator=normalizeArtworkTitle(row.creator||'');
  const docs=(await response.json()).docs||[];
- const hit=docs.find(doc=>{
+ const hits=docs.filter(doc=>{
   const name=normalizeArtworkTitle(doc.title);
   const tokens=wanted.split(' ').filter(Boolean);
   const overlap=tokens.filter(token=>name.includes(token)).length/Math.max(1,tokens.length);
@@ -101,7 +103,7 @@ async function openLibraryCover(row,fetcher,stopped){
   const authorOk=!creator||authors.some(name=>name.includes(creator)||creator.includes(name));
   return doc.cover_i&&overlap>=0.6&&authorOk;
  });
- return hit?'https://covers.openlibrary.org/b/id/'+hit.cover_i+'-L.jpg?default=false':'';
+ return hits.map(hit=>'https://covers.openlibrary.org/b/id/'+hit.cover_i+'-L.jpg?default=false');
 }
 async function commonsCover(row,kind,fetcher){
  const title=String(row.title||'').replace(/\s*\(\d{4}[^)]*\)\s*$/,'').trim();
@@ -111,8 +113,29 @@ async function commonsCover(row,kind,fetcher){
  const response=await fetcher('https://commons.wikimedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(15000)});
  if(!response.ok)return '';
  const pages=Object.values((await response.json()).query?.pages||{});
- const image=pages.map(page=>page.imageinfo?.[0]).find(info=>info?.url&&/^image\/(?:jpeg|png|webp)$/i.test(info.mime||''));
- return image?.url||'';
+ const wanted=normalizeArtworkTitle(title);
+ return pages.filter(page=>(' '+normalizeArtworkTitle(page.title)+' ').includes(' '+wanted+' '))
+  .map(page=>page.imageinfo?.[0]).filter(info=>info?.url&&/^image\/(?:jpeg|png|webp)$/i.test(info.mime||'')).map(info=>info.url);
+}
+let lastTvmaze=0;
+async function tvmazeCovers(row,fetcher,stopped){
+ const title=String(row.title||'').replace(/\s*\(\d{4}[^)]*\)\s*$/,'').trim();
+ const wanted=normalizeArtworkTitle(title);
+ if(!wanted||stopped())return [];
+ const wait=600-(Date.now()-lastTvmaze);
+ if(wait>0&&!await pause(wait,stopped))return [];
+ if(stopped())return [];
+ const url='https://api.tvmaze.com/search/shows?'+new URLSearchParams({q:title});
+ const request=()=>{lastTvmaze=Date.now();return fetcher(url,{signal:AbortSignal.timeout(15000)});};
+ let response=await request();
+ if(response.status===429&&await pause(5000,stopped))response=await request();
+ if(!response.ok||stopped())return [];
+ const year=String(row.title||'').match(/\((\d{4})\)\s*$/)?.[1];
+ const shows=(await response.json()).map(item=>item.show).filter(show=>
+  normalizeArtworkTitle(show?.name)===wanted&&(!year||show.premiered?.slice(0,4)===year));
+ // Multiple shows with the same title need a year to identify the right one.
+ if(shows.length!==1)return [];
+ return [shows[0].image?.original,shows[0].image?.medium].filter(url=>typeof url==='string'&&/^https:\/\//i.test(url));
 }
 let lastOpenLibrary=0;
 async function paceOpenLibrary(fetcher,url,stopped){
@@ -166,7 +189,10 @@ export function createArtworkCache(store=null){
  function use(key){
   if(!memory.has(key))return undefined;
   const url=memory.get(key);
-  const at=record[key]?.at||Date.now();
+  const at=record[key]?.at??Date.now();
+  if(Date.now()-at>(url?ARTWORK_HIT_MS:ARTWORK_MISS_MS)){
+   memory.delete(key);delete record[key];dirty=true;return undefined;
+  }
   place(key,url,at);
   return url;
  }
@@ -185,29 +211,41 @@ export function createArtworkCache(store=null){
 }
 const sessionArtworkCache=createArtworkCache(null);
 function artworkCacheKey(row,kind){
- return [kind,normalizeArtworkTitle(row.title),normalizeArtworkTitle(row.creator||row.platform||''),row.coverRepair?'repair':''].join('|');
+ return [kind,normalizeArtworkTitle(row.title),normalizeArtworkTitle(row.creator||row.platform||''),markedForRepair(row)?'repair':''].join('|');
 }
 export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=sessionArtworkCache,options={}){
  const stopped=options.stopped||(()=>false);
  const onProgress=options.onProgress||(()=>{});
  const results=new Map(),blockedFallback=new Set();
  let names=new Set(),batch=[];
- const pending=[];
+ const pending=[],attempted=new Map();
+ async function accept(row,urls){
+  if(!attempted.has(row))attempted.set(row,new Set());
+  const seen=attempted.get(row);
+  for(const url of urls||[]){
+   if(stopped())break;
+   if(!url||seen.has(url))continue;
+   seen.add(url);
+   if(!options.accept||await options.accept(row,url)){results.set(row,url);return url;}
+  }
+  return '';
+ }
  await artworkCache.load();
  if(stopped())return results;
  for(const row of rows){
   const key=artworkCacheKey(row,kind);
   const cached=artworkCache.use(key);
-  if(cached!==undefined)results.set(row,cached);
+  if(cached&&!(options.retryMisses&&markedForRepair(row))&&await accept(row,[cached]))continue;
+  if(cached===''&&!options.retryMisses)results.set(row,'');
   else pending.push(row);
  }
  async function flush(){
   let query=null;
   try{query=await lookupArtwork(names,fetcher,stopped);}catch(error){console.warn('Batch artwork lookup failed',error);}
   for(const [row,options] of batch){
-   const match=selectArtwork(options,kind,query);
-   results.set(row,match);
-   if(!match&&!row.coverRepair&&query?.redirects?.some(item=>options.names.has(item.from)&&item.tofragment))blockedFallback.add(row);
+   const match=await accept(row,selectArtwork(options,kind,query));
+   if(!match)results.set(row,'');
+   if(!match&&!markedForRepair(row)&&query?.redirects?.some(item=>options.names.has(item.from)&&item.tofragment))blockedFallback.add(row);
   }
   names=new Set();
   batch=[];
@@ -228,7 +266,7 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=se
    if(stopped())return;
    const row=unresolved[cursor++];
    onProgress(row);
-   try{results.set(row,await searchArtworkForRow(row,kind,fetcher));}
+   try{await accept(row,await searchArtworkForRow(row,kind,fetcher));}
    catch(error){console.warn('Artwork search failed for '+row.title,error);results.set(row,'');}
   }
  }
@@ -239,25 +277,114 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=se
    if(stopped())return finish(true);
    onProgress(row);
    try{
-    const url=await openLibraryCover(row,fetcher,stopped);
-    if(url)results.set(row,url);
+    await accept(row,await openLibraryCover(row,fetcher,stopped));
    }catch(error){console.warn('Open Library lookup failed for '+row.title,error);}
   }
  }
  if(stopped())return finish(true);
- for(const row of pending.filter(item=>item.coverRepair&&!results.get(item))){
+ if(kind==='films'){
+  for(const row of pending.filter(item=>!results.get(item))){
+   if(stopped())return finish(true);
+   onProgress(row);
+   try{await accept(row,await tvmazeCovers(row,fetcher,stopped));}
+   catch(error){console.warn('TVmaze lookup failed for '+row.title,error);}
+  }
+ }
+ if(stopped())return finish(true);
+ for(const row of pending.filter(item=>markedForRepair(item)&&!results.get(item))){
   if(stopped())return finish(true);
   onProgress(row);
   try{
-   const url=await commonsCover(row,kind,fetcher);
-   if(url)results.set(row,url);
+   await accept(row,await commonsCover(row,kind,fetcher));
   }catch(error){console.warn('Commons cover lookup failed for '+row.title,error);}
  }
  return finish(false);
  async function finish(halted){
   const done=halted?pending.filter(row=>results.get(row)):pending;
-  await Promise.all(done.map(row=>Promise.resolve(artworkCache.remember(artworkCacheKey(row,kind),results.get(row)||''))));
+  for(const row of done){
+   const url=results.get(row)||'';
+   results.set(row,url);
+   if(url||!options.retryMisses)artworkCache.remember(artworkCacheKey(row,kind),url);
+  }
   await artworkCache.flush();
   return results;
  }
+}
+
+// The library row and its separately synced image are committed in that order
+// of dependency: publish the image first, then link it and clear the marker.
+export async function repairLibraryCovers({store,covers,kind,download,fetcher,artworkCache,stopped=()=>false,onProgress=()=>{}}){
+ const key=kind==='games'?'game_library_v1':'other_media_library_v1';
+ const rows=(await store.getSetting(key))?.[kind]||[];
+ const ordered=[...rows].sort((a,b)=>Number(markedForRepair(b))-Number(markedForRepair(a)));
+ const unresolved=[],pending=[];
+ const attempted=new Map();
+ let saved=0,skipped=0;
+ const cleanup=ref=>covers.cleanup(ref).catch(error=>console.warn('Cover cleanup pending',error));
+ async function tryImage(row,url){
+  if(stopped()||typeof url!=='string'||!/^https:\/\//i.test(url))return false;
+  if(!attempted.has(row))attempted.set(row,new Set());
+  const seen=attempted.get(row);
+  if(seen.has(url))return false;
+  seen.add(url);
+  try{
+   const image=await download(url);
+   if(stopped()||!isStoredCover(image))return false;
+   await save(row,image);
+   return true;
+  }catch{return false;}
+ }
+ async function save(row,image){
+  let prepared;
+  try{
+   prepared=await covers.prepare(row,image);
+   if(!prepared.coverRef)throw Error('Cover payload was not saved.');
+   if(stopped()){await cleanup(prepared.coverRef);return;}
+   const fields=['title','creator','platform','wikiUrl','cover','coverRef','coverRepair','tagColor','coverAlternates'];
+   const result=await store.updateSetting(key,current=>{
+    if(!Array.isArray(current?.[kind]))return current;
+    return {...current,[kind]:current[kind].map(item=>{
+     if(item.id!==row.id||!fields.every(field=>JSON.stringify(item[field])===JSON.stringify(row[field])))return item;
+     return {...item,...prepared,coverRepair:null,tagColor:item.tagColor==='red'?null:item.tagColor};
+    })};
+   });
+   if(!result?.[kind]?.some(item=>item.id===row.id&&item.coverRef===prepared.coverRef)){
+    pending.push(row.title);
+    await cleanup(prepared.coverRef);
+    return;
+   }
+   saved++;
+   await cleanup(row.coverRef);
+  }catch(error){
+   if(prepared?.coverRef)await cleanup(prepared.coverRef);
+   pending.push(row.title);
+   console.warn('Cover save failed',error);
+  }
+ }
+ for(const row of ordered){
+  if(stopped())break;
+  onProgress(row,false);
+  try{
+   const stored=typeof row.cover==='string'&&row.cover.startsWith('data:image/')||
+    row.coverRef&&isStoredCover(await covers.resolve({...row,cover:''}));
+   if(!markedForRepair(row)&&stored){skipped++;continue;}
+   const urls=[row.cover,...(Array.isArray(row.coverAlternates)?row.coverAlternates:[])];
+   let found=false;
+   for(const url of urls)if(await tryImage(row,url)){found=true;break;}
+   if(!found&&!stopped())unresolved.push(row);
+  }catch(error){
+   pending.push(row.title);
+   console.warn('Cover repair failed',error);
+  }
+ }
+ if(!stopped()&&unresolved.length){
+  const matches=await findLibraryArtwork(unresolved,kind,fetcher,artworkCache,{
+   stopped,retryMisses:true,accept:tryImage,onProgress:row=>onProgress(row,true)
+  });
+  for(const row of unresolved){
+   if(stopped())break;
+   if(!matches.get(row))pending.push(row.title);
+  }
+ }
+ return {saved,skipped,pending};
 }

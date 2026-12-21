@@ -194,15 +194,18 @@ return isStoredCover(value)?value:'';
 }
 async function download(url){
 if(typeof url!=='string'||!/^https:\/\/[^\s]+$/i.test(url))throw new Error('A secure cover URL is required.');
-let response,blob;
-try{response=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});if(response.ok)blob=await response.blob();}
-catch{}
-if(!blob||!/^image\/(?:png|jpeg|webp|avif|gif)$/i.test(blob.type)){
 const proxy='https://images.weserv.nl/?url='+encodeURIComponent(url);
-response=await fetch(proxy,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});
-if(!response.ok)throw new Error('Cover download failed ('+response.status+').');
-blob=await response.blob();
+let failure;
+for(const source of [url,proxy]){
+try{return await downloadFrom(source);}
+catch(error){failure=error;}
 }
+throw failure;
+}
+async function downloadFrom(url){
+const response=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});
+if(!response.ok)throw new Error('Cover download failed ('+response.status+').');
+const blob=await response.blob();
 if(!/^image\/(?:png|jpeg|webp|avif|gif)$/i.test(blob.type)||blob.size>12*1024*1024)throw new Error('Unsupported or oversized cover image.');
 const bitmap=await createImageBitmap(blob);
 try{

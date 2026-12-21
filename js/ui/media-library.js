@@ -6,7 +6,7 @@ import { createShelfDrag, createShelfOrder, shelfHeader, reorderShelfItem, moveS
 import { h, replace, openSheet, confirmDialog, promptDialog, toast, libraryCoverButton } from './dom.js';
 import { language } from './language.js';
 import { uuid } from '../data/util.js';
-import {createCoverStorage,findLibraryArtwork,createArtworkCache} from '../data/media-covers.js';
+import {createCoverStorage,repairLibraryCovers,createArtworkCache} from '../data/media-covers.js';
 import { createGamesView } from './games.js';
 import { createItemTagger } from './item-tags.js';
 import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaEntryTracking, mediaPageHeader, mediaStarRating } from './media-art.js';
@@ -52,6 +52,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
   const bitmap=await createImageBitmap(new Blob([bytes],{type:payload.mime}));
   try{
+   if(bitmap.width<32||bitmap.height<32)throw Error('Cover image is blank.');
    let scale=Math.min(1,1400/Math.max(bitmap.width,bitmap.height));
    for(let attempt=0;attempt<9;attempt++){
     const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
@@ -94,6 +95,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    };
    const body=h('div',{class:'form'},
     h('p',{class:'hint'},es?'Repara primero las portadas marcadas y luego completa las que faltan.':'Repair marked covers first, then fill the ones that are still missing.'),
+    h('p',{class:'hint'},es?'Portadas de series: ':'TV artwork: ',h('a',{href:'https://www.tvmaze.com/',target:'_blank',rel:'noopener noreferrer'},'TVmaze'),' · ',h('a',{href:'https://creativecommons.org/licenses/by-sa/4.0/',target:'_blank',rel:'noopener noreferrer'},'CC BY-SA')),
     stop,status);
    openSheet({title:es?'Reparar portadas de toda la biblioteca':'Download missing covers across the library',body,size:'small'});
    void run();
@@ -107,55 +109,10 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   return covers.download(url);
  }
  async function migrateCovers(kind,status,stopped=()=>false){
-  const key=kind==='games'?'game_library_v1':KEY;
-  const rows=(await store.getSetting(key))?.[kind]||[];
-  let saved=0,skipped=0;
-  const pending=[],unresolved=[];
-  async function saveImage(row,image){
-   const prepared=await covers.prepare(row,image);
-   try{
-    const result=await store.updateSetting(key,current=>({...current,[kind]:(current?.[kind]||[]).map(item=>
-     item.id===row.id?{...item,...prepared,coverRepair:row.coverRepair?null:item.coverRepair}:item)}));
-    if(result[kind].some(item=>item.id===row.id&&item.coverRef===prepared.coverRef)){saved++;return;}
-    pending.push(row.title);await cleanupCover(prepared.coverRef);
-   }catch(error){await cleanupCover(prepared.coverRef);pending.push(row.title);console.warn('Cover save failed',row.title,error);}
-  }
-  const ordered=[...rows].sort((a,b)=>Number(!!b.coverRepair)-Number(!!a.coverRepair));
-  const legacy=ordered.filter(row=>row.tagColor==='red'&&!row.coverRepair);
-  if(legacy.length){
-   await store.updateSetting(key,current=>({...current,[kind]:(current?.[kind]||[]).map(item=>item.tagColor==='red'&&!item.coverRepair?{...item,coverRepair:true}:item)}));
-   for(const row of legacy)row.coverRepair=true;
-   ordered.sort((a,b)=>Number(!!b.coverRepair)-Number(!!a.coverRepair));
-  }
-  for(let index=0;index<ordered.length;index++){
-   if(stopped())break;
-   const row=ordered[index];
-   status.textContent=L()[kind]+' · '+(index+1)+'/'+ordered.length+' · '+row.title;
-   const forceRepair=!!row.coverRepair;
-   const stored=Boolean(row.cover?.startsWith('data:image/')||row.coverRef&&await covers.resolve({...row,cover:''}));
-   if(!forceRepair&&stored){skipped++;continue;}
-   const primary=/^https:\/\//i.test(row.cover||'')?row.cover:'';
-   const alternates=[...new Set((Array.isArray(row.coverAlternates)?row.coverAlternates:[]).filter(url=>/^https:\/\//i.test(url)&&url!==primary))];
-   const urls=forceRepair&&stored?alternates:[...new Set([primary,...alternates].filter(Boolean))];
-   let image;
-   for(const url of urls){if(stopped())break;try{image=await downloadArtwork(url);break;}catch{}}
-   if(image)await saveImage(row,image);
-   else unresolved.push(row);
-  }
   const looking=language()==='es'?'Buscando ':'Looking up ';
-  const matches=stopped()?new Map():await findLibraryArtwork(unresolved,kind,fetch,artworkLookups,{
-   stopped,
-   onProgress(row){status.textContent=L()[kind]+' · '+looking+row.title;}
+  return repairLibraryCovers({store,covers,kind,download:downloadArtwork,fetcher:fetch,artworkCache:artworkLookups,stopped,
+   onProgress(row,lookup){status.textContent=L()[kind]+' · '+(lookup?looking:'')+row.title;}
   });
-  for(const [row,url] of matches){
-   if(stopped())break;
-   status.textContent=L()[kind]+' · '+row.title;
-   if(!url){pending.push(row.title);continue;}
-   let image;
-   try{image=await downloadArtwork(url);}catch{pending.push(row.title);continue;}
-   await saveImage(row,image);
-  }
-  return {saved,skipped,pending};
  }
  async function migrateWiki(status,es){
   if(wikiImportRunning)return {saved:0,skipped:0};

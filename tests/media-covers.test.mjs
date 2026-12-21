@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {createStore} from '../js/data/store.js';
 import {createMemoryAdapter} from '../js/data/adapters.js';
-import {createCoverStorage,isStoredCover,findLibraryArtwork,createArtworkCache} from '../js/data/media-covers.js';
+import {createCoverStorage,isStoredCover,findLibraryArtwork,createArtworkCache,repairLibraryCovers} from '../js/data/media-covers.js';
 test('cover lookup groups editions and rejects redirects to an unrelated game section',async()=>{
  const rows=[{title:'Example (1996)'},{title:'Example (2002 Remake)'},{title:'Spin-off (2002)'}];
  const matches=await findLibraryArtwork(rows,'games',async url=>{
@@ -47,6 +47,46 @@ test('a red book cover asks Open Library only for the fields it needs',async()=>
  assert.match(asked,/fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i/);
  assert.match(asked,/author=Frank\+Herbert/);
  assert.equal(matches.get(row),'https://covers.openlibrary.org/b/id/42-L.jpg?default=false');
+});
+test('Wikipedia search can return non-free artwork when the direct title lookup misses',async()=>{
+ const row={title:'Example Adventure'};
+ const matches=await findLibraryArtwork([row],'games',async url=>{
+  const params=new URL(url).searchParams;
+  if(params.has('titles'))return Response.json({query:{pages:{}}});
+  assert.equal(params.get('pilicense'),'any');
+  return Response.json({query:{pages:{1:{title:'Example Adventure (video game)',thumbnail:{source:'https://example.test/cover.jpg'}}}}});
+ });
+ assert.equal(matches.get(row),'https://example.test/cover.jpg');
+});
+
+test('TV artwork fallback saves exact matches and rejects ambiguous or wrong-year shows',async()=>{
+ const store=makeStore(),covers=createCoverStorage(store);
+ const rows=[
+  {id:'exact',title:'Example Agent',coverRepair:true},
+  {id:'year',title:'Other Show (2004)',coverRepair:true},
+  {id:'ambiguous',title:'Shared Title',coverRepair:true},
+  {id:'partial',title:'Different Show',coverRepair:true},
+ ];
+ await store.setSetting('other_media_library_v1',{films:rows});
+ const artwork='https://example.test/example-agent.jpg';
+ const fetcher=async url=>{
+  const parsed=new URL(url);
+  if(parsed.hostname!=='api.tvmaze.com')return Response.json({query:{pages:{}}});
+  const title=parsed.searchParams.get('q');
+  const show=(name,premiered)=>({show:{name,premiered,image:{medium:artwork}}});
+  if(title==='Example Agent')return Response.json([show('Example Agent','2004-01-01')]);
+  if(title==='Other Show')return Response.json([show('Other Show','2010-01-01')]);
+  if(title==='Shared Title')return Response.json([show('Shared Title','2000-01-01'),show('Shared Title','2020-01-01')]);
+  return Response.json([show('Different Show Returns','2004-01-01')]);
+ };
+ const downloaded=[];
+ const result=await repairLibraryCovers({store,covers,kind:'films',fetcher,artworkCache:createArtworkCache(),
+  download:async url=>{downloaded.push(url);return image;}});
+ assert.deepEqual(downloaded,[artwork]);
+ assert.deepEqual(result,{saved:1,skipped:0,pending:['Other Show (2004)','Shared Title','Different Show']});
+ const saved=(await store.getSetting('other_media_library_v1')).films;
+ assert.equal(saved[0].coverRepair,null);
+ assert.ok(saved.slice(1).every(row=>row.coverRepair));
 });
 test('Open Library lookup stops before the next book',async()=>{
  let calls=0;
@@ -150,7 +190,7 @@ test('game detail has independent platform-label checkboxes defaulted off and me
  const library=fs.readFileSync(new URL('../js/ui/media-library.js',import.meta.url),'utf8');
  assert.match(library,/Download missing covers/);
  assert.match(library,/coverRepair/);
- assert.match(library,/findLibraryArtwork\(unresolved,kind,fetch,artworkLookups,/);
+ assert.match(library,/repairLibraryCovers\(\{store,covers,kind,/);
  assert.match(library,/return covers.download\(url\)/);
 });
 
@@ -176,4 +216,68 @@ test('library-wide wiki refresh and synced media deletions are wired',()=>{
  assert.match(library,/deletedItems/);
  assert.match(merge,/merge_library_array_with_deletions/);
  assert.match(merge,/deletedItems/);
+});
+
+test('bulk repair retries cached misses and bad candidates, then clears legacy red only after saving',async()=>{
+ const store=makeStore(),covers=createCoverStorage(store),artworkCache=createArtworkCache(store);
+ const key='game_library_v1';
+ const old=await covers.prepare(null,image);
+ const red={id:'red',title:'Example Quest',tagColor:'red',...old};
+ const healthy={id:'healthy',title:'Keep Me',tagColor:'blue',cover:image};
+ await store.setSetting(key,{games:[red,healthy]});
+ // This is the key emitted by the old repair process after a provider failure.
+ artworkCache.remember('games|example quest||repair','');
+ const bad='https://example.test/unreadable.png',good='https://example.test/replacement.png';
+ const calls=[];
+ const result=await repairLibraryCovers({store,covers,kind:'games',artworkCache,
+  download:async url=>{calls.push(url);return url===good?image:'invalid';},
+  fetcher:async url=>{
+   if(new URL(url).searchParams.has('titles'))return Response.json({query:{pages:{
+    1:{title:'Example Quest (video game)',thumbnail:{source:bad}}
+   }}});
+   return Response.json({query:{pages:{
+    2:{title:'Example Quest (game)',thumbnail:{source:good}}
+   }}});
+  }
+ });
+ assert.deepEqual(calls,[bad,good]);
+ assert.deepEqual(result,{saved:1,skipped:1,pending:[]});
+ const saved=(await store.getSetting(key)).games;
+ assert.equal(saved[0].tagColor,null);
+ assert.equal(saved[0].coverRepair,null);
+ assert.notEqual(saved[0].coverRef,old.coverRef);
+ assert.equal(await covers.resolve(saved[0]),image);
+ assert.equal(await store.getSetting(old.coverRef),null);
+ assert.deepEqual(saved[1],healthy);
+});
+
+test('bulk repair leaves failed or superseded work marked and retains the current cover',async()=>{
+ const store=makeStore(),covers=createCoverStorage(store);
+ const key='other_media_library_v1',missing={id:'one',title:'Sample Album',tagColor:'red',cover:'https://example.test/old.png'};
+ await store.setSetting(key,{albums:[missing]});
+ const fetcher=async()=>Response.json({query:{pages:{}}});
+ const first=await repairLibraryCovers({store,covers,kind:'albums',fetcher,download:async()=>{throw Error('offline');}});
+ assert.deepEqual(first,{saved:0,skipped:0,pending:[missing.title]});
+ assert.deepEqual((await store.getSetting(key)).albums,[missing]);
+ const newer={...missing,cover:'https://example.test/manual.png',notes:'edited'};
+ const second=await repairLibraryCovers({store,covers,kind:'albums',fetcher,
+  download:async()=>{await store.setSetting(key,{albums:[newer]});return image;}
+ });
+ assert.deepEqual(second,{saved:0,skipped:0,pending:[missing.title]});
+ assert.deepEqual((await store.getSetting(key)).albums,[newer]);
+ assert.equal((await store.list('settings')).some(row=>row.key.startsWith('media_cover:')),false);
+});
+
+test('stopping an in-flight cover download leaves the repair mark and does not save a payload',async()=>{
+ const store=makeStore(),covers=createCoverStorage(store);
+ const key='other_media_library_v1',row={id:'one',title:'Sample Film',coverRepair:true,cover:'https://example.test/old.png'};
+ await store.setSetting(key,{films:[row]});
+ let stopped=false;
+ const result=await repairLibraryCovers({store,covers,kind:'films',stopped:()=>stopped,
+  download:async()=>{stopped=true;return image;},
+  fetcher:async()=>assert.fail('Stop should prevent further lookups')
+ });
+ assert.equal(result.saved,0);
+ assert.deepEqual((await store.getSetting(key)).films,[row]);
+ assert.equal((await store.list('settings')).some(item=>item.key.startsWith('media_cover:')),false);
 });
