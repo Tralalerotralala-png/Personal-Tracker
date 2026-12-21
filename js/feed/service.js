@@ -43,6 +43,8 @@ export function createFeedService({ store, fetchImpl = globalThis.fetch, now = (
   let state = { status: 'idle', items: [], sources: [], keywords: [], fetchedAt: null };
   const listeners = new Set();
   let running = null;
+  let queuedRefresh = null;
+  let queuedForce = false;
 
   const emit = () => { for (const fn of [...listeners]) { try { fn({ ...state }); } catch (e) { console.error(e); } } };
   const set = (patch) => { state = { ...state, ...patch }; emit(); };
@@ -58,7 +60,18 @@ export function createFeedService({ store, fetchImpl = globalThis.fetch, now = (
   }
 
   async function refresh({ force = false } = {}) {
-    if (running) return running;
+    if (running) {
+      queuedForce ||= force;
+      if (!queuedRefresh) {
+        queuedRefresh = running.catch(() => {}).then(() => {
+          const nextForce = queuedForce;
+          queuedRefresh = null;
+          queuedForce = false;
+          return refresh({ force: nextForce });
+        });
+      }
+      return queuedRefresh;
+    }
     running = (async () => {
       const [sources, cfg] = await Promise.all([loadSources(), settings()]);
       const active = sources.filter((s) => s.enabled);
@@ -118,13 +131,16 @@ export function createFeedService({ store, fetchImpl = globalThis.fetch, now = (
       return state;
     })();
     const p = running;
-    p.finally(() => { if (running === p) running = null; });
+    p.then(() => { if (running === p) running = null; }, () => { if (running === p) running = null; });
     return p;
   }
 
   // Re-apply keyword highlighting and source changes using saved data only.
   async function recompute() {
-    if (running) return state;
+    if (running) {
+      try { await running; } catch { /* Recompute from saved data after a failed refresh. */ }
+      return recompute();
+    }
     const [sources, cfg] = await Promise.all([loadSources(), settings()]);
     if (!sources.length) { set({ status: 'no-sources', items: [], sources: [], keywords: cfg.keywords }); return state; }
     const lists = [];

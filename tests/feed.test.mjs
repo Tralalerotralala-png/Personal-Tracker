@@ -466,3 +466,53 @@ test('Headlines keep their reading position when feeds update', () => {
   assert.match(css, /\.wd-feed \.w-feed-scroll:focus-visible/);
 });
 }
+
+{
+const test = _m0.test;
+const assert = _m1;
+// Changes made while a fetch is pending must be applied after it settles.
+test('in-flight feed removal and keyword changes are reconciled', async () => {
+  const store = _m5.createStore({ adapter: _m6.createMemoryAdapter() });
+  let started, finish;
+  const begins = new Promise(resolve => { started = resolve; });
+  const response = new Promise(resolve => { finish = resolve; });
+  const svc = _m4.createFeedService({ store, fetchImpl: async () => { started(); return response; } });
+  const source = await store.upsert('news_sources', { name: 'Sample', kind: 'rss', url: 'https://example.com/feed', enabled: true });
+  const pending = svc.refresh();
+  await begins;
+  await store.remove('news_sources', source.id);
+  await store.setSetting('feed_keywords', ['fresh']);
+  const reconciled = svc.recompute();
+  finish(new Response('<rss><channel><item><title>Synthetic headline</title><link>https://example.com/1</link></item></channel></rss>'));
+  await pending;
+  await reconciled;
+  assert.equal(svc.getState().status, 'no-sources');
+  assert.deepEqual(svc.getState().items, []);
+  assert.deepEqual(svc.getState().keywords, ['fresh']);
+});
+
+test('a refresh requested during a fetch uses the edited source', async () => {
+  const store = _m5.createStore({ adapter: _m6.createMemoryAdapter() });
+  let started, finish;
+  const begins = new Promise(resolve => { started = resolve; });
+  const response = new Promise(resolve => { finish = resolve; });
+  const calls = [];
+  const svc = _m4.createFeedService({ store, fetchImpl: async url => {
+    calls.push(url);
+    if (calls.length === 1) { started(); return response; }
+    return new Response('<rss><channel><item><title>New source</title></item></channel></rss>');
+  } });
+  const source = await store.upsert('news_sources', { name: 'Sample', kind: 'rss', url: 'https://example.com/old', enabled: true });
+  const first = svc.refresh();
+  await begins;
+  await store.upsert('news_sources', { ...source, url: 'https://example.com/new' });
+  const second = svc.refresh();
+  finish(new Response('<rss><channel><item><title>Old source</title></item></channel></rss>'));
+  await first;
+  await second;
+  assert.equal(calls.length, 2);
+  assert.match(calls[1], /\/new$/);
+  assert.equal(svc.getState().items[0].title, 'New source');
+});
+
+}

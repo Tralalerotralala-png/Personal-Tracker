@@ -20,11 +20,18 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type, if-none-match, if-modified-since',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Expose-Headers': 'ETag, Last-Modified',
 };
 const MAX_BYTES = 2 * 1024 * 1024;
 
-const reply = (status: number, body: string, type = 'text/plain; charset=utf-8') =>
-  new Response(body, { status, headers: { ...CORS, 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+const reply = (status: number, body: string | null, type = 'text/plain; charset=utf-8', upstream?: Response) => {
+  const headers = new Headers({ ...CORS, 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  for (const name of ['ETag', 'Last-Modified']) {
+    const value = upstream?.headers.get(name);
+    if (value !== null && value !== undefined) headers.set(name, value);
+  }
+  return new Response(body, { status, headers });
+};
 
 // Reject literals, private hosts, internal domains, alternate ports and
 // addresses that would reach non-public services. Hosts resolve again INSIDE
@@ -76,7 +83,7 @@ Deno.serve(async (req) => {
           ...(req.headers.get('If-None-Match')?{'If-None-Match':req.headers.get('If-None-Match')!}:{}),
           ...(req.headers.get('If-Modified-Since')?{'If-Modified-Since':req.headers.get('If-Modified-Since')!}:{})},
       });
-      if(candidate.status<300||candidate.status>=400){res=candidate;break;}
+      if(![301, 302, 303, 307, 308].includes(candidate.status)){res=candidate;break;}
       if(hop===3)return reply(502,'Too many redirects');
       const location=candidate.headers.get('Location');
       if(!location)return reply(502,'Redirect without location');
@@ -85,7 +92,7 @@ Deno.serve(async (req) => {
       url=next;
     }
     if(!res)return reply(502,'Feed redirect failed');
-    if(res.status===304)return new Response(null,{status:304,headers:{...CORS,'ETag':res.headers.get('ETag')||req.headers.get('If-None-Match')||'','Last-Modified':res.headers.get('Last-Modified')||req.headers.get('If-Modified-Since')||'','Cache-Control':'no-store'}});
+    if (res.status === 304) return reply(304, null, 'application/xml; charset=utf-8', res);
     if (!res.ok) return reply(502, `The feed answered with an error (${res.status})`);
     const reader = res.body?.getReader();
     if (!reader) return reply(502, 'The feed sent nothing');
@@ -101,7 +108,7 @@ Deno.serve(async (req) => {
     const body = new Uint8Array(total);
     let offset = 0;
     for (const c of chunks) { body.set(c, offset); offset += c.length; }
-    return reply(200, new TextDecoder().decode(body), 'application/xml; charset=utf-8');
+    return reply(200, new TextDecoder().decode(body), 'application/xml; charset=utf-8', res);
     }finally{clearTimeout(timer);}
   } catch {
     return reply(504, 'Could not fetch that feed in time');
