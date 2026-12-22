@@ -642,6 +642,21 @@ for width,height in [(390,844),(1280,900)]:
         assert page.evaluate("location.hash")=="#mud","Search did not route to a section"
         # Each media collection must start without the previous shelf's filters.
         page.evaluate("location.hash='#library'")
+        tabs=page.locator(".media-category-tabs")
+        for name in ["Games","Books","Films & TV","Albums"]:
+            tab=tabs.get_by_role("button",name=name,exact=True)
+            tab.click()
+            expect(tab).to_have_attribute("aria-pressed","true")
+            more=page.locator(".media-library-view .media-collection-more")
+            sort=more.locator("select")
+            expect(sort).to_be_hidden()
+            more.locator("summary").click()
+            expect(sort).to_be_visible()
+            expect(sort.locator("option:checked")).to_have_text("Default order")
+            more.locator("summary").click()
+        page.reload()
+        expect(tabs.get_by_role("button",name="Albums",exact=True)).to_have_attribute("aria-pressed","true")
+        tabs.get_by_role("button",name="Games",exact=True).click()
         game_toolbar=page.locator(".games-view .media-collection-toolbar")
         game_toolbar.wait_for(state="visible",timeout=10000)
         game_bounds=game_toolbar.bounding_box()
