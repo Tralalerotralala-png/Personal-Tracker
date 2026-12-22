@@ -2606,8 +2606,8 @@ button.w-forecast-day:hover,button.w-forecast-day:focus-visible{border-color:var
 .shelf-order-source .shelf-grip-dots{opacity:1}
 @media(pointer:coarse){.game-shelf-head .shelf-header-handle{width:44px;height:44px}}
 .media-library-view .game-cover-grid{grid-template-columns:repeat(auto-fill,minmax(105px,138px));
- gap:21px 17px;justify-content:start;align-items:end}
-.media-library-view .game-book{padding:4px 3px 8px;border-radius:2px;gap:9px;align-self:end}
+ gap:21px 17px;justify-content:start;align-items:start}
+.media-library-view .game-book{padding:4px 3px 8px;border-radius:2px;gap:9px}
 .media-library-view .game-book>span:last-child:not(.game-platform-caption),.media-library-view .game-book>span.game-book-title{line-height:1.3;font-size:.79rem;min-height:2.45em;
  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .media-library-view .game-book.media-kind-albums img,
