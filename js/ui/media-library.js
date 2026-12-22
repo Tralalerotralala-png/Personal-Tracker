@@ -9,11 +9,20 @@ import { uuid } from '../data/util.js';
 import {createCoverStorage,repairLibraryCovers,createArtworkCache,listCoverRepairs,saveLibraryCover} from '../data/media-covers.js';
 import { createGamesView } from './games.js';
 import { createItemTagger } from './item-tags.js';
-import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaEntryTracking, mediaPageHeader, mediaStarRating } from './media-art.js';
+import { mediaIcon, mediaAccent, mediaCollectionToolbar, mediaCollectionFilters, sortMediaCollection, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaEntryTracking, mediaPageHeader, mediaStarRating } from './media-art.js';
 import { parseSongbridgeCsv, planSongbridgeImport, exportSongbridgeCsv, SONG_CSV_LIMIT } from './songbridge-import.js';
 import { createLibraryInsightsPanel } from './library-insights.js';
 const KEY='other_media_library_v1';
 const KINDS=['books','films','albums'];
+const LIBRARY_TABS=['games',...KINDS];
+const LAST_LIBRARY_TAB='tracker:library-tab';
+function lastLibraryTab(){
+ try{
+  const saved=sessionStorage.getItem(LAST_LIBRARY_TAB);
+  if(LIBRARY_TABS.includes(saved))return saved;
+ }catch{}
+ return 'games';
+}
 const LABELS={en:{games:'Games',books:'Books',films:'Films & TV',albums:'Albums',library:'Media Library',add:'Add',name:'Title',creator:'Author / Director / Artist',status:'Status',notes:'Notes',cover:'Cover URL (HTTPS)',save:'Save',cancel:'Back',edit:'Edit',delete:'Delete',journal:'Personal journal',entry:'Add note',shelf:'Shelf',view:'Toggle shelf/grid',rating:'Rating',grid:'Grid view',shelves:'Bookshelves',replay:'Replay reveal',empty:'Build your collection',noResults:'No matching entries',items:'titles',newShelf:'New shelf'},es:{games:'Juegos',books:'Libros',films:'Películas y TV',albums:'Álbumes',library:'Biblioteca multimedia',add:'Agregar',name:'Título',creator:'Autor / Director / Artista',status:'Estado',notes:'Notas',cover:'URL de portada (HTTPS)',save:'Guardar',cancel:'Volver',edit:'Editar',delete:'Eliminar',journal:'Diario personal',entry:'Agregar nota',shelf:'Estante',view:'Cambiar estantes/cuadrícula',rating:'Calificación',grid:'Vista de cuadrícula',shelves:'Estantes',replay:'Repetir apertura',empty:'Crea tu colección',noResults:'Sin resultados',items:'títulos',newShelf:'Nuevo estante'}};
 const names={books:{en:['To read','Reading','Finished'],es:['Por leer','Leyendo','Terminado']},films:{en:['To watch','Watching','Watched'],es:['Por ver','Viendo','Vista']},albums:{en:['To listen','Listening','Listened'],es:['Por escuchar','Escuchando','Escuchado']}};
 const clamp=(x,max)=>String(x??'').slice(0,max);
@@ -220,7 +229,11 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
    openSheet({title:es?'Información wiki de toda la biblioteca':'Wiki info for the entire library',body:h('div',{class:'form'},h('p',{class:'hint'},es?'Busca una ficha de Wikipedia para cada juego, libro, película y álbum.':'Find a Wikipedia reference sheet for every game, book, film, and album.'),run,status),size:'small'});
   }},es?'Wiki':'Wiki info');
  }
- let active='games',data={books:[],films:[],albums:[],shelvesByKind:{books:[],films:[],albums:[]}},shelfMode=true,page=null,dirty=false,query='',statusFilter='all',sortBy='default',pendingSearch=null;
+ let active=lastLibraryTab(),data={books:[],films:[],albums:[],shelvesByKind:{books:[],films:[],albums:[]}},shelfMode=true,page=null,dirty=false,query='',statusFilter='all',sortBy='default',pendingSearch=null;
+ function activate(kind){
+  active=kind;
+  try{sessionStorage.setItem(LAST_LIBRARY_TAB,kind);}catch{}
+ }
   const categoryUi=Object.fromEntries(KINDS.map(kind=>[kind,{page:null,query:'',statusFilter:'all',shelfMode:true,sortBy:'default'}]));
   const bookSpreads=new Map(),interiorDownloadJobs=new Map();
  // Retain actual DOM nodes and decoded image resources when changing categories.
@@ -858,14 +871,14 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
   if(kind==='game'){
    if(active!=='games'&&!await games.canNavigate())return;
    if(active!=='games')categoryUi[active]={page,query,statusFilter,shelfMode,sortBy};
-   active='games';page=null;render();await games.mount();games.openById(id);return;
+   activate('games');page=null;render();await games.mount();games.openById(id);return;
   }
   if(active!=='games')categoryUi[active]={page,query,statusFilter,shelfMode,sortBy};
   const latest=await store.getSetting(KEY);
   if(latest)data=normalizeData(latest);
   const row=list(kind).find(item=>item.id===id);
   if(!row)return;
-  active=kind;page={entry:row,editing:false};query='';statusFilter='all';render();
+  activate(kind);page={entry:row,editing:false};query='';statusFilter='all';render();
  }
  function insightsButton(){
   return h('button',{class:'btn small',type:'button',onclick:async()=>{
@@ -887,13 +900,13 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
     cachedViews.set(mountedKind,fragment);
    }
    const tabs=h('div',{class:'hub-tabs media-category-tabs','aria-label':L().library},
-    ['games',...KINDS].map(k=>h('button',{class:'btn small '+(active===k?'primary':''),type:'button',
+    LIBRARY_TABS.map(k=>h('button',{class:'btn small '+(active===k?'primary':''),type:'button',
      'aria-pressed':String(active===k),onclick:async()=>{
        if(k===active)return;
        if(active==='games'&&!await games.canNavigate())return;
        if(dirty&&!await confirmDialog({title:language()==='es'?'¿Descartar cambios?':'Discard changes?',message:language()==='es'?'Los cambios no guardados se perderán.':'Unsaved changes will be lost.',confirmLabel:language()==='es'?'Descartar':'Discard',danger:true}))return;
        if(active!=='games')categoryUi[active]={page:dirty?null:page,query,statusFilter,shelfMode,sortBy};
-       dirty=false;active=k;
+       dirty=false;activate(k);
        const saved=categoryUi[k];page=saved?.page||null;query=saved?.query||'';statusFilter=saved?.statusFilter||'all';shelfMode=saved?.shelfMode??true;sortBy=saved?.sortBy||'default';
        render({reuse:true});
        if(k!=='games'){
@@ -971,18 +984,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
 
    function updateResults(){
      const base=list(active).filter(x=>(statusFilter==='all'||x.status===statusFilter)&&(!query||`${x.title} ${x.creator} ${x.genre||''} ${x.notes||''} ${x.shelf||''}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
-     const yearOf=row=>Number(row.releaseYear)||Number(String(row.title||'').match(/\b(18|19|20)\d{2}\b/)?.[0])||0;
-     const alpha=(a,b)=>String(a.title||'').localeCompare(String(b.title||''),undefined,{sensitivity:'base'});
-     const filtered=[...base].sort((a,b)=>{
-      if(sortBy==='rating')return (Number(b.rating)||-1)-(Number(a.rating)||-1)||alpha(a,b);
-      if(sortBy==='title')return alpha(a,b);
-      if(sortBy==='creator')return String(a.creator||'').localeCompare(String(b.creator||''),undefined,{sensitivity:'base'})||alpha(a,b);
-      if(sortBy==='year-new')return yearOf(b)-yearOf(a)||alpha(a,b);
-      if(sortBy==='year-old')return yearOf(a)-yearOf(b)||alpha(a,b);
-      if(sortBy==='genre')return String(a.genre||'').localeCompare(String(b.genre||''),undefined,{sensitivity:'base'})||alpha(a,b);
-      if(sortBy==='favorites')return Number(/favou?rites?/i.test(b.shelf||''))-Number(/favou?rites?/i.test(a.shelf||''))||alpha(a,b);
-      return 0;
-     });
+     const filtered=sortMediaCollection(base,sortBy);
      const visibleShelves=new Set(filtered.map(x=>x.shelf||'Collection'));
      const names=shelfNames(active).filter(name=>(!query&&statusFilter==='all'&&shelfMode)||visibleShelves.has(name));
      replace(results,drag.dock,(filtered.length||(!query&&statusFilter==='all'&&shelfMode&&names.length))?h('div',{class:'game-shelves '+(!shelfMode?'game-library-grid':'')},
@@ -1005,26 +1007,12 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
          (language()==='es'?'Añade tu primer título para empezar.':'Add a title to start your shelf.')),
        list(active).length?null:h('button',{class:'btn primary',type:'button',onclick:()=>show(null,true)},`${L().add} ${L()[active]}`)));
    }
-   const allItems=list(active), rated=allItems.filter(x=>x.rating!==null&&x.rating!==undefined&&x.rating!==''&&Number.isFinite(Number(x.rating)));
-   const avgRating=rated.length?(rated.reduce((s,x)=>s+Number(x.rating),0)/rated.length).toFixed(1):null;
-   const inProgress=allItems.filter(x=>x.status===names[active].en[1]).length;
-   const finished=allItems.filter(x=>x.status===names[active].en[2]).length;
-   const es=language()==='es';
-   const statsBar=allItems.length?h('div',{class:'media-stats-bar'},
-     h('span',{class:'media-stat-pill'},h('b',{},String(allItems.length)),L().items),
-     h('span',{class:'media-stat-pill'},h('b',{},String(inProgress)),names[active][language()][1]),
-     h('span',{class:'media-stat-pill'},h('b',{},String(finished)),names[active][language()][2]),
-     avgRating?h('span',{class:'media-stat-pill star'},h('b',{},`★ ${avgRating}`),es?'promedio':'avg'):null):null;
-   const search=h('input',{type:'search',value:query,placeholder:language()==='es'?'Buscar en la colección':'Search this collection','aria-label':language()==='es'?'Buscar en la colección':'Search collection',oninput:e=>{query=e.target.value;updateResults();}});
-   const filter=h('select',{'aria-label':language()==='es'?'Filtrar por estado':'Filter by status',onchange:e=>{statusFilter=e.target.value;updateResults();}},[['all',language()==='es'?'Todos los estados':'All statuses'],...names[active].en.map((x,i)=>[x,names[active][language()][i]])].map(([value,name])=>h('option',{value,selected:value===statusFilter},name)));
-   const sorter=h('select',{'aria-label':es?'Ordenar':'Sort',onchange:e=>{sortBy=e.target.value;updateResults();}},
-     [['default',es?'Orden original':'Default order'],['title',es?'Título A–Z':'Title A–Z'],['creator',es?'Creador A–Z':'Creator A–Z'],['year-new',es?'Año: más reciente':'Release year: newest'],['year-old',es?'Año: más antiguo':'Release year: oldest'],['genre',es?'Género A–Z':'Genre A–Z'],['rating',es?'Mejor calificados':'Highest rated'],['favorites',es?'Favoritos primero':'Favorites first']].map(([value,name])=>h('option',{value,selected:value===sortBy},name)));
-   const more=h('details',{class:'media-collection-more'},
-     h('summary',{class:'btn small'},es?'Más':'More',h('span',{'aria-hidden':'true'},' ▾')),
-     h('div',{class:'media-collection-more-panel'},
-      h('label',{class:'media-more-sort'},h('span',{},es?'Ordenar':'Sort by'),sorter),
-      statsBar,active==='albums'?songCsvControls():null));
-   updateResults();replace(el,top,header,h('div',{class:'media-search-filters media-search-compact'},search,filter,more),results);
+   const es=language()==='es',statuses=names[active];
+   const filters=mediaCollectionFilters({es,query,status:statusFilter,sort:sortBy,items:list(active),
+    statuses:statuses.en.map((value,i)=>[value,statuses[language()][i]]),inProgress:statuses.en[1],finished:statuses.en[2],
+    onQuery:value=>{query=value;updateResults();},onStatus:value=>{statusFilter=value;updateResults();},
+    onSort:value=>{sortBy=value;updateResults();},creatorSort:true,extras:active==='albums'?songCsvControls():null});
+   updateResults();replace(el,top,header,filters,results);
  }
  window.addEventListener('tracker-quick-capture-saved',async e=>{if(!['book','film','album'].includes(e.detail?.kind))return;const saved=await store.getSetting(KEY);if(!saved)return;for(const k of KINDS){const existing=new Set((data[k]||[]).map(x=>x.id));data[k]=[...(data[k]||[]),...(Array.isArray(saved[k])?saved[k]:[]).filter(x=>!existing.has(x.id))];}cachedViews.clear();warmArtwork();if(active!=='games'&&!page&&!el.hidden)render();});
  store.subscribe(event=>{
@@ -1047,7 +1035,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
      // This view may already be mounted when another device adds a game.
      // Reload authoritative account-scoped settings before resolving its ID.
      await games.mount();
-     active='games';render();
+     activate('games');render();
      games.openById(id);
      return;
     }
@@ -1056,7 +1044,7 @@ export function createMediaLibraryView({store,backups=null,music=null,audioPlaye
      data=normalizeData(latest);await covers.prime(allRows(data));cachedViews.clear();warmArtwork();
     }
     const row=data[kind]?.find(item=>item.id===id);
-    if(row){active=kind;page={entry:row,editing:false};render();return;}
+    if(row){activate(kind);page={entry:row,editing:false};render();return;}
    }
    // Keep an in-progress editor mounted when returning from another route.
    if(dirty&&page?.editing)return;

@@ -128,6 +128,48 @@ export function mediaCollectionToolbar({viewLabel,newShelfLabel,addLabel,onToggl
    action(addLabel,onAdd,true)));
 }
 
+// Keep browse controls and ordering consistent across the Library.
+export function mediaCollectionFilters({es,query,status,sort,statuses,items,inProgress,finished,onQuery,onStatus,onSort,creatorSort=false,extras}){
+ const select=(label,value,options,onChange)=>h('select',{'aria-label':label,onchange:e=>onChange(e.target.value)},
+  options.map(([key,text])=>h('option',{value:key,selected:key===value},text)));
+ const sorter=select(es?'Ordenar':'Sort',sort,[
+  ['default',es?'Orden original':'Default order'],['title',es?'Título A–Z':'Title A–Z'],
+  ...(creatorSort?[['creator',es?'Creador A–Z':'Creator A–Z']]:[]),
+  ['year-new',es?'Año: más reciente':'Release year: newest'],['year-old',es?'Año: más antiguo':'Release year: oldest'],
+  ['genre',es?'Género A–Z':'Genre A–Z'],['rating',es?'Mejor calificados':'Highest rated'],
+  ['favorites',es?'Favoritos primero':'Favorites first']
+ ],onSort);
+ const rated=items.filter(row=>ratingValue(row)>=0);
+ const pill=(value,label,className='')=>h('span',{class:'media-stat-pill '+className},h('b',{},String(value)),label);
+ const stats=items.length?h('div',{class:'media-stats-bar'},
+  pill(items.length,es?'títulos':'titles'),
+  pill(items.filter(row=>row.status===inProgress).length,statuses.find(([key])=>key===inProgress)?.[1]),
+  pill(items.filter(row=>row.status===finished).length,statuses.find(([key])=>key===finished)?.[1]),
+  rated.length?pill('★ '+(rated.reduce((sum,row)=>sum+ratingValue(row),0)/rated.length).toFixed(1),es?'promedio':'avg','star'):null):null;
+ return h('div',{class:'media-search-filters media-search-compact'},
+  h('input',{type:'search',value:query,placeholder:es?'Buscar en la colección':'Search this collection',
+   'aria-label':es?'Buscar en la colección':'Search collection',oninput:e=>onQuery(e.target.value)}),
+  select(es?'Filtrar por estado':'Filter by status',status,[['all',es?'Todos los estados':'All statuses'],...statuses],onStatus),
+  h('details',{class:'media-collection-more'},
+   h('summary',{class:'btn small'},es?'Más':'More',h('span',{'aria-hidden':'true'},' ▾')),
+   h('div',{class:'media-collection-more-panel'},
+    h('label',{class:'media-more-sort'},h('span',{},es?'Ordenar':'Sort by'),sorter),stats,extras)));
+}
+
+const ratingValue=row=>row.rating==null||row.rating===''||!Number.isFinite(Number(row.rating))?-1:Number(row.rating);
+export function sortMediaCollection(rows,order){
+ const compare=(a,b)=>String(a??'').localeCompare(String(b??''),undefined,{sensitivity:'base'});
+ const year=row=>Number(row.releaseYear)||Number(String(row.title||'').match(/\b(18|19|20)\d{2}\b/)?.[0])||0;
+ const favorite=row=>Number(/favou?rites?/i.test(row.shelf||''));
+ const sorts={
+  title:()=>0,creator:(a,b)=>compare(a.creator,b.creator),genre:(a,b)=>compare(a.genre,b.genre),
+  'year-new':(a,b)=>year(b)-year(a),'year-old':(a,b)=>year(a)-year(b),
+  rating:(a,b)=>ratingValue(b)-ratingValue(a),favorites:(a,b)=>favorite(b)-favorite(a)
+ };
+ const sort=Object.hasOwn(sorts,order)?sorts[order]:null;
+ return sort?[...rows].sort((a,b)=>sort(a,b)||compare(a.title,b.title)):rows;
+}
+
 export function mediaPageHeader({title,backLabel,onBack,save,error}){
  const head=h('div',{class:'game-page-head'},
   h('button',{class:'btn small',type:'button',onclick:onBack},backLabel),

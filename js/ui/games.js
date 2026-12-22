@@ -8,7 +8,7 @@ import { uuid } from '../data/util.js';
 import { sameJson } from '../data/library-sync.js';
 import {createCoverStorage} from '../data/media-covers.js';
 import { createItemTagger } from './item-tags.js';
-import { mediaIcon, mediaCollectionToolbar, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaEntryTracking, mediaPageHeader, mediaStarRating } from './media-art.js';
+import { mediaIcon, mediaCollectionToolbar, mediaCollectionFilters, sortMediaCollection, mediaDetailLayout, mediaEditorField, mediaEditorForm, mediaEntryTracking, mediaPageHeader, mediaStarRating } from './media-art.js';
 import { createGameBackupPanel } from './game-backup-panel.js';
 const KEY='game_library_v1';
 const TEXT={en:{title:'Game Library',add:'Add game',empty:'Your shelves are empty. Add a game to begin.',shelf:'Shelf',notes:'Notes',status:'Status',platform:'Platform',cover:'Cover URL (HTTPS)',upload:'Or upload a cover (up to 120 KB)',save:'Save',delete:'Delete',lookup:'Look up cover',grid:'Grid view',wood:'Bookshelves',edit:'Edit',rating:'Rating (optional)',newShelf:'New shelf',name:'Title',cancel:'Cancel'},es:{title:'Biblioteca de juegos',add:'Agregar juego',empty:'Tus estantes están vacíos. Agrega un juego para empezar.',shelf:'Estante',notes:'Notas',status:'Estado',platform:'Plataforma',cover:'URL de portada (HTTPS)',upload:'O subir portada (máximo 120 KB)',save:'Guardar',delete:'Eliminar',lookup:'Buscar portada',grid:'Vista de cuadrícula',wood:'Estantes',edit:'Editar',rating:'Calificación (opcional)',newShelf:'Nuevo estante',name:'Título',cancel:'Cancelar'}};
@@ -396,7 +396,7 @@ export function createGamesView({store,backups=null,coverButton}){
     const names=libraryShelfNames(raw,'games');
     if(names.some(s=>s.toLocaleLowerCase()===name.toLocaleLowerCase()))return raw;
     return {...raw,shelves:[...names,name],customShelves:[...new Set([...(raw.customShelves||[]),name])],mode:'shelf'};
-   },state);render();
+   },state);query='';gameFilter='all';render();
   },
   onAdd:()=>editor()
  });
@@ -415,7 +415,7 @@ export function createGamesView({store,backups=null,coverButton}){
  const drag=createShelfDrag({host:results,language,kind:'games',shelves:()=>libraryShelfNames(state,'games'),
   reorder:async(id,target,shelf)=>{
    state=await store.updateSetting(KEY,raw=>reorderShelfItem(raw,'games',id,target,shelf),state);
-   if(!page)render();
+   if(!page){gameSort='default';render();}
   },
   move:async(id,to,from)=>{
    const next=await store.updateSetting(KEY,raw=>moveShelfItem(raw,'games',id,to,from),state);
@@ -423,11 +423,11 @@ export function createGamesView({store,backups=null,coverButton}){
   }});
 
  function updateResults(){
-  const found=state.games.filter(g=>(gameFilter==='all'||g.status===gameFilter)&&(!query||`${g.title} ${g.platform} ${(Array.isArray(g.platformLabels)?g.platformLabels.join(' '):'')} ${g.genre||''} ${g.notes||''} ${g.shelf}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()))).sort((a,b)=>{const year=x=>Number(x.releaseYear)||Number(String(x.title||'').match(/\b(18|19|20)\d{2}\b/)?.[0])||0;const alpha=(x,y)=>String(x.title||'').localeCompare(String(y.title||''),undefined,{sensitivity:'base'});if(gameSort==='title')return alpha(a,b);if(gameSort==='year-new')return year(b)-year(a)||alpha(a,b);if(gameSort==='year-old')return year(a)-year(b)||alpha(a,b);if(gameSort==='genre')return String(a.genre||'').localeCompare(String(b.genre||''),undefined,{sensitivity:'base'})||alpha(a,b);if(gameSort==='rating')return (Number(b.rating)||-1)-(Number(a.rating)||-1)||alpha(a,b);if(gameSort==='favorites')return Number(/favou?rites?/i.test(b.shelf||''))-Number(/favou?rites?/i.test(a.shelf||''))||alpha(a,b);return 0;});
-  const visible=state.shelves.map(name=>({name,games:found.filter(g=>g.shelf===name)}))
-   .filter(({name,games})=>games.length||(!query&&gameFilter==='all'&&state.customShelves?.includes(name)));
+  const found=sortMediaCollection(state.games.filter(g=>(gameFilter==='all'||g.status===gameFilter)&&(!query||`${g.title} ${g.platform} ${(Array.isArray(g.platformLabels)?g.platformLabels.join(' '):'')} ${g.genre||''} ${g.notes||''} ${g.shelf}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()))),gameSort);
+  const visible=libraryShelfNames(state,'games').map(name=>({name,games:found.filter(g=>(g.shelf||'Collection')===name)}))
+   .filter(({name,games})=>games.length||(!query&&gameFilter==='all'&&state.mode!=='grid'&&state.customShelves?.includes(name)));
   const sections=visible.map(({name,games})=>{
-   const count=state.games.filter(g=>g.shelf===name).length;
+   const count=state.games.filter(g=>(g.shelf||'Collection')===name).length;
    const section=h('section',{class:'game-shelf'},
     shelfHeader({icon:mediaIcon('games',name),name,kind:'games',count,visible:games.length,language,
      handle:shelfOrder.handle(name,{inline:true,disabled:visible.length<2})}),
@@ -442,19 +442,21 @@ export function createGamesView({store,backups=null,coverButton}){
      return drag.cover(card,g,name);
     }):
      h('p',{class:'media-empty-shelf'},language()==='es'?'Estante vacío':'Empty shelf')),
-    h('div',{class:'game-wood'}));
+    state.mode==='grid'?null:h('div',{class:'game-wood','aria-hidden':'true'}));
    return drag.target(shelfOrder.target(section,name),name);
   });
-  replace(results,drag.dock,(found.length||(!query&&gameFilter==='all'&&state.customShelves?.length))?h('div',{class:`game-shelves ${state.mode==='grid'?'game-library-grid':''}`},sections):
+  replace(results,drag.dock,(found.length||(!query&&gameFilter==='all'&&state.mode!=='grid'&&state.customShelves?.length))?h('div',{class:`game-shelves ${state.mode==='grid'?'game-library-grid':''}`},sections):
     h('div',{class:'media-empty-state'},mediaIcon('games'),
       h('h3',{},state.games.length?(language()==='es'?'Sin resultados':'No matching games'):(language()==='es'?'Empieza tu colección':'Start your game collection')),
       h('p',{},state.games.length?(language()==='es'?'Prueba otro filtro.':'Try another filter.'):L().empty),
       state.games.length?null:h('button',{class:'btn primary',type:'button',onclick:()=>editor()},L().add)));
  }
- const search=h('input',{type:'search',placeholder:language()==='es'?'Buscar juegos':'Search games',value:query,'aria-label':'Search games',oninput:e=>{query=e.target.value;updateResults();}});
- const filter=h('select',{'aria-label':'Filter games by status',onchange:e=>{gameFilter=e.target.value;updateResults();}},[['all',language()==='es'?'Todos':'All statuses'],['Backlog',language()==='es'?'Pendientes':'Backlog'],['Playing',language()==='es'?'Jugando':'Playing'],['Completed',language()==='es'?'Terminados':'Completed'],['On hold',language()==='es'?'En pausa':'On hold'],['Dropped',language()==='es'?'Abandonados':'Dropped']].map(([value,title])=>h('option',{value,selected:value===gameFilter},title)));
- const sorter=h('select',{'aria-label':language()==='es'?'Ordenar':'Sort',onchange:e=>{gameSort=e.target.value;updateResults();}},[['default',language()==='es'?'Orden original':'Default order'],['title',language()==='es'?'Título A–Z':'Title A–Z'],['year-new',language()==='es'?'Año: más reciente':'Release year: newest'],['year-old',language()==='es'?'Año: más antiguo':'Release year: oldest'],['genre',language()==='es'?'Género A–Z':'Genre A–Z'],['rating',language()==='es'?'Mejor calificados':'Highest rated'],['favorites',language()==='es'?'Favoritos primero':'Favorites first']].map(([value,label])=>h('option',{value,selected:value===gameSort},label)));
- updateResults();replace(el,header,h('div',{class:'media-search-filters'},search,filter,sorter),results);
+ const es=language()==='es';
+ const filters=mediaCollectionFilters({es,query,status:gameFilter,sort:gameSort,items:state.games,
+  statuses:GAME_STATUSES.map((value,i)=>[value,es?GAME_STATUS_ES[i]:value]),inProgress:'Playing',finished:'Completed',
+  onQuery:value=>{query=value;updateResults();},onStatus:value=>{gameFilter=value;updateResults();},
+  onSort:value=>{gameSort=value;updateResults();}});
+ updateResults();replace(el,header,filters,results);
  }
  window.addEventListener('tracker-quick-capture-saved',async e=>{if(e.detail?.kind!=='game')return;const saved=await store.getSetting(KEY);if(!saved)return;const known=new Set(state.games.map(x=>x.id));state.games=[...state.games,...(Array.isArray(saved.games)?saved.games:[]).filter(x=>!known.has(x.id))];if(Array.isArray(saved.shelves))state.shelves=[...saved.shelves];if(Array.isArray(saved.customShelves))state.customShelves=[...saved.customShelves];if(!page)render();});
  async function refreshCovers(){
