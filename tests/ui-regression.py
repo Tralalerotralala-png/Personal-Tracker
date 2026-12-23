@@ -378,6 +378,13 @@ for width,height in [(390,844),(1280,900)]:
         page.evaluate("location.hash='#inventory'")
         art=page.locator(".inventory .tile svg.sprite-stacked-asset")
         art.first.wait_for(state="visible",timeout=15000)
+        # Visibility can precede the artwork's first completed render.
+        page.wait_for_function("""() => {
+          const svg=document.querySelector('.inventory .tile svg.sprite-stacked-asset');
+          return svg?.querySelector('.sprite-stack-direction-a')?.childElementCount>0 &&
+            svg.querySelector('.sprite-stack-direction-b')?.childElementCount>0 &&
+            svg.getBBox().width>0;
+        }""",timeout=10000)
         pixels=art.first.evaluate("""svg => ({
           a:svg.querySelector('.sprite-stack-direction-a')?.childElementCount||0,
           b:svg.querySelector('.sprite-stack-direction-b')?.childElementCount||0,
