@@ -13,8 +13,8 @@ import { createGameBackupPanel } from './game-backup-panel.js';
 const KEY='game_library_v1';
 const TEXT={en:{title:'Game Library',add:'Add game',empty:'Your shelves are empty. Add a game to begin.',shelf:'Shelf',notes:'Notes',status:'Status',platform:'Platform',cover:'Cover URL (HTTPS)',upload:'Or upload a cover (up to 120 KB)',save:'Save',delete:'Delete',lookup:'Look up cover',grid:'Grid view',wood:'Bookshelves',edit:'Edit',rating:'Rating (optional)',newShelf:'New shelf',name:'Title',cancel:'Cancel'},es:{title:'Biblioteca de juegos',add:'Agregar juego',empty:'Tus estantes están vacíos. Agrega un juego para empezar.',shelf:'Estante',notes:'Notas',status:'Estado',platform:'Plataforma',cover:'URL de portada (HTTPS)',upload:'O subir portada (máximo 120 KB)',save:'Guardar',delete:'Eliminar',lookup:'Buscar portada',grid:'Vista de cuadrícula',wood:'Estantes',edit:'Editar',rating:'Calificación (opcional)',newShelf:'Nuevo estante',name:'Título',cancel:'Cancelar'}};
 const baseShelves=['Favorites','Playing','Backlog','Completed'];
-const GAME_STATUSES=['Backlog','Playing','Completed','On hold','Dropped'];
-const GAME_STATUS_ES=['Pendientes','Jugando','Completados','En pausa','Abandonados'];
+export const GAME_STATUSES=['Backlog','Playing','Completed','On hold','Dropped'];
+export const GAME_STATUS_ES=['Pendientes','Jugando','Completados','En pausa','Abandonados'];
 const legacyPlatformLabels=value=>{
  const text=String(value||'').toLowerCase();
  const aliases=[['PS5',['playstation 5','ps5']],['PS4',['playstation 4','ps4']],['PS3',['playstation 3','ps3']],['PS2',['playstation 2','ps2']],['PS Vita',['ps vita','playstation vita']],['PSP',['psp','playstation portable']],['Xbox Series X|S',['xbox series']],['Xbox One',['xbox one']],['Xbox 360',['xbox 360']],['Xbox',['xbox']],['Nintendo Switch 2',['switch 2']],['Nintendo Switch',['nintendo switch','switch']],['Wii U',['wii u']],['Wii',['wii']],['GameCube',['gamecube']],['Nintendo 64',['nintendo 64','n64']],['Game Boy Advance',['game boy advance','gba']],['Nintendo DS',['nintendo ds','nds']],['Nintendo 3DS',['nintendo 3ds','3ds']],['Arcade',['arcade','neo geo']],['PC',['windows','pc','steam']]];
