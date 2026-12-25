@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-This project is licensed under the **MIT License** (see [`LICENSE`](LICENSE)). Anyone may reuse it in any form, including commercial and closed-source products, if that notice is kept. The following MIT-licensed third-party components are bundled locally so the PWA works reliably offline:
+This project is licensed under **MITNC-1.0 (MIT + No Claude)** (see [`LICENSE`](LICENSE)). Anyone not in the licence's Excluded Parties may reuse it in any form, including commercial and closed-source products, if that notice is kept. The following MIT-licensed third-party components are bundled locally so the PWA works reliably offline:
 
 1. **Astronomy Engine v2.1.19** (`js/vendor/astronomy.browser.min.js`)
    - License: MIT

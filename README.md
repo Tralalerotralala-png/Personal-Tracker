@@ -33,7 +33,7 @@ Open `http://localhost:8080`.
 Requires Node.js 22+:
 
 ```bash
-npm test                     # Run 10 consolidated domain test suites
+npm test                     # Run the full Node test suite (28 test files)
 npm run build:wallpaper      # Rebuild wallpaper/ assets (< 375 KiB bundle)
 npm run verify               # Run test suite and verify wallpaper build
 ```

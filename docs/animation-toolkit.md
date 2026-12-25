@@ -30,7 +30,7 @@ This is the project's curated animation repository reference for contributors an
 - Ola 1.2.2: [pinned revision b269059c570405421acfcc55c84b3347cbeb0674](https://github.com/franciscop/ola/tree/b269059c570405421acfcc55c84b3347cbeb0674), unmodified module at `js/vendor/ola.js`, original [MIT notice](../js/vendor/ola.LICENSE).
 - Imported by the library's shelf-drag module to interpolate physical case rotation. Existing pointer translation, drop handling and Supabase persistence are unchanged.
 - Local service-worker precache; no CDN request or npm install is needed. The wallpaper bundle does not import the shelf-drag module.
-- Other entries are approved for evaluation, not automatically approved dependencies. Personal Tracker stays MIT. Vendor only permissive code (MIT, BSD, Apache-2.0, or equivalent) and keep its notice. Reimplement ideas from GPL, AGPL, LGPL, or source-available projects in new MIT code; do not paste those sources. Remotion Skills is not a blanket license for Remotion itself.
+- Other entries are approved for evaluation, not automatically approved dependencies. Personal Tracker stays under MITNC-1.0 (see `LICENSE`). Vendor only permissive code (MIT, BSD, Apache-2.0, or equivalent) and keep its notice. Reimplement ideas from GPL, AGPL, LGPL, or source-available projects in new MIT code; do not paste those sources. Remotion Skills is not a blanket license for Remotion itself.
 
 ## Motion direction
 

@@ -9,4 +9,4 @@ Do not open a public GitHub issue for a security vulnerability. That includes ow
 - IndexedDB storage and JSON or TAR exports are not encrypted at rest.
 - The private journal uses client-side AES-GCM with PBKDF2. A forgotten passphrase cannot be recovered.
 - A self-hosted Supabase project must apply the owner-only policies in `supabase/schema.sql`.
-- This project is MIT. A report does not change that license.
+- This project is licensed under MITNC-1.0 (see `LICENSE`). A report does not change that license.
