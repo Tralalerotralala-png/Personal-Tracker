@@ -790,6 +790,7 @@ Object.assign(__exports, { READING_KEY, articleKey, readingIndex, updateReading,
 __define("js/feed/service.js", function (__require, __exports) {
 "use strict";
 const { fetchSource, fetchSourceResult } = __require("js/feed/sources.js");
+const { safeUrl } = __require("js/feed/parse.js");
 const MAX_ITEMS = 150;
 const MAX_PER_SOURCE = 40;
 const CONCURRENCY = 4;
@@ -806,10 +807,11 @@ function mergeItems(lists, keywords = []) {
 const seen = new Set();
 const out = [];
 for (const item of lists.flat()) {
-const keys = [item.link ? `l|${item.link}` : null, `s|${item.source_id}|${item.id}`].filter(Boolean);
+const link = safeUrl(item.link);
+const keys = [link ? `l|${link}` : null, `s|${item.source_id}|${item.id}`].filter(Boolean);
 if (keys.some((k) => seen.has(k))) continue;
 keys.forEach((k) => seen.add(k));
-out.push({ ...item, matched: matchKeywords(item, keywords) });
+out.push({ ...item, link, matched: matchKeywords(item, keywords) });
 }
 out.sort((a, b) => {
 if (a.published && b.published) return b.published.localeCompare(a.published);
