@@ -7,7 +7,7 @@ import { ADAPTERS, ADDABLE_KINDS, FeedError, normalizeFeedProxy } from '../feed/
 import { parseKeywordText } from '../feed/service.js';
 import {articleKey, readingIndex, updateReading, savedHeadlines} from '../feed/reading.js';
 import {parseOpml,serializeOpml} from '../feed/opml.js';
-import {uuid} from '../data/util.js';
+import {uuid, readFileText} from '../data/util.js';
 
 const KIND_LABEL = { rss: 'News feed', atom: 'News feed', bluesky: 'Bluesky', mastodon: 'Mastodon', x: 'X' };
 
@@ -181,7 +181,7 @@ export async function openSourcesSheet({ store, feed, proxySuggestion, startAddi
     const opmlFile=h('input',{type:'file',accept:'.opml,.xml,text/xml','aria-label':'Import OPML subscriptions',onchange:async event=>{
       const file=event.target.files?.[0];if(!file)return;
       try{
-       const imports=parseOpml(await file.text()),existing=new Set(sources.map(s=>s.kind+'|'+s.url.toLowerCase()));let added=0;
+       const imports=parseOpml(await readFileText(file, undefined, 'OPML file')),existing=new Set(sources.map(s=>s.kind+'|'+s.url.toLowerCase()));let added=0;
        for(const source of imports){const key=source.kind+'|'+source.url.toLowerCase();if(existing.has(key))continue;existing.add(key);
         await store.upsert('news_sources',{id:uuid(),...source,enabled:true,sort_order:sources.length+added});added++;}
        await feed.refresh();toast(`Imported ${added} feed${added===1?'':'s'}`);build(false);

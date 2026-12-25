@@ -83,7 +83,7 @@ test('runtime Supabase config validates URL/key and round-trips safely',()=>{
   const { createStore } = _m4;
   const { createMemoryAdapter } = _m5;
   const { TABLES } = _m6;
-  const { parseTs } = _m7;
+  const { parseTs, readResponseText, readFileText, UNTRUSTED_TEXT_LIMIT } = _m7;
   const { classifySupabaseError } = _m8;
   const { ensureDefaults, DEFAULT_CATEGORIES } = _m9;
   const { seedSample, SAMPLE_ITEMS } = _m10;
@@ -714,6 +714,13 @@ test('every import in the app resolves to a real file', () => {
       assert.ok(fs.existsSync(path.resolve(path.dirname(file), m[1])), `${path.relative(ROOT, file)} imports missing ${m[1]}`);
     }
   }
+});
+
+test('untrusted text readers refuse oversized files and responses', async () => {
+  await assert.rejects(() => readFileText({ size: UNTRUSTED_TEXT_LIMIT + 1, text: async () => 'nope' }), /too large/);
+  assert.equal(await readFileText({ size: 4, text: async () => 'safe' }), 'safe');
+  await assert.rejects(() => readResponseText({ headers: { get: () => String(UNTRUSTED_TEXT_LIMIT + 1) }, text: async () => 'nope' }), /too large/);
+  assert.equal(await readResponseText({ text: async () => 'ok' }), 'ok');
 });
 }
 

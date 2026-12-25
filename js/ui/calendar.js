@@ -12,6 +12,7 @@ import {
   groupByDay, keyOf, addDaysKey, weekdayOfKey, parseKey, parseRRule, buildRRule, describeRRule, startParts, excludeOccurrence, excludeThrough, excludeFrom,
 } from '../calendar/recurrence.js';
 import { importIcsText, fetchIcsText } from '../calendar/ics.js';
+import { readFileText } from '../data/util.js';
 
 const EVENT_COLORS = ['#43b9ad', '#e0a23a', '#7fb356', '#5a9de0', '#c06ae0', '#d9604c'];
 const MONTH = () => new Intl.DateTimeFormat(locale(), { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -455,7 +456,7 @@ export function createCalendarView({ store, weather }) {
       body: [
         h('p', { class: 'prose' }, 'Export your calendar from Google, Apple or Outlook as an .ics file, then choose it here. Events are copied into this app. Importing the same file again updates events instead of duplicating them.'),
         h('label', { for: 'ics-file' }, 'Calendar file'), file,
-        h('button', { class: 'btn primary', type: 'button', onclick: () => { const f = file.files?.[0]; if (!f) { out.textContent = 'Choose a file first.'; return; } run(() => f.text()); } }, 'Import file'),
+        h('button', { class: 'btn primary', type: 'button', onclick: () => { const f = file.files?.[0]; if (!f) { out.textContent = 'Choose a file first.'; return; } run(() => readFileText(f, undefined, 'Calendar file')); } }, 'Import file'),
         h('h3', { class: 'detail-h' }, 'Or try a link'),
         h('p', { class: 'hint' }, 'Most calendar sites do not let a web page read their links, so this often fails. The file route always works.'),
         h('label', { for: 'ics-url' }, 'Calendar link'), url,

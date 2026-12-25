@@ -162,6 +162,7 @@ test('fetchText: direct, then proxy with auth headers, then a helpful error', as
   await assert.rejects(() => fetchText('https://b.example/f', { fetchImpl: routes({}), proxy: 'https://proxy.example/?url={url}' }), (e) => e.kind === 'network');
   await assert.rejects(() => fetchText('https://a.example/f', { fetchImpl: routes({ 'a.example': fail(500) }) }), (e) => e.kind === 'api' && /500/.test(e.message));
   await assert.rejects(() => fetchText('https://b.example/f', { fetchImpl: routes({}), proxy: 'javascript:alert(1)' }), (e) => e.kind === 'input');
+  await assert.rejects(() => fetchText('https://big.example/f', { fetchImpl: routes({ 'big.example': { ok: true, status: 200, headers: { get: (name) => name === 'content-length' ? String(3 * 1024 * 1024) : null }, text: async () => RSS } }) }), (e) => e.kind === 'format' && /too large/i.test(e.message));
 });
 
 test('feed proxy auth headers stay on the configured Supabase origin', () => {
