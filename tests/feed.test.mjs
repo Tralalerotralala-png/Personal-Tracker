@@ -15,7 +15,7 @@ import * as _m9 from '../js/feed/opml.js';
   const test = _m0.default ?? _m0;
   const assert = _m1.default ?? _m1;
   const { parseFeed, stripHtml, decodeEntities, safeUrl, cleanArticleUrl, parseDateToIso } = _m2;
-  const { fetchSource, fetchSourceResult, fetchText, FeedError, normalizeBlueskyInput, normalizeMastodonInput, ADAPTERS, ADDABLE_KINDS } = _m3;
+  const { fetchSource, fetchSourceResult, fetchText, FeedError, normalizeBlueskyInput, normalizeMastodonInput, ADAPTERS, ADDABLE_KINDS, normalizeFeedProxy, feedProxyAuthHeaders } = _m3;
   const {parseOpml,serializeOpml}=_m9;
   const { createFeedService, mergeItems, matchKeywords, parseKeywordText } = _m4;
   const { createStore } = _m5;
@@ -149,7 +149,10 @@ test('fetchText: direct, then proxy with auth headers, then a helpful error', as
   assert.equal(await fetchText('https://a.example/f', { fetchImpl: direct }), 'hello');
 
   const blocked = routes({ 'proxy.example': ok('via proxy') });
-  const headers = async () => ({ Authorization: 'Bearer abc' });
+  const headers = async (proxyUrl) => {
+    assert.equal(proxyUrl, 'https://proxy.example/p?url=https%3A%2F%2Fb.example%2Ff%3Fx%3D1');
+    return { Authorization: 'Bearer abc' };
+  };
   assert.equal(await fetchText('https://b.example/f?x=1', { fetchImpl: blocked, proxy: 'https://proxy.example/p?url={url}', proxyHeaders: headers }), 'via proxy');
   const proxied = blocked.calls[1];
   assert.equal(proxied.url, 'https://proxy.example/p?url=https%3A%2F%2Fb.example%2Ff%3Fx%3D1');
@@ -158,6 +161,25 @@ test('fetchText: direct, then proxy with auth headers, then a helpful error', as
   await assert.rejects(() => fetchText('https://b.example/f', { fetchImpl: routes({}) }), (e) => e.kind === 'blocked' && /proxy/i.test(e.message));
   await assert.rejects(() => fetchText('https://b.example/f', { fetchImpl: routes({}), proxy: 'https://proxy.example/?url={url}' }), (e) => e.kind === 'network');
   await assert.rejects(() => fetchText('https://a.example/f', { fetchImpl: routes({ 'a.example': fail(500) }) }), (e) => e.kind === 'api' && /500/.test(e.message));
+  await assert.rejects(() => fetchText('https://b.example/f', { fetchImpl: routes({}), proxy: 'javascript:alert(1)' }), (e) => e.kind === 'input');
+});
+
+test('feed proxy auth headers stay on the configured Supabase origin', () => {
+  assert.equal(normalizeFeedProxy(''), '');
+  assert.equal(normalizeFeedProxy(' https://proj.supabase.co/functions/v1/feed-proxy?url={url} '), 'https://proj.supabase.co/functions/v1/feed-proxy?url={url}');
+  assert.throws(() => normalizeFeedProxy('javascript:alert(1)'), (e) => e.kind === 'input');
+  assert.throws(() => normalizeFeedProxy('https://user:pass@proxy.example/get?url={url}'), (e) => e.kind === 'input');
+  const session = { access_token: 'tok' };
+  assert.deepEqual(feedProxyAuthHeaders({
+    proxyUrl: 'https://proj.supabase.co/functions/v1/feed-proxy?url=x',
+    supabaseUrl: 'https://proj.supabase.co',
+    session, anonKey: 'anon',
+  }), { Authorization: 'Bearer tok', apikey: 'anon' });
+  assert.deepEqual(feedProxyAuthHeaders({
+    proxyUrl: 'https://proxy.example/get?url=x',
+    supabaseUrl: 'https://proj.supabase.co',
+    session, anonKey: 'anon',
+  }), {});
 });
 
 test('rss adapter: items carry their source, bad addresses are refused', async () => {
