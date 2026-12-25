@@ -35,7 +35,7 @@ Requires Node.js 22+:
 
 ```bash
 npm test                     # Run 10 consolidated domain test suites
-npm run build:wallpaper      # Rebuild wallpaper/ assets (< 375 KiB bundle)
+npm run build:wallpaper      # Rebuild wallpaper/ assets (< 380 KiB bundle)
 npm run verify               # Run test suite and verify wallpaper build
 ```
 
