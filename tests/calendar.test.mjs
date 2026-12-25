@@ -192,6 +192,8 @@ test('ics link: explains the usual failure and rejects non-calendars', async () 
   await assert.rejects(() => fetchIcsText('https://x.test/a.ics', async () => { throw new TypeError('Failed to fetch'); }), /Download the \.ics file/);
   await assert.rejects(() => fetchIcsText('https://x.test/a.ics', async () => ({ ok: true, status: 200, text: async () => '<html>hi</html>' })), /did not return a calendar/);
   assert.match(await fetchIcsText('https://x.test/a.ics', async () => ({ ok: true, status: 200, text: async () => wrap(vevent('SUMMARY:x')) })), /VCALENDAR/);
+  await assert.rejects(() => fetchIcsText('javascript:alert(1)', async () => ({ ok: true, status: 200, text: async () => wrap(vevent('SUMMARY:x')) })), /https:\/\/ or http:\/\//);
+  await assert.rejects(() => fetchIcsText('https://x.test/a.ics', async () => ({ ok: true, status: 200, headers: { get: (name) => name === 'content-length' ? String(3 * 1024 * 1024) : null }, text: async () => wrap(vevent('SUMMARY:x')) })), /too large/);
 });
 
 test('single cancellation preserves other repeating dates',()=>{
@@ -313,5 +315,12 @@ test('duplicate UID in one calendar file is deduplicated before a single atomic 
  const rows=await store.list('events');
  assert.equal(rows.length,1);
  assert.equal(rows[0].title,'Last wins');
+});
+
+test('ics import rejects oversized calendar text', async () => {
+  const { createStore } = _m4;
+  const { createMemoryAdapter } = _m5;
+  const store = createStore({ adapter: createMemoryAdapter() });
+  await assert.rejects(() => importIcsText(store, 'BEGIN:VCALENDAR\n' + 'x'.repeat(2 * 1024 * 1024)), /too large/);
 });
 }

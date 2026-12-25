@@ -19,6 +19,7 @@ import { upcomingSkyEvents, skyEventOnDate, skyEventIconSvg, loadCalculatedSkyEv
 import { skyLighting } from '../weather/environment.js';
 import { language, t } from '../ui/language.js';
 import { createPhraseOfDay, phraseDateKey, openPhraseHistory } from '../ui/daily-phrases.js';
+import { orderedBots } from '../data/bots.js';
 import { buildDayClockSlots, classifyHourCondition, createClockRibbon } from '../ui/clock-ribbon.js';
 
 // Render now, and again (at most once per frame) whenever something it
@@ -502,7 +503,20 @@ function mountSky(el,{weather,interactive}) {
  return {destroy(){dead=true;clearInterval(timer);fit.destroy();inst.destroy();},refresh:inst.refresh};
 }
 function mountAudio(el,{audioPlayer,interactive}){if(!audioPlayer||!interactive){replace(el,note(t('Music and radio player · available in the Tracker app.')));return {destroy(){}};}return audioPlayer.mount(el);}
-const MOUNTS = { audio:mountAudio, sky: mountSky, recent: mountRecentlyPlayed, currency: mountCurrency, mud: mountMud, calendar: mountCalendar, loot: mountLoot, stats: mountStats, feed: mountFeed, clock: mountClock, phrase: mountPhrase, games: mountGames };
+function mountBots(el) {
+  const es = language() === 'es';
+  const rows = orderedBots().map((bot) => h('li', { class: 'w-bot', dataset: { bot: bot.id } },
+    h('strong', {}, bot.name),
+    h('small', {}, `${bot.kind} · ${bot.host}`),
+    h('span', { class: 'w-bot-status' }, es ? 'Estado en vivo: se necesita el teléfono' : 'Live status needs the phone')));
+  replace(el, h('div', { class: 'w-bots' },
+    h('ol', { class: 'w-bot-list' }, ...rows),
+    note(es
+      ? 'Voltaire y Kemonito corren en Termux. Esta app no puede consultar el teléfono desde aquí.'
+      : 'Voltaire and Kemonito run on Termux. This app cannot reach the phone from here.')));
+  return { destroy() {} };
+}
+const MOUNTS = { audio:mountAudio, sky: mountSky, recent: mountRecentlyPlayed, currency: mountCurrency, mud: mountMud, calendar: mountCalendar, loot: mountLoot, stats: mountStats, feed: mountFeed, clock: mountClock, phrase: mountPhrase, games: mountGames, bots: mountBots };
 
 export function mountWidget(id, el, ctx) {
   const mount = MOUNTS[id];

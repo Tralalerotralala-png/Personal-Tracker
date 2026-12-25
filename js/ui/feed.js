@@ -3,11 +3,12 @@
 // and RSS/Atom feed links (which may need a proxy, explained in the form).
 import { h, replace, toast, openSheet, confirmDialog } from './dom.js';
 import { timeAgo, plural } from './format.js';
-import { ADAPTERS, ADDABLE_KINDS, FeedError } from '../feed/sources.js';
+import { ADAPTERS, ADDABLE_KINDS, FeedError, normalizeFeedProxy } from '../feed/sources.js';
+import { safeUrl } from '../feed/parse.js';
 import { parseKeywordText } from '../feed/service.js';
 import {articleKey, readingIndex, updateReading, savedHeadlines} from '../feed/reading.js';
 import {parseOpml,serializeOpml} from '../feed/opml.js';
-import {uuid} from '../data/util.js';
+import {uuid, readFileText} from '../data/util.js';
 
 const KIND_LABEL = { rss: 'News feed', atom: 'News feed', bluesky: 'Bluesky', mastodon: 'Mastodon', x: 'X' };
 
@@ -97,14 +98,15 @@ export function createFeedView({ store, feed, proxySuggestion }) {
     const list = items.length
       ? h('ul',{class:'feed-list'},items.map(it=>{
         const record=readIndex[articleKey(it)]||{};
+        const href=safeUrl(it.link);
         return h('li',{class:`feed-item${it.matched?.length?' hit':''}${record.read?' feed-read':''}`,tabindex:'-1','data-feed-index':String(items.indexOf(it))},
           h('div',{class:'feed-meta'},
             h('span',{class:'feed-src'},it.source_name||it.source||''),
             it.author&&it.kind!=='bluesky'&&it.kind!=='mastodon'?h('span',{},it.author):null,
             h('span',{},timeAgo(it.published)),
             h('span',{class:'feed-read-state'},record.read?'Read':'Unread')),
-          it.link
-            ? h('a',{class:'feed-title',href:it.link,target:'_blank',rel:'noopener noreferrer',onclick:()=>{setReading(it,{read:true}).catch(()=>{});}},highlight(it.title,state.keywords))
+          href
+            ? h('a',{class:'feed-title',href,target:'_blank',rel:'noopener noreferrer',onclick:()=>{setReading(it,{read:true}).catch(()=>{});}},highlight(it.title,state.keywords))
             : h('span',{class:'feed-title'},highlight(it.title,state.keywords)),
           it.summary&&!it.savedSnapshot?h('p',{class:'feed-summary'},highlight(it.summary,state.keywords)):null,
           h('div',{class:'feed-article-actions'},
@@ -181,7 +183,7 @@ export async function openSourcesSheet({ store, feed, proxySuggestion, startAddi
     const opmlFile=h('input',{type:'file',accept:'.opml,.xml,text/xml','aria-label':'Import OPML subscriptions',onchange:async event=>{
       const file=event.target.files?.[0];if(!file)return;
       try{
-       const imports=parseOpml(await file.text()),existing=new Set(sources.map(s=>s.kind+'|'+s.url.toLowerCase()));let added=0;
+       const imports=parseOpml(await readFileText(file, undefined, 'OPML file')),existing=new Set(sources.map(s=>s.kind+'|'+s.url.toLowerCase()));let added=0;
        for(const source of imports){const key=source.kind+'|'+source.url.toLowerCase();if(existing.has(key))continue;existing.add(key);
         await store.upsert('news_sources',{id:uuid(),...source,enabled:true,sort_order:sources.length+added});added++;}
        await feed.refresh();toast(`Imported ${added} feed${added===1?'':'s'}`);build(false);
@@ -207,10 +209,15 @@ export async function openSourcesSheet({ store, feed, proxySuggestion, startAddi
     const proxyInput = h('input', { type: 'text', id: 'fd-proxy', value: proxy, placeholder: 'https://your-proxy.example/get?url={url}', autocomplete: 'off', spellcheck: 'false' });
     const proxyBlock = h('section', { class: 'set-block' },
       h('h3', {}, 'Feed proxy (optional)'),
-      h('p', { class: 'hint' }, 'Most news sites do not allow a web page to read their feed directly. If a news feed fails with that message, set up the small proxy described in the README (supabase/functions/feed-proxy) and put its address here, with {url} where the feed address goes. Bluesky and Mastodon do not need it.'),
+      h('p', { class: 'hint' }, 'Most news sites do not allow a web page to read their feed directly. If a news feed fails with that message, set up the small proxy described in the README (supabase/functions/feed-proxy) and put its address here, with {url} where the feed address goes. Sign-in tokens are sent only when that address is on your Supabase project. Bluesky and Mastodon do not need a proxy.'),
       h('label', { for: 'fd-proxy', class: 'visually-hidden' }, 'Feed proxy address'), proxyInput,
       h('div', { class: 'inline-actions' },
-        h('button', { class: 'btn small', type: 'button', onclick: async () => { await store.setSetting('feed_proxy', proxyInput.value.trim()); toast('Proxy saved'); } }, 'Save proxy'),
+        h('button', { class: 'btn small', type: 'button', onclick: async () => {
+          try {
+            await store.setSetting('feed_proxy', normalizeFeedProxy(proxyInput.value));
+            toast('Proxy saved');
+          } catch (err) { toast(err.message); }
+        } }, 'Save proxy'),
         proxySuggestion ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => { proxyInput.value = proxySuggestion; } }, 'Use my Supabase address') : null));
 
     replace(body,

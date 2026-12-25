@@ -137,8 +137,9 @@ test('desktop placements survive and mobile gets a complete dense widget layout'
   assert.equal(await upgradeLayouts(store), true);
   const desktop = await loadLayout(store,'desktop');
   const mobile = await loadLayout(store,'mobile');
-  assert.deepEqual(desktop.filter(x=>!['phrase','currency'].includes(x.id)), priorDesktop.filter(x=>x.id!=='clock'));
-  assert.deepEqual(mobile.map(x=>x.id), ['mud','calendar','phrase','loot','stats','currency','sky','recent','games','feed']);
+  assert.equal(desktop[0]?.id, 'bots');
+  assert.deepEqual(desktop.filter(x=>!['phrase','currency','bots'].includes(x.id)).map(x=>x.id), priorDesktop.filter(x=>x.id!=='clock').map(x=>x.id));
+  assert.deepEqual(mobile.map(x=>x.id), ['bots','mud','calendar','phrase','loot','stats','currency','sky','recent','games','feed']);
   assert.ok(mobile.every(x=>x.x===0 && x.w===12));
   assert.equal(mobile[0].y,0);
   for (let i=1;i<mobile.length;i++) assert.equal(mobile[i].y,mobile[i-1].y+mobile[i-1].h);
@@ -149,7 +150,7 @@ test('desktop placements survive and mobile gets a complete dense widget layout'
   assert.deepEqual(await loadLayout(store,'wallpaper'), priorWallpaper);
   for (const entries of [desktop,mobile]) for (let i=0;i<entries.length;i++) for (let j=i+1;j<entries.length;j++) assert.equal(overlaps(entries[i],entries[j]), false);
   assert.deepEqual(WIDGET_DEFS.phrase.route, null);
-  assert.equal(await store.getSetting('layout_version'), 6);
+  assert.equal(await store.getSetting('layout_version'), 7);
   // Removing the widget after migration stays removed.
   await store.upsert('widget_layout',{profile:'desktop',layout:priorDesktop});
   assert.equal(await upgradeLayouts(store), false);

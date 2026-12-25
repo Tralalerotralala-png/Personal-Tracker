@@ -171,6 +171,24 @@ return map;
 }
 Object.assign(__exports, { keyOf, todayKeyLocal, parseKey, addDaysKey, weekdayOfKey, daysBetweenKeys, parseRRule, buildRRule, describeRRule, excludeOccurrence, excludeThrough, excludeFrom, startParts, occurrencesOf, groupByDay });
 });
+__define("js/data/bots.js", function (__require, __exports) {
+"use strict";
+
+const PINNED_BOT_IDS = ['voltaire', 'kemonito'];
+const TRACKED_BOTS = [
+{ id: 'voltaire', name: 'Voltaire', kind: 'WhatsApp', host: 'Termux' },
+{ id: 'kemonito', name: 'Kemonito', kind: 'Discord', host: 'Termux' },
+];
+function orderedBots(list = TRACKED_BOTS) {
+const rows = Array.isArray(list) ? list.filter((bot) => bot && typeof bot.id === 'string') : [];
+const rank = (id) => {
+const index = PINNED_BOT_IDS.indexOf(id);
+return index < 0 ? PINNED_BOT_IDS.length : index;
+};
+return rows.slice().sort((a, b) => rank(a.id) - rank(b.id) || String(a.name || a.id).localeCompare(String(b.name || b.id)));
+}
+Object.assign(__exports, { PINNED_BOT_IDS, TRACKED_BOTS, orderedBots });
+});
 __define("js/data/cover-storage.js", function (__require, __exports) {
 "use strict";
 const { uuid } = __require("js/data/util.js");
@@ -322,25 +340,27 @@ ui: { theme: 'dark', scanlines: true, icon_style: 'classic' },
 };
 const DEFAULT_LAYOUTS = {
 desktop: [
-{ id: 'mud',      x: 0, y: 0, w: 8, h: 4 },
-{ id: 'calendar', x: 8, y: 0, w: 4, h: 6 },
-{ id: 'loot',     x: 0, y: 4, w: 4, h: 3 },
-{ id: 'stats',    x: 4, y: 4, w: 4, h: 2 },
-{ id: 'feed',     x: 8, y: 6, w: 4, h: 4 },
-{ id: 'phrase',   x: 0, y: 10, w: 8, h: 4 },
-{ id: 'currency', x: 8, y: 10, w: 4, h: 4 },
+{ id: 'bots',     x: 0, y: 0, w: 12, h: 3 },
+{ id: 'mud',      x: 0, y: 3, w: 8, h: 4 },
+{ id: 'calendar', x: 8, y: 3, w: 4, h: 6 },
+{ id: 'loot',     x: 0, y: 7, w: 4, h: 3 },
+{ id: 'stats',    x: 4, y: 7, w: 4, h: 2 },
+{ id: 'feed',     x: 8, y: 9, w: 4, h: 4 },
+{ id: 'phrase',   x: 0, y: 13, w: 8, h: 4 },
+{ id: 'currency', x: 8, y: 13, w: 4, h: 4 },
 ],
 mobile: [
-{ id: 'mud', x: 0, y: 0, w: 12, h: 4 },
-{ id: 'calendar', x: 0, y: 4, w: 12, h: 4 },
-{ id: 'phrase', x: 0, y: 8, w: 12, h: 4 },
-{ id: 'loot', x: 0, y: 12, w: 12, h: 3 },
-{ id: 'stats', x: 0, y: 15, w: 12, h: 1 },
-{ id: 'currency', x: 0, y: 16, w: 12, h: 4 },
-{ id: 'sky', x: 0, y: 20, w: 12, h: 3 },
-{ id: 'recent', x: 0, y: 23, w: 12, h: 3 },
-{ id: 'games', x: 0, y: 26, w: 12, h: 3 },
-{ id: 'feed', x: 0, y: 29, w: 12, h: 4 },
+{ id: 'bots', x: 0, y: 0, w: 12, h: 3 },
+{ id: 'mud', x: 0, y: 3, w: 12, h: 4 },
+{ id: 'calendar', x: 0, y: 7, w: 12, h: 4 },
+{ id: 'phrase', x: 0, y: 11, w: 12, h: 4 },
+{ id: 'loot', x: 0, y: 15, w: 12, h: 3 },
+{ id: 'stats', x: 0, y: 18, w: 12, h: 1 },
+{ id: 'currency', x: 0, y: 19, w: 12, h: 4 },
+{ id: 'sky', x: 0, y: 23, w: 12, h: 3 },
+{ id: 'recent', x: 0, y: 26, w: 12, h: 3 },
+{ id: 'games', x: 0, y: 29, w: 12, h: 3 },
+{ id: 'feed', x: 0, y: 32, w: 12, h: 4 },
 ],
 wallpaper: [
 { id: 'mud',      x: 0, y: 0, w: 7, h: 4 },
@@ -350,7 +370,7 @@ wallpaper: [
 { id: 'clock',    x: 0, y: 6, w: 4, h: 2 },
 ],
 };
-const LAYOUT_VERSION = 6;
+const LAYOUT_VERSION = 7;
 async function upgradeLayouts(store) {
 const version = await store.getSetting('layout_version', 0);
 if (version >= LAYOUT_VERSION) return false;
@@ -398,6 +418,20 @@ y += h;
 return item;
 });
 await store.upsert('widget_layout', { profile: 'mobile', layout: dense });
+}
+if (version < 7) {
+for (const profile of ['desktop', 'mobile']) {
+const row = await store.get('widget_layout', profile);
+const bounds = { cols: PROFILES[profile].cols, rows: PROFILES[profile].rows };
+const current = normalizeLayout(row?.layout, WIDGET_DEFS, bounds);
+if (!current.length || current.some((item) => item.id === 'bots')) continue;
+const height = WIDGET_DEFS.bots.defaultH;
+const shifted = current.map((item) => ({ ...item, y: item.y + height }));
+const pinned = [{ id: 'bots', x: 0, y: 0, w: bounds.cols, h: height }, ...shifted];
+const fits = pinned.every((item) => item.y + item.h <= 60);
+const next = fits ? pinned : addItem(current, 'bots', WIDGET_DEFS.bots, bounds);
+if (next) await store.upsert('widget_layout', { profile, layout: next });
+}
 }
 await store.setSetting('layout_version', LAYOUT_VERSION);
 return true;
@@ -600,7 +634,29 @@ const t = clock();
 if (prev && t <= prev) return new Date(parseTs(prev).getTime() + 1).toISOString();
 return t;
 }
-Object.assign(__exports, { uuid, nowIso, parseTs, toIso, chunks, clone, nextTimestamp });
+const UNTRUSTED_TEXT_LIMIT = 2 * 1024 * 1024;
+function assertTextLimit(size, maxBytes = UNTRUSTED_TEXT_LIMIT, label = 'File') {
+if (!Number.isFinite(size) || size < 0 || size > maxBytes) {
+throw new Error(`${label} is too large to read safely.`);
+}
+}
+async function readFileText(file, maxBytes = UNTRUSTED_TEXT_LIMIT, label = 'File') {
+assertTextLimit(file?.size, maxBytes, label);
+return file.text();
+}
+async function readResponseText(res, maxBytes = UNTRUSTED_TEXT_LIMIT) {
+const header = Number(res?.headers?.get?.('content-length'));
+if (Number.isFinite(header) && header > maxBytes) throw new Error('That response is too large to read safely.');
+if (typeof res?.arrayBuffer === 'function') {
+const buf = await res.arrayBuffer();
+if (buf.byteLength > maxBytes) throw new Error('That response is too large to read safely.');
+return new TextDecoder().decode(buf);
+}
+const text = await res.text();
+assertTextLimit(new TextEncoder().encode(text).length, maxBytes, 'Response');
+return text;
+}
+Object.assign(__exports, { uuid, nowIso, parseTs, toIso, chunks, clone, nextTimestamp, UNTRUSTED_TEXT_LIMIT, assertTextLimit, readFileText, readResponseText });
 });
 __define("js/feed/parse.js", function (__require, __exports) {
 "use strict";
@@ -734,6 +790,7 @@ Object.assign(__exports, { READING_KEY, articleKey, readingIndex, updateReading,
 __define("js/feed/service.js", function (__require, __exports) {
 "use strict";
 const { fetchSource, fetchSourceResult } = __require("js/feed/sources.js");
+const { safeUrl } = __require("js/feed/parse.js");
 const MAX_ITEMS = 150;
 const MAX_PER_SOURCE = 40;
 const CONCURRENCY = 4;
@@ -750,10 +807,11 @@ function mergeItems(lists, keywords = []) {
 const seen = new Set();
 const out = [];
 for (const item of lists.flat()) {
-const keys = [item.link ? `l|${item.link}` : null, `s|${item.source_id}|${item.id}`].filter(Boolean);
+const link = safeUrl(item.link);
+const keys = [link ? `l|${link}` : null, `s|${item.source_id}|${item.id}`].filter(Boolean);
 if (keys.some((k) => seen.has(k))) continue;
 keys.forEach((k) => seen.add(k));
-out.push({ ...item, matched: matchKeywords(item, keywords) });
+out.push({ ...item, link, matched: matchKeywords(item, keywords) });
 }
 out.sort((a, b) => {
 if (a.published && b.published) return b.published.localeCompare(a.published);
@@ -893,11 +951,32 @@ Object.assign(__exports, { matchKeywords, parseKeywordText, mergeItems, createFe
 __define("js/feed/sources.js", function (__require, __exports) {
 "use strict";
 const { parseFeed, stripHtml, safeUrl } = __require("js/feed/parse.js");
+const { readResponseText } = __require("js/data/util.js");
 class FeedError extends Error {
 constructor(message, kind) { super(message); this.name = 'FeedError'; this.kind = kind; }
 }
 const truncate = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}...` : s);
 const firstLine = (text, n = 140) => truncate(String(text).split('\n').find((l) => l.trim()) ?? '', n);
+const localHttpHost = (hostname) => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname);
+function normalizeFeedProxy(proxy) {
+const raw = String(proxy ?? '').trim();
+if (!raw) return '';
+let parsed;
+try { parsed = new URL(raw.replaceAll('{url}', 'https://example.test/feed')); }
+catch { throw new FeedError('Enter a full proxy address starting with https://', 'input'); }
+if (parsed.username || parsed.password) throw new FeedError('Proxy addresses cannot include a username or password.', 'input');
+if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && localHttpHost(parsed.hostname))) {
+throw new FeedError('Enter a full proxy address starting with https://', 'input');
+}
+return raw;
+}
+function feedProxyAuthHeaders({ proxyUrl, supabaseUrl, session, anonKey } = {}) {
+if (!session?.access_token || !anonKey || !supabaseUrl || !proxyUrl) return {};
+try {
+if (new URL(proxyUrl).origin !== new URL(supabaseUrl).origin) return {};
+} catch { return {}; }
+return { Authorization: `Bearer ${session.access_token}`, apikey: anonKey };
+}
 async function request(url, { fetchImpl, headers, timeoutMs = 15000 }) {
 const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
 const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
@@ -917,16 +996,22 @@ if (!proxy) {
 throw new FeedError('This site does not let a web page read its feed directly. Add a feed proxy in the Feed settings, or use a Bluesky or Mastodon source.', 'blocked');
 }
 try {
-const target=new URL(proxy.replace('{url}', encodeURIComponent(url)));
+const safeProxy = normalizeFeedProxy(proxy);
+const target=new URL(safeProxy.replace('{url}', encodeURIComponent(url)));
 for(const [k,v] of Object.entries(condition))target.searchParams.set(k,v);
-res = await request(target.href, { fetchImpl, headers: { ...(proxyHeaders ? await proxyHeaders() : {}), ...condition } });
-} catch {
+res = await request(target.href, { fetchImpl, headers: { ...(proxyHeaders ? await proxyHeaders(target.href) : {}), ...condition } });
+} catch (err) {
+if (err instanceof FeedError) throw err;
 throw new FeedError('Could not reach the feed, or the feed proxy.', 'network');
 }
 }
 if(res.status===304)return {notModified:true,etag:res.headers?.get?.('ETag')||validators.etag||null,lastModified:res.headers?.get?.('Last-Modified')||validators.lastModified||null,text:''};
 if (!res.ok) throw new FeedError(`The feed answered with an error (${res.status}).`, 'api');
-return {notModified:false,etag:res.headers?.get?.('ETag')||null,lastModified:res.headers?.get?.('Last-Modified')||null,text:await res.text()};
+try {
+return {notModified:false,etag:res.headers?.get?.('ETag')||null,lastModified:res.headers?.get?.('Last-Modified')||null,text:await readResponseText(res)};
+} catch (err) {
+throw new FeedError(err.message || 'That feed is too large.', 'format');
+}
 }
 async function fetchText(url,options={}){return (await fetchFeedResponse(url,options)).text;}
 async function fetchJson(url, ctx) {
@@ -935,7 +1020,11 @@ try { res = await request(url, { fetchImpl: ctx.fetchImpl, headers: { Accept: 'a
 catch { throw new FeedError('Could not reach the service. Check your connection.', 'network'); }
 if (res.status === 404) throw new FeedError('Not found. Check the name or address.', 'input');
 if (!res.ok) throw new FeedError(`The service answered with an error (${res.status}).`, 'api');
-try { return await res.json(); } catch { throw new FeedError('The service sent something unreadable.', 'format'); }
+try { return JSON.parse(await readResponseText(res)); } catch (err) {
+if (err instanceof FeedError) throw err;
+if (/too large/i.test(err?.message || '')) throw new FeedError(err.message, 'format');
+throw new FeedError('The service sent something unreadable.', 'format');
+}
 }
 const rss = {
 label: 'News feed (RSS or Atom link)',
@@ -1057,7 +1146,7 @@ else items=[];
 }else items=await adapter.fetch(source,{fetchImpl:globalThis.fetch,...ctx});
 return {items:items.map((it)=>({...it,source_id:source.id??null,source_name:source.name,kind:source.kind})),...metadata};
 }
-Object.assign(__exports, { FeedError, fetchFeedResponse, fetchText, normalizeBlueskyInput, normalizeMastodonInput, ADAPTERS, ADDABLE_KINDS, fetchSource, fetchSourceResult });
+Object.assign(__exports, { FeedError, normalizeFeedProxy, feedProxyAuthHeaders, fetchFeedResponse, fetchText, normalizeBlueskyInput, normalizeMastodonInput, ADAPTERS, ADDABLE_KINDS, fetchSource, fetchSourceResult });
 });
 __define("js/ui/clock-ribbon.js", function (__require, __exports) {
 "use strict";
@@ -3051,7 +3140,7 @@ const pairs = [
 ['English','English'],['Español','Español'],['Save','Guardar'],['Cancel','Cancelar'],
 ['Add','Agregar'],['Delete','Eliminar'],['Search','Buscar'],['Close','Cerrar'],
 ['Synced','Sincronizado'],['Syncing','Sincronizando'],['Offline','Sin conexión'],['Ready','Listo'],
-['Coming up','Próximos eventos'],['Headlines','Noticias principales'],['Pack stats','Estadísticas de la mochila'],
+['Coming up','Próximos eventos'],['Headlines','Noticias principales'],['Pack stats','Estadísticas de la mochila'],['Bots','Bots'],
 ['Clock and date','Reloj y fecha'],['Loot and lost quests','Hallazgos y objetos perdidos'],
 ['Good morning','Buenos días'],['Good afternoon','Buenas tardes'],['Good evening','Buenas noches'],
 ['Your dashboard at a glance','Tu resumen del día'],['Nothing planned this week.','No hay eventos programados esta semana.'],
@@ -6091,6 +6180,7 @@ sky:      { title:'Sky events', minW:3,minH:2,defaultW:4,defaultH:3, route:'mud'
 recent:   { title: 'Recently played', minW:3, minH:2, defaultW:4, defaultH:3, route:'library' },
 games:    { title: 'Currently playing', minW: 3, minH: 2, defaultW: 4, defaultH: 3, route: 'library' },
 phrase:   { title: 'Phrase of the day',     minW: 4, minH: 3, defaultW: 8, defaultH: 4, route: null },
+bots:     { title: 'Bots',                  minW: 3, minH: 2, defaultW: 12, defaultH: 3, route: null },
 };
 const WIDGET_IDS = Object.keys(WIDGET_DEFS);
 const PROFILES = {
@@ -6355,6 +6445,7 @@ const { upcomingSkyEvents, skyEventOnDate, skyEventIconSvg, loadCalculatedSkyEve
 const { skyLighting } = __require("js/weather/environment.js");
 const { language, t } = __require("js/ui/language.js");
 const { createPhraseOfDay, phraseDateKey, openPhraseHistory } = __require("js/ui/daily-phrases.js");
+const { orderedBots } = __require("js/data/bots.js");
 const { buildDayClockSlots, classifyHourCondition, createClockRibbon } = __require("js/ui/clock-ribbon.js");
 function live(render, subscribe) {
 let dead = false, queued = false, running = false, dirty = false;
@@ -6800,7 +6891,20 @@ const timer=setInterval(()=>{if(!document.hidden)inst.refresh();},5*60_000);
 return {destroy(){dead=true;clearInterval(timer);fit.destroy();inst.destroy();},refresh:inst.refresh};
 }
 function mountAudio(el,{audioPlayer,interactive}){if(!audioPlayer||!interactive){replace(el,note(t('Music and radio player · available in the Tracker app.')));return {destroy(){}};}return audioPlayer.mount(el);}
-const MOUNTS = { audio:mountAudio, sky: mountSky, recent: mountRecentlyPlayed, currency: mountCurrency, mud: mountMud, calendar: mountCalendar, loot: mountLoot, stats: mountStats, feed: mountFeed, clock: mountClock, phrase: mountPhrase, games: mountGames };
+function mountBots(el) {
+const es = language() === 'es';
+const rows = orderedBots().map((bot) => h('li', { class: 'w-bot', dataset: { bot: bot.id } },
+h('strong', {}, bot.name),
+h('small', {}, `${bot.kind} · ${bot.host}`),
+h('span', { class: 'w-bot-status' }, es ? 'Estado en vivo: se necesita el teléfono' : 'Live status needs the phone')));
+replace(el, h('div', { class: 'w-bots' },
+h('ol', { class: 'w-bot-list' }, ...rows),
+note(es
+? 'Voltaire y Kemonito corren en Termux. Esta app no puede consultar el teléfono desde aquí.'
+: 'Voltaire and Kemonito run on Termux. This app cannot reach the phone from here.')));
+return { destroy() {} };
+}
+const MOUNTS = { audio:mountAudio, sky: mountSky, recent: mountRecentlyPlayed, currency: mountCurrency, mud: mountMud, calendar: mountCalendar, loot: mountLoot, stats: mountStats, feed: mountFeed, clock: mountClock, phrase: mountPhrase, games: mountGames, bots: mountBots };
 function mountWidget(id, el, ctx) {
 const mount = MOUNTS[id];
 if (!mount) { replace(el, note(`Unknown widget: ${id}`)); return { destroy() {} }; }

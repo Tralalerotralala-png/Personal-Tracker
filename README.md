@@ -4,7 +4,8 @@ Offline-first, single-owner web dashboard built with vanilla JavaScript, CSS, an
 
 ## Features
 
-- **Dashboard:** Configurable widget grid, themes, per-module tab visibility toggles, and optional Classic pixel, Kubai layered, or minimal navigation and dashboard icons.
+- **Dashboard:** Configurable widget grid, themes, per-module tab visibility toggles, and optional Classic pixel, Kubai layered, or minimal navigation and dashboard icons. The Overview bot list keeps Voltaire and Kemonito at the top.
+
 - **Inventory & Media Library:** Track items, low-stock restock list, printable deep-linked box labels (`#inventory?place=<id>`), photos, games, books, films, albums, and optional cloud-backed audio or game saves.
 - **Calendar & Tracking:** Recurring events, ICS import, reminders, habit strength scoring, medication schedules, currency-isolated budgets & rules, notes, and a v4 passphrase-encrypted journal.
 - **Weather, Feed & Clock:** Color-coded 24h weather clock, 5-segment EPA AQI meter (full view + Weather widget) & NWP model selector, OPML 2.0 + conditional ETag feeds, and `.tar.gz` compressed portable backups.
@@ -33,8 +34,8 @@ Open `http://localhost:8080`.
 Requires Node.js 22+:
 
 ```bash
-npm test                     # Run the full Node test suite (28 test files)
-npm run build:wallpaper      # Rebuild wallpaper/ assets (< 375 KiB bundle)
+npm test                     # Run 10 consolidated domain test suites
+npm run build:wallpaper      # Rebuild wallpaper/ assets (< 380 KiB bundle)
 npm run verify               # Run test suite and verify wallpaper build
 ```
 

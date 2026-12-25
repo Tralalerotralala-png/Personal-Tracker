@@ -318,11 +318,31 @@ export async function findLibraryArtwork(rows,kind,fetcher=fetch,artworkCache=se
   for(const row of done){
    const url=results.get(row)||'';
    results.set(row,url);
-   if(url||!options.retryMisses)artworkCache.remember(artworkCacheKey(row,kind),url);
+   if(options.cacheResults!==false&&(url||!options.retryMisses))artworkCache.remember(artworkCacheKey(row,kind),url);
   }
   await artworkCache.flush();
   return results;
  }
+}
+
+// Collect options without choosing or saving a cover for the user.
+export async function findCoverCandidates(row,kind,{fetcher=fetch,artworkCache,stopped=()=>false}={}){
+ const urls=new Set();
+ let failed=false;
+ await findLibraryArtwork([row],kind,async(...args)=>{
+  try{
+   const response=await fetcher(...args);
+   if(!response.ok)failed=true;
+   return response;
+  }catch(error){failed=true;throw error;}
+ },artworkCache,{
+  stopped,retryMisses:true,cacheResults:false,
+  accept(_,url){
+   if(url!==row.cover&&/^https:\/\/[^\s]+$/i.test(url))urls.add(url);
+   return urls.size>=6;
+  }
+ });
+ return {urls:[...urls],failed};
 }
 
 // Save the payload before linking it and clearing the repair marker. Reject

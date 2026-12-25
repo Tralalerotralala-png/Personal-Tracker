@@ -42,25 +42,27 @@ export const DEFAULT_SETTINGS = {
 // Starting layouts on the 12-column grid ({id, x, y, w, h}); see js/widgets/defs.js.
 export const DEFAULT_LAYOUTS = {
   desktop: [
-    { id: 'mud',      x: 0, y: 0, w: 8, h: 4 },
-    { id: 'calendar', x: 8, y: 0, w: 4, h: 6 },
-    { id: 'loot',     x: 0, y: 4, w: 4, h: 3 },
-    { id: 'stats',    x: 4, y: 4, w: 4, h: 2 },
-    { id: 'feed',     x: 8, y: 6, w: 4, h: 4 },
-    { id: 'phrase',   x: 0, y: 10, w: 8, h: 4 },
-    { id: 'currency', x: 8, y: 10, w: 4, h: 4 },
+    { id: 'bots',     x: 0, y: 0, w: 12, h: 3 },
+    { id: 'mud',      x: 0, y: 3, w: 8, h: 4 },
+    { id: 'calendar', x: 8, y: 3, w: 4, h: 6 },
+    { id: 'loot',     x: 0, y: 7, w: 4, h: 3 },
+    { id: 'stats',    x: 4, y: 7, w: 4, h: 2 },
+    { id: 'feed',     x: 8, y: 9, w: 4, h: 4 },
+    { id: 'phrase',   x: 0, y: 13, w: 8, h: 4 },
+    { id: 'currency', x: 8, y: 13, w: 4, h: 4 },
   ],
   mobile: [
-    { id: 'mud', x: 0, y: 0, w: 12, h: 4 },
-    { id: 'calendar', x: 0, y: 4, w: 12, h: 4 },
-    { id: 'phrase', x: 0, y: 8, w: 12, h: 4 },
-    { id: 'loot', x: 0, y: 12, w: 12, h: 3 },
-    { id: 'stats', x: 0, y: 15, w: 12, h: 1 },
-    { id: 'currency', x: 0, y: 16, w: 12, h: 4 },
-    { id: 'sky', x: 0, y: 20, w: 12, h: 3 },
-    { id: 'recent', x: 0, y: 23, w: 12, h: 3 },
-    { id: 'games', x: 0, y: 26, w: 12, h: 3 },
-    { id: 'feed', x: 0, y: 29, w: 12, h: 4 },
+    { id: 'bots', x: 0, y: 0, w: 12, h: 3 },
+    { id: 'mud', x: 0, y: 3, w: 12, h: 4 },
+    { id: 'calendar', x: 0, y: 7, w: 12, h: 4 },
+    { id: 'phrase', x: 0, y: 11, w: 12, h: 4 },
+    { id: 'loot', x: 0, y: 15, w: 12, h: 3 },
+    { id: 'stats', x: 0, y: 18, w: 12, h: 1 },
+    { id: 'currency', x: 0, y: 19, w: 12, h: 4 },
+    { id: 'sky', x: 0, y: 23, w: 12, h: 3 },
+    { id: 'recent', x: 0, y: 26, w: 12, h: 3 },
+    { id: 'games', x: 0, y: 29, w: 12, h: 3 },
+    { id: 'feed', x: 0, y: 32, w: 12, h: 4 },
   ],
   wallpaper: [
     { id: 'mud',      x: 0, y: 0, w: 7, h: 4 },
@@ -71,7 +73,7 @@ export const DEFAULT_LAYOUTS = {
   ],
 };
 
-const LAYOUT_VERSION = 6;
+const LAYOUT_VERSION = 7;
 
 // Migrations only run after cloud sync. Existing widget positions and custom
 // layouts are preserved, and a newly introduced widget is added once. Removing
@@ -128,6 +130,21 @@ export async function upgradeLayouts(store) {
       return item;
     });
     await store.upsert('widget_layout', { profile: 'mobile', layout: dense });
+  }
+  if (version < 7) {
+    // Pin the Termux bot list to the top of Overview once. Later removals stay removed.
+    for (const profile of ['desktop', 'mobile']) {
+      const row = await store.get('widget_layout', profile);
+      const bounds = { cols: PROFILES[profile].cols, rows: PROFILES[profile].rows };
+      const current = normalizeLayout(row?.layout, WIDGET_DEFS, bounds);
+      if (!current.length || current.some((item) => item.id === 'bots')) continue;
+      const height = WIDGET_DEFS.bots.defaultH;
+      const shifted = current.map((item) => ({ ...item, y: item.y + height }));
+      const pinned = [{ id: 'bots', x: 0, y: 0, w: bounds.cols, h: height }, ...shifted];
+      const fits = pinned.every((item) => item.y + item.h <= 60);
+      const next = fits ? pinned : addItem(current, 'bots', WIDGET_DEFS.bots, bounds);
+      if (next) await store.upsert('widget_layout', { profile, layout: next });
+    }
   }
   await store.setSetting('layout_version', LAYOUT_VERSION);
   return true;
