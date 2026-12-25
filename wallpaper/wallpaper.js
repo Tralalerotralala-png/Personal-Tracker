@@ -171,6 +171,24 @@ return map;
 }
 Object.assign(__exports, { keyOf, todayKeyLocal, parseKey, addDaysKey, weekdayOfKey, daysBetweenKeys, parseRRule, buildRRule, describeRRule, excludeOccurrence, excludeThrough, excludeFrom, startParts, occurrencesOf, groupByDay });
 });
+__define("js/data/bots.js", function (__require, __exports) {
+"use strict";
+
+const PINNED_BOT_IDS = ['voltaire', 'kemonito'];
+const TRACKED_BOTS = [
+{ id: 'voltaire', name: 'Voltaire', kind: 'WhatsApp', host: 'Termux' },
+{ id: 'kemonito', name: 'Kemonito', kind: 'Discord', host: 'Termux' },
+];
+function orderedBots(list = TRACKED_BOTS) {
+const rows = Array.isArray(list) ? list.filter((bot) => bot && typeof bot.id === 'string') : [];
+const rank = (id) => {
+const index = PINNED_BOT_IDS.indexOf(id);
+return index < 0 ? PINNED_BOT_IDS.length : index;
+};
+return rows.slice().sort((a, b) => rank(a.id) - rank(b.id) || String(a.name || a.id).localeCompare(String(b.name || b.id)));
+}
+Object.assign(__exports, { PINNED_BOT_IDS, TRACKED_BOTS, orderedBots });
+});
 __define("js/data/cover-storage.js", function (__require, __exports) {
 "use strict";
 const { uuid } = __require("js/data/util.js");
@@ -322,25 +340,27 @@ ui: { theme: 'dark', scanlines: true, icon_style: 'classic' },
 };
 const DEFAULT_LAYOUTS = {
 desktop: [
-{ id: 'mud',      x: 0, y: 0, w: 8, h: 4 },
-{ id: 'calendar', x: 8, y: 0, w: 4, h: 6 },
-{ id: 'loot',     x: 0, y: 4, w: 4, h: 3 },
-{ id: 'stats',    x: 4, y: 4, w: 4, h: 2 },
-{ id: 'feed',     x: 8, y: 6, w: 4, h: 4 },
-{ id: 'phrase',   x: 0, y: 10, w: 8, h: 4 },
-{ id: 'currency', x: 8, y: 10, w: 4, h: 4 },
+{ id: 'bots',     x: 0, y: 0, w: 12, h: 3 },
+{ id: 'mud',      x: 0, y: 3, w: 8, h: 4 },
+{ id: 'calendar', x: 8, y: 3, w: 4, h: 6 },
+{ id: 'loot',     x: 0, y: 7, w: 4, h: 3 },
+{ id: 'stats',    x: 4, y: 7, w: 4, h: 2 },
+{ id: 'feed',     x: 8, y: 9, w: 4, h: 4 },
+{ id: 'phrase',   x: 0, y: 13, w: 8, h: 4 },
+{ id: 'currency', x: 8, y: 13, w: 4, h: 4 },
 ],
 mobile: [
-{ id: 'mud', x: 0, y: 0, w: 12, h: 4 },
-{ id: 'calendar', x: 0, y: 4, w: 12, h: 4 },
-{ id: 'phrase', x: 0, y: 8, w: 12, h: 4 },
-{ id: 'loot', x: 0, y: 12, w: 12, h: 3 },
-{ id: 'stats', x: 0, y: 15, w: 12, h: 1 },
-{ id: 'currency', x: 0, y: 16, w: 12, h: 4 },
-{ id: 'sky', x: 0, y: 20, w: 12, h: 3 },
-{ id: 'recent', x: 0, y: 23, w: 12, h: 3 },
-{ id: 'games', x: 0, y: 26, w: 12, h: 3 },
-{ id: 'feed', x: 0, y: 29, w: 12, h: 4 },
+{ id: 'bots', x: 0, y: 0, w: 12, h: 3 },
+{ id: 'mud', x: 0, y: 3, w: 12, h: 4 },
+{ id: 'calendar', x: 0, y: 7, w: 12, h: 4 },
+{ id: 'phrase', x: 0, y: 11, w: 12, h: 4 },
+{ id: 'loot', x: 0, y: 15, w: 12, h: 3 },
+{ id: 'stats', x: 0, y: 18, w: 12, h: 1 },
+{ id: 'currency', x: 0, y: 19, w: 12, h: 4 },
+{ id: 'sky', x: 0, y: 23, w: 12, h: 3 },
+{ id: 'recent', x: 0, y: 26, w: 12, h: 3 },
+{ id: 'games', x: 0, y: 29, w: 12, h: 3 },
+{ id: 'feed', x: 0, y: 32, w: 12, h: 4 },
 ],
 wallpaper: [
 { id: 'mud',      x: 0, y: 0, w: 7, h: 4 },
@@ -350,7 +370,7 @@ wallpaper: [
 { id: 'clock',    x: 0, y: 6, w: 4, h: 2 },
 ],
 };
-const LAYOUT_VERSION = 6;
+const LAYOUT_VERSION = 7;
 async function upgradeLayouts(store) {
 const version = await store.getSetting('layout_version', 0);
 if (version >= LAYOUT_VERSION) return false;
@@ -398,6 +418,20 @@ y += h;
 return item;
 });
 await store.upsert('widget_layout', { profile: 'mobile', layout: dense });
+}
+if (version < 7) {
+for (const profile of ['desktop', 'mobile']) {
+const row = await store.get('widget_layout', profile);
+const bounds = { cols: PROFILES[profile].cols, rows: PROFILES[profile].rows };
+const current = normalizeLayout(row?.layout, WIDGET_DEFS, bounds);
+if (!current.length || current.some((item) => item.id === 'bots')) continue;
+const height = WIDGET_DEFS.bots.defaultH;
+const shifted = current.map((item) => ({ ...item, y: item.y + height }));
+const pinned = [{ id: 'bots', x: 0, y: 0, w: bounds.cols, h: height }, ...shifted];
+const fits = pinned.every((item) => item.y + item.h <= 60);
+const next = fits ? pinned : addItem(current, 'bots', WIDGET_DEFS.bots, bounds);
+if (next) await store.upsert('widget_layout', { profile, layout: next });
+}
 }
 await store.setSetting('layout_version', LAYOUT_VERSION);
 return true;
@@ -3051,7 +3085,7 @@ const pairs = [
 ['English','English'],['Español','Español'],['Save','Guardar'],['Cancel','Cancelar'],
 ['Add','Agregar'],['Delete','Eliminar'],['Search','Buscar'],['Close','Cerrar'],
 ['Synced','Sincronizado'],['Syncing','Sincronizando'],['Offline','Sin conexión'],['Ready','Listo'],
-['Coming up','Próximos eventos'],['Headlines','Noticias principales'],['Pack stats','Estadísticas de la mochila'],
+['Coming up','Próximos eventos'],['Headlines','Noticias principales'],['Pack stats','Estadísticas de la mochila'],['Bots','Bots'],
 ['Clock and date','Reloj y fecha'],['Loot and lost quests','Hallazgos y objetos perdidos'],
 ['Good morning','Buenos días'],['Good afternoon','Buenas tardes'],['Good evening','Buenas noches'],
 ['Your dashboard at a glance','Tu resumen del día'],['Nothing planned this week.','No hay eventos programados esta semana.'],
@@ -6091,6 +6125,7 @@ sky:      { title:'Sky events', minW:3,minH:2,defaultW:4,defaultH:3, route:'mud'
 recent:   { title: 'Recently played', minW:3, minH:2, defaultW:4, defaultH:3, route:'library' },
 games:    { title: 'Currently playing', minW: 3, minH: 2, defaultW: 4, defaultH: 3, route: 'library' },
 phrase:   { title: 'Phrase of the day',     minW: 4, minH: 3, defaultW: 8, defaultH: 4, route: null },
+bots:     { title: 'Bots',                  minW: 3, minH: 2, defaultW: 12, defaultH: 3, route: null },
 };
 const WIDGET_IDS = Object.keys(WIDGET_DEFS);
 const PROFILES = {
@@ -6355,6 +6390,7 @@ const { upcomingSkyEvents, skyEventOnDate, skyEventIconSvg, loadCalculatedSkyEve
 const { skyLighting } = __require("js/weather/environment.js");
 const { language, t } = __require("js/ui/language.js");
 const { createPhraseOfDay, phraseDateKey, openPhraseHistory } = __require("js/ui/daily-phrases.js");
+const { orderedBots } = __require("js/data/bots.js");
 const { buildDayClockSlots, classifyHourCondition, createClockRibbon } = __require("js/ui/clock-ribbon.js");
 function live(render, subscribe) {
 let dead = false, queued = false, running = false, dirty = false;
@@ -6800,7 +6836,20 @@ const timer=setInterval(()=>{if(!document.hidden)inst.refresh();},5*60_000);
 return {destroy(){dead=true;clearInterval(timer);fit.destroy();inst.destroy();},refresh:inst.refresh};
 }
 function mountAudio(el,{audioPlayer,interactive}){if(!audioPlayer||!interactive){replace(el,note(t('Music and radio player · available in the Tracker app.')));return {destroy(){}};}return audioPlayer.mount(el);}
-const MOUNTS = { audio:mountAudio, sky: mountSky, recent: mountRecentlyPlayed, currency: mountCurrency, mud: mountMud, calendar: mountCalendar, loot: mountLoot, stats: mountStats, feed: mountFeed, clock: mountClock, phrase: mountPhrase, games: mountGames };
+function mountBots(el) {
+const es = language() === 'es';
+const rows = orderedBots().map((bot) => h('li', { class: 'w-bot', dataset: { bot: bot.id } },
+h('strong', {}, bot.name),
+h('small', {}, `${bot.kind} · ${bot.host}`),
+h('span', { class: 'w-bot-status' }, es ? 'Estado en vivo: se necesita el teléfono' : 'Live status needs the phone')));
+replace(el, h('div', { class: 'w-bots' },
+h('ol', { class: 'w-bot-list' }, ...rows),
+note(es
+? 'Voltaire y Kemonito corren en Termux. Esta app no puede consultar el teléfono desde aquí.'
+: 'Voltaire and Kemonito run on Termux. This app cannot reach the phone from here.')));
+return { destroy() {} };
+}
+const MOUNTS = { audio:mountAudio, sky: mountSky, recent: mountRecentlyPlayed, currency: mountCurrency, mud: mountMud, calendar: mountCalendar, loot: mountLoot, stats: mountStats, feed: mountFeed, clock: mountClock, phrase: mountPhrase, games: mountGames, bots: mountBots };
 function mountWidget(id, el, ctx) {
 const mount = MOUNTS[id];
 if (!mount) { replace(el, note(`Unknown widget: ${id}`)); return { destroy() {} }; }

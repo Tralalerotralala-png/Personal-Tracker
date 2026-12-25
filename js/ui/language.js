@@ -72,7 +72,7 @@ const pairs = [
  ['English','English'],['Español','Español'],['Save','Guardar'],['Cancel','Cancelar'],
  ['Add','Agregar'],['Delete','Eliminar'],['Search','Buscar'],['Close','Cerrar'],
  ['Synced','Sincronizado'],['Syncing','Sincronizando'],['Offline','Sin conexión'],['Ready','Listo'],
- ['Coming up','Próximos eventos'],['Headlines','Noticias principales'],['Pack stats','Estadísticas de la mochila'],
+ ['Coming up','Próximos eventos'],['Headlines','Noticias principales'],['Pack stats','Estadísticas de la mochila'],['Bots','Bots'],
  ['Clock and date','Reloj y fecha'],['Loot and lost quests','Hallazgos y objetos perdidos'],
  ['Good morning','Buenos días'],['Good afternoon','Buenas tardes'],['Good evening','Buenas noches'],
  ['Your dashboard at a glance','Tu resumen del día'],['Nothing planned this week.','No hay eventos programados esta semana.'],
