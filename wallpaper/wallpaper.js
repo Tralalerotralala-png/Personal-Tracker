@@ -898,6 +898,26 @@ constructor(message, kind) { super(message); this.name = 'FeedError'; this.kind 
 }
 const truncate = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}...` : s);
 const firstLine = (text, n = 140) => truncate(String(text).split('\n').find((l) => l.trim()) ?? '', n);
+const localHttpHost = (hostname) => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname);
+function normalizeFeedProxy(proxy) {
+const raw = String(proxy ?? '').trim();
+if (!raw) return '';
+let parsed;
+try { parsed = new URL(raw.replaceAll('{url}', 'https://example.test/feed')); }
+catch { throw new FeedError('Enter a full proxy address starting with https://', 'input'); }
+if (parsed.username || parsed.password) throw new FeedError('Proxy addresses cannot include a username or password.', 'input');
+if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && localHttpHost(parsed.hostname))) {
+throw new FeedError('Enter a full proxy address starting with https://', 'input');
+}
+return raw;
+}
+function feedProxyAuthHeaders({ proxyUrl, supabaseUrl, session, anonKey } = {}) {
+if (!session?.access_token || !anonKey || !supabaseUrl || !proxyUrl) return {};
+try {
+if (new URL(proxyUrl).origin !== new URL(supabaseUrl).origin) return {};
+} catch { return {}; }
+return { Authorization: `Bearer ${session.access_token}`, apikey: anonKey };
+}
 async function request(url, { fetchImpl, headers, timeoutMs = 15000 }) {
 const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
 const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
@@ -917,10 +937,12 @@ if (!proxy) {
 throw new FeedError('This site does not let a web page read its feed directly. Add a feed proxy in the Feed settings, or use a Bluesky or Mastodon source.', 'blocked');
 }
 try {
-const target=new URL(proxy.replace('{url}', encodeURIComponent(url)));
+const safeProxy = normalizeFeedProxy(proxy);
+const target=new URL(safeProxy.replace('{url}', encodeURIComponent(url)));
 for(const [k,v] of Object.entries(condition))target.searchParams.set(k,v);
-res = await request(target.href, { fetchImpl, headers: { ...(proxyHeaders ? await proxyHeaders() : {}), ...condition } });
-} catch {
+res = await request(target.href, { fetchImpl, headers: { ...(proxyHeaders ? await proxyHeaders(target.href) : {}), ...condition } });
+} catch (err) {
+if (err instanceof FeedError) throw err;
 throw new FeedError('Could not reach the feed, or the feed proxy.', 'network');
 }
 }
@@ -1057,7 +1079,7 @@ else items=[];
 }else items=await adapter.fetch(source,{fetchImpl:globalThis.fetch,...ctx});
 return {items:items.map((it)=>({...it,source_id:source.id??null,source_name:source.name,kind:source.kind})),...metadata};
 }
-Object.assign(__exports, { FeedError, fetchFeedResponse, fetchText, normalizeBlueskyInput, normalizeMastodonInput, ADAPTERS, ADDABLE_KINDS, fetchSource, fetchSourceResult });
+Object.assign(__exports, { FeedError, normalizeFeedProxy, feedProxyAuthHeaders, fetchFeedResponse, fetchText, normalizeBlueskyInput, normalizeMastodonInput, ADAPTERS, ADDABLE_KINDS, fetchSource, fetchSourceResult });
 });
 __define("js/ui/clock-ribbon.js", function (__require, __exports) {
 "use strict";

@@ -3,7 +3,7 @@
 // and RSS/Atom feed links (which may need a proxy, explained in the form).
 import { h, replace, toast, openSheet, confirmDialog } from './dom.js';
 import { timeAgo, plural } from './format.js';
-import { ADAPTERS, ADDABLE_KINDS, FeedError } from '../feed/sources.js';
+import { ADAPTERS, ADDABLE_KINDS, FeedError, normalizeFeedProxy } from '../feed/sources.js';
 import { parseKeywordText } from '../feed/service.js';
 import {articleKey, readingIndex, updateReading, savedHeadlines} from '../feed/reading.js';
 import {parseOpml,serializeOpml} from '../feed/opml.js';
@@ -207,10 +207,15 @@ export async function openSourcesSheet({ store, feed, proxySuggestion, startAddi
     const proxyInput = h('input', { type: 'text', id: 'fd-proxy', value: proxy, placeholder: 'https://your-proxy.example/get?url={url}', autocomplete: 'off', spellcheck: 'false' });
     const proxyBlock = h('section', { class: 'set-block' },
       h('h3', {}, 'Feed proxy (optional)'),
-      h('p', { class: 'hint' }, 'Most news sites do not allow a web page to read their feed directly. If a news feed fails with that message, set up the small proxy described in the README (supabase/functions/feed-proxy) and put its address here, with {url} where the feed address goes. Bluesky and Mastodon do not need it.'),
+      h('p', { class: 'hint' }, 'Most news sites do not allow a web page to read their feed directly. If a news feed fails with that message, set up the small proxy described in the README (supabase/functions/feed-proxy) and put its address here, with {url} where the feed address goes. Sign-in tokens are sent only when that address is on your Supabase project. Bluesky and Mastodon do not need a proxy.'),
       h('label', { for: 'fd-proxy', class: 'visually-hidden' }, 'Feed proxy address'), proxyInput,
       h('div', { class: 'inline-actions' },
-        h('button', { class: 'btn small', type: 'button', onclick: async () => { await store.setSetting('feed_proxy', proxyInput.value.trim()); toast('Proxy saved'); } }, 'Save proxy'),
+        h('button', { class: 'btn small', type: 'button', onclick: async () => {
+          try {
+            await store.setSetting('feed_proxy', normalizeFeedProxy(proxyInput.value));
+            toast('Proxy saved');
+          } catch (err) { toast(err.message); }
+        } }, 'Save proxy'),
         proxySuggestion ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => { proxyInput.value = proxySuggestion; } }, 'Use my Supabase address') : null));
 
     replace(body,

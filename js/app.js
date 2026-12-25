@@ -12,6 +12,7 @@ import { createMudView } from './ui/mud.js';
 import { createCalendarView } from './ui/calendar.js';
 import { createWeatherService } from './weather/service.js';
 import { createFeedService } from './feed/service.js';
+import { feedProxyAuthHeaders } from './feed/sources.js';
 import { createOverviewView } from './ui/overview.js';
 import { createAudioPlayer } from './ui/audio-player.js';
 import { createCloudMusicService } from './audio-cloud.js';
@@ -101,10 +102,16 @@ startAutomaticLibraryWiki(store);
 const gameBackups = client ? createGameBackupService({store,client}) : null;
 const cloudMusic = client && mode==='cloud' ? createCloudMusicService({store,client}) : null;
 const weather = createWeatherService({ store });
-// Signed-in requests to the optional feed proxy carry your sign-in token, so only you can use it.
-const proxyHeaders = auth ? async () => {
+// Signed-in requests to this project's feed proxy carry the session token.
+// A third-party or mistyped proxy must never receive that token.
+const proxyHeaders = auth ? async (proxyUrl) => {
   const session = await auth.getSession();
-  return session ? { Authorization: `Bearer ${session.access_token}`, apikey: ctx.config.SUPABASE_ANON_KEY } : {};
+  return feedProxyAuthHeaders({
+    proxyUrl,
+    supabaseUrl: ctx.config?.SUPABASE_URL,
+    session,
+    anonKey: ctx.config?.SUPABASE_ANON_KEY,
+  });
 } : undefined;
 const feed = createFeedService({ store, proxyHeaders });
 const proxySuggestion = ctx.config?.ENABLE_FEED_PROXY === true && ctx.config?.SUPABASE_URL && !/YOUR-/i.test(ctx.config.SUPABASE_URL)
