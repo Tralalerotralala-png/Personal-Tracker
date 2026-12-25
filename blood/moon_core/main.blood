@@ -1,0 +1,42 @@
+namespace moon_phase
+
+fn parse_ms(s: str) -> Option<i64> {
+    let v = try { std.num.parse_i64(s)? } catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    .Some(v)
+}
+
+/// CLI: `moon_phase <unix_ms> [en|es] [hour]` prints the same phase the Personal
+/// Tracker widget shows for that instant, as JSON, plus the approximate illumination.
+/// When `hour` (0-23) is given it also reports the legacy night fallback used when
+/// weather.current.is_day is missing.
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        if a.len() == 0 {
+            std.sys.Stdio.eprintln("usage: moon_phase <unix_ms> [en|es] [hour]")
+            return
+        }
+        let ms = parse_ms(a[0]) ?? 0
+        let language = if a.len() > 1 { a[1] } else { "en" }
+        let p = phase_at(ms)
+        let label = localized_label(p.label, language)
+        let lit = (illumination(p.fraction) * 1000.0).to_i64().to_f64() / 10.0
+        let night = if a.len() > 2 {
+            is_night_at_location(Option.None, parse_ms(a[2]) ?? 0)
+        } else {
+            false
+        }
+        std.sys.Stdio.write_out(std.bytes.of_str("{\"unix_ms\":${std.text.show(ms)},\"age_days\":${std.text.show(p.age_days)},\"fraction\":${std.text.show(p.fraction)},\"label\":\"${label}\",\"illumination_pct\":${std.text.show(lit)},\"night_fallback\":${std.text.show(night)}}\n"))?
+    }
+}
+
+test "parse_ms accepts integers only" {
+    assert parse_ms("0").is_some()
+    assert parse_ms("1795262400000").is_some()
+    assert parse_ms("12.5").is_none()
+    assert parse_ms("").is_none()
+    assert parse_ms("99999999999999999999999999").is_none()
+}

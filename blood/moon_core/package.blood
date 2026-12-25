@@ -1,0 +1,5 @@
+Package {
+    name: "pt_moon"
+    version: "0.1.0"
+    entry: "moon_phase.main"
+}
