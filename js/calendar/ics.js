@@ -3,7 +3,8 @@
 // RRULE (the supported subset), escaped text. Skips cancelled events and
 // per-occurrence overrides.
 import { parseRRule, buildRRule } from './recurrence.js';
-import { uuid } from '../data/util.js';
+import { uuid, UNTRUSTED_TEXT_LIMIT, assertTextLimit, readResponseText } from '../data/util.js';
+import { safeUrl } from '../feed/parse.js';
 
 export function unfold(text) {
   return String(text).replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '').split('\n');
@@ -119,6 +120,7 @@ function finish(p, report) {
 
 // Add parsed events to the store; the same UID updates instead of duplicating.
 export async function importIcsText(store, text) {
+  assertTextLimit(new TextEncoder().encode(String(text ?? '')).length, UNTRUSTED_TEXT_LIMIT, 'Calendar');
   const parsed=parseIcs(text),existing=await store.list('events');
   const byUid=new Map(existing.filter(e=>e.source==='ics'&&e.external_uid)
     .map(e=>[e.external_uid,e]));
@@ -143,12 +145,14 @@ export async function importIcsText(store, text) {
 // Try to read a calendar link. Most calendar sites do not allow browsers to
 // read their feeds, so this often fails; the message says what to do instead.
 export async function fetchIcsText(url, fetchImpl = globalThis.fetch) {
+  const safe = safeUrl(url);
+  if (!safe) throw new Error('Enter a full calendar address starting with https:// or http://.');
   let res;
-  try { res = await fetchImpl(url); } catch {
+  try { res = await fetchImpl(safe); } catch {
     throw new Error('That site does not let a web page read its calendar. Download the .ics file and import the file instead.');
   }
   if (!res.ok) throw new Error(`The calendar link answered with an error (${res.status}).`);
-  const text = await res.text();
+  const text = await readResponseText(res);
   if (!/BEGIN:VCALENDAR/i.test(text)) throw new Error('That link did not return a calendar file.');
   return text;
 }

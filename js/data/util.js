@@ -45,3 +45,30 @@ export function nextTimestamp(clock, prev) {
   if (prev && t <= prev) return new Date(parseTs(prev).getTime() + 1).toISOString();
   return t;
 }
+
+// Caps for untrusted text imports and remote reads. Matches the feed proxy.
+export const UNTRUSTED_TEXT_LIMIT = 2 * 1024 * 1024;
+
+export function assertTextLimit(size, maxBytes = UNTRUSTED_TEXT_LIMIT, label = 'File') {
+  if (!Number.isFinite(size) || size < 0 || size > maxBytes) {
+    throw new Error(`${label} is too large to read safely.`);
+  }
+}
+
+export async function readFileText(file, maxBytes = UNTRUSTED_TEXT_LIMIT, label = 'File') {
+  assertTextLimit(file?.size, maxBytes, label);
+  return file.text();
+}
+
+export async function readResponseText(res, maxBytes = UNTRUSTED_TEXT_LIMIT) {
+  const header = Number(res?.headers?.get?.('content-length'));
+  if (Number.isFinite(header) && header > maxBytes) throw new Error('That response is too large to read safely.');
+  if (typeof res?.arrayBuffer === 'function') {
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength > maxBytes) throw new Error('That response is too large to read safely.');
+    return new TextDecoder().decode(buf);
+  }
+  const text = await res.text();
+  assertTextLimit(new TextEncoder().encode(text).length, maxBytes, 'Response');
+  return text;
+}

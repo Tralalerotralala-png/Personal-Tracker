@@ -4,6 +4,7 @@
 //
 //   item: { id, title, link, summary, published (ISO|null), author, source_id, source_name, kind }
 import { parseFeed, stripHtml, safeUrl } from './parse.js';
+import { readResponseText } from '../data/util.js';
 
 export class FeedError extends Error {
   // kind: 'network' | 'blocked' | 'format' | 'unsupported' | 'api' | 'input'
@@ -74,7 +75,11 @@ export async function fetchFeedResponse(url, { fetchImpl = globalThis.fetch, pro
   }
   if(res.status===304)return {notModified:true,etag:res.headers?.get?.('ETag')||validators.etag||null,lastModified:res.headers?.get?.('Last-Modified')||validators.lastModified||null,text:''};
   if (!res.ok) throw new FeedError(`The feed answered with an error (${res.status}).`, 'api');
-  return {notModified:false,etag:res.headers?.get?.('ETag')||null,lastModified:res.headers?.get?.('Last-Modified')||null,text:await res.text()};
+  try {
+    return {notModified:false,etag:res.headers?.get?.('ETag')||null,lastModified:res.headers?.get?.('Last-Modified')||null,text:await readResponseText(res)};
+  } catch (err) {
+    throw new FeedError(err.message || 'That feed is too large.', 'format');
+  }
 }
 export async function fetchText(url,options={}){return (await fetchFeedResponse(url,options)).text;}
 
@@ -84,7 +89,11 @@ async function fetchJson(url, ctx) {
   catch { throw new FeedError('Could not reach the service. Check your connection.', 'network'); }
   if (res.status === 404) throw new FeedError('Not found. Check the name or address.', 'input');
   if (!res.ok) throw new FeedError(`The service answered with an error (${res.status}).`, 'api');
-  try { return await res.json(); } catch { throw new FeedError('The service sent something unreadable.', 'format'); }
+  try { return JSON.parse(await readResponseText(res)); } catch (err) {
+    if (err instanceof FeedError) throw err;
+    if (/too large/i.test(err?.message || '')) throw new FeedError(err.message, 'format');
+    throw new FeedError('The service sent something unreadable.', 'format');
+  }
 }
 
 // ---- RSS / Atom -----------------------------------------------------------------------

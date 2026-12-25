@@ -634,7 +634,29 @@ const t = clock();
 if (prev && t <= prev) return new Date(parseTs(prev).getTime() + 1).toISOString();
 return t;
 }
-Object.assign(__exports, { uuid, nowIso, parseTs, toIso, chunks, clone, nextTimestamp });
+const UNTRUSTED_TEXT_LIMIT = 2 * 1024 * 1024;
+function assertTextLimit(size, maxBytes = UNTRUSTED_TEXT_LIMIT, label = 'File') {
+if (!Number.isFinite(size) || size < 0 || size > maxBytes) {
+throw new Error(`${label} is too large to read safely.`);
+}
+}
+async function readFileText(file, maxBytes = UNTRUSTED_TEXT_LIMIT, label = 'File') {
+assertTextLimit(file?.size, maxBytes, label);
+return file.text();
+}
+async function readResponseText(res, maxBytes = UNTRUSTED_TEXT_LIMIT) {
+const header = Number(res?.headers?.get?.('content-length'));
+if (Number.isFinite(header) && header > maxBytes) throw new Error('That response is too large to read safely.');
+if (typeof res?.arrayBuffer === 'function') {
+const buf = await res.arrayBuffer();
+if (buf.byteLength > maxBytes) throw new Error('That response is too large to read safely.');
+return new TextDecoder().decode(buf);
+}
+const text = await res.text();
+assertTextLimit(new TextEncoder().encode(text).length, maxBytes, 'Response');
+return text;
+}
+Object.assign(__exports, { uuid, nowIso, parseTs, toIso, chunks, clone, nextTimestamp, UNTRUSTED_TEXT_LIMIT, assertTextLimit, readFileText, readResponseText });
 });
 __define("js/feed/parse.js", function (__require, __exports) {
 "use strict";
@@ -927,6 +949,7 @@ Object.assign(__exports, { matchKeywords, parseKeywordText, mergeItems, createFe
 __define("js/feed/sources.js", function (__require, __exports) {
 "use strict";
 const { parseFeed, stripHtml, safeUrl } = __require("js/feed/parse.js");
+const { readResponseText } = __require("js/data/util.js");
 class FeedError extends Error {
 constructor(message, kind) { super(message); this.name = 'FeedError'; this.kind = kind; }
 }
@@ -982,7 +1005,11 @@ throw new FeedError('Could not reach the feed, or the feed proxy.', 'network');
 }
 if(res.status===304)return {notModified:true,etag:res.headers?.get?.('ETag')||validators.etag||null,lastModified:res.headers?.get?.('Last-Modified')||validators.lastModified||null,text:''};
 if (!res.ok) throw new FeedError(`The feed answered with an error (${res.status}).`, 'api');
-return {notModified:false,etag:res.headers?.get?.('ETag')||null,lastModified:res.headers?.get?.('Last-Modified')||null,text:await res.text()};
+try {
+return {notModified:false,etag:res.headers?.get?.('ETag')||null,lastModified:res.headers?.get?.('Last-Modified')||null,text:await readResponseText(res)};
+} catch (err) {
+throw new FeedError(err.message || 'That feed is too large.', 'format');
+}
 }
 async function fetchText(url,options={}){return (await fetchFeedResponse(url,options)).text;}
 async function fetchJson(url, ctx) {
@@ -991,7 +1018,11 @@ try { res = await request(url, { fetchImpl: ctx.fetchImpl, headers: { Accept: 'a
 catch { throw new FeedError('Could not reach the service. Check your connection.', 'network'); }
 if (res.status === 404) throw new FeedError('Not found. Check the name or address.', 'input');
 if (!res.ok) throw new FeedError(`The service answered with an error (${res.status}).`, 'api');
-try { return await res.json(); } catch { throw new FeedError('The service sent something unreadable.', 'format'); }
+try { return JSON.parse(await readResponseText(res)); } catch (err) {
+if (err instanceof FeedError) throw err;
+if (/too large/i.test(err?.message || '')) throw new FeedError(err.message, 'format');
+throw new FeedError('The service sent something unreadable.', 'format');
+}
 }
 const rss = {
 label: 'News feed (RSS or Atom link)',

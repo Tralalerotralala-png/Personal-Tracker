@@ -2,7 +2,7 @@
 // old data stays readable and syncs through the established Supabase RLS layer.
 // Inspired by the workflows of Actual Budget and Firefly III; no copied code.
 import { h, replace, toast, confirmDialog } from './dom.js';
-import { uuid } from '../data/util.js';
+import { uuid, readFileText } from '../data/util.js';
 import { t, locale, language } from './language.js';
 import { loadHub } from './personal-hub.js';
 import { CHART_PALETTE, shiftMonthKey, cashflowSeries, cashflowBarChartSvg, categoryDonutSvg } from './charts.js';
@@ -236,7 +236,7 @@ export function createExpensesView({store}) {
     };
     const upload=h('input',{type:'file',accept:'.csv,text/csv',hidden:true,onchange:async e=>{
       const file=e.target.files?.[0];if(!file)return;
-      try{const imported=importTransactionsCsv(await file.text());if(!imported.length){toast(label('Nothing to import','Nada que importar'));return;}
+      try{const imported=importTransactionsCsv(await readFileText(file, undefined, 'CSV file'));if(!imported.length){toast(label('Nothing to import','Nada que importar'));return;}
         const unique=uniqueTransactionsForImport(imported,entries);
         if(!unique.length){toast(label('All records are already present','Los registros ya existen'));return;}
         if(!await confirmDialog({title:label('Import transactions?','¿Importar movimientos?'),message:`${unique.length} ${label('new rows will be saved. Review your CSV before importing.','se guardarán nuevos registros. Revisa tu CSV antes de importar.')}`,confirmLabel:label('Import','Importar')}))return;
