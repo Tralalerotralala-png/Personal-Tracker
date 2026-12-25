@@ -265,7 +265,10 @@ test('existing phone layouts are migrated once to include all current widgets, w
   assert.deepEqual(new Set(mobile.map(x=>x.id)), new Set(WIDGET_IDS.filter(x=>x!=='clock'&&x!=='audio')));
   assert.ok(mobile.every(x=>x.x===0&&x.w===12));
   assert.ok(mobile.every((x,i)=>x.y === (i===0?0:mobile[i-1].y+mobile[i-1].h)));
-  assert.deepEqual(await loadLayout(store,'desktop'),desktop);
+  assert.equal(mobile[0].id,'bots');
+  const desktopAfter=await loadLayout(store,'desktop');
+  assert.equal(desktopAfter[0].id,'bots');
+  assert.deepEqual(desktopAfter.find(x=>x.id==='mud'),{id:'mud',x:0,y:3,w:8,h:4});
   const edited=mobile.filter(x=>x.id!=='sky');
   await store.upsert('widget_layout',{profile:'mobile',layout:edited});
   assert.equal(await upgradeLayouts(store),false);

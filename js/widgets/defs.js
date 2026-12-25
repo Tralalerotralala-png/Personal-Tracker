@@ -14,6 +14,7 @@ export const WIDGET_DEFS = {
   recent:   { title: 'Recently played', minW:3, minH:2, defaultW:4, defaultH:3, route:'library' },
   games:    { title: 'Currently playing', minW: 3, minH: 2, defaultW: 4, defaultH: 3, route: 'library' },
   phrase:   { title: 'Phrase of the day',     minW: 4, minH: 3, defaultW: 8, defaultH: 4, route: null },
+  bots:     { title: 'Bots',                  minW: 3, minH: 2, defaultW: 12, defaultH: 3, route: null },
 };
 export const WIDGET_IDS = Object.keys(WIDGET_DEFS);
 
