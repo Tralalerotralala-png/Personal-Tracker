@@ -290,6 +290,8 @@ test('merge: newest first, undated last, duplicates removed, keywords tagged', (
   assert.deepEqual(out.map((i) => i.matched), [['flood'], [], ['flood']]);
   assert.deepEqual(parseKeywordText('Flood, rain\n  rain \n\nroad works'), ['Flood', 'rain', 'road works']);
   assert.deepEqual(matchKeywords({ title: 'x', summary: 'y' }, []), []);
+  const unsafe = mergeItems([[{ id: 'bad', source_id: 's1', link: 'javascript:alert(1)', title: 'Bad link', summary: '', published: '2026-10-08T11:00:00.000Z' }]]);
+  assert.equal(unsafe[0].link, null);
 });
 
 // ---- the service ------------------------------------------------------------------------------------

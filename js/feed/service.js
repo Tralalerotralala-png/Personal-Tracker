@@ -2,6 +2,7 @@
 // on this device, so the feed shows instantly and works offline, and one
 // broken source never hides the others.
 import { fetchSource, fetchSourceResult } from './sources.js';
+import { safeUrl } from './parse.js';
 
 const MAX_ITEMS = 150;
 const MAX_PER_SOURCE = 40;
@@ -25,10 +26,11 @@ export function mergeItems(lists, keywords = []) {
   const seen = new Set();
   const out = [];
   for (const item of lists.flat()) {
-    const keys = [item.link ? `l|${item.link}` : null, `s|${item.source_id}|${item.id}`].filter(Boolean);
+    const link = safeUrl(item.link);
+    const keys = [link ? `l|${link}` : null, `s|${item.source_id}|${item.id}`].filter(Boolean);
     if (keys.some((k) => seen.has(k))) continue;
     keys.forEach((k) => seen.add(k));
-    out.push({ ...item, matched: matchKeywords(item, keywords) });
+    out.push({ ...item, link, matched: matchKeywords(item, keywords) });
   }
   out.sort((a, b) => {
     if (a.published && b.published) return b.published.localeCompare(a.published);

@@ -4,6 +4,7 @@
 import { h, replace, toast, openSheet, confirmDialog } from './dom.js';
 import { timeAgo, plural } from './format.js';
 import { ADAPTERS, ADDABLE_KINDS, FeedError, normalizeFeedProxy } from '../feed/sources.js';
+import { safeUrl } from '../feed/parse.js';
 import { parseKeywordText } from '../feed/service.js';
 import {articleKey, readingIndex, updateReading, savedHeadlines} from '../feed/reading.js';
 import {parseOpml,serializeOpml} from '../feed/opml.js';
@@ -97,14 +98,15 @@ export function createFeedView({ store, feed, proxySuggestion }) {
     const list = items.length
       ? h('ul',{class:'feed-list'},items.map(it=>{
         const record=readIndex[articleKey(it)]||{};
+        const href=safeUrl(it.link);
         return h('li',{class:`feed-item${it.matched?.length?' hit':''}${record.read?' feed-read':''}`,tabindex:'-1','data-feed-index':String(items.indexOf(it))},
           h('div',{class:'feed-meta'},
             h('span',{class:'feed-src'},it.source_name||it.source||''),
             it.author&&it.kind!=='bluesky'&&it.kind!=='mastodon'?h('span',{},it.author):null,
             h('span',{},timeAgo(it.published)),
             h('span',{class:'feed-read-state'},record.read?'Read':'Unread')),
-          it.link
-            ? h('a',{class:'feed-title',href:it.link,target:'_blank',rel:'noopener noreferrer',onclick:()=>{setReading(it,{read:true}).catch(()=>{});}},highlight(it.title,state.keywords))
+          href
+            ? h('a',{class:'feed-title',href,target:'_blank',rel:'noopener noreferrer',onclick:()=>{setReading(it,{read:true}).catch(()=>{});}},highlight(it.title,state.keywords))
             : h('span',{class:'feed-title'},highlight(it.title,state.keywords)),
           it.summary&&!it.savedSnapshot?h('p',{class:'feed-summary'},highlight(it.summary,state.keywords)):null,
           h('div',{class:'feed-article-actions'},
