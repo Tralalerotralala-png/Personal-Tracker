@@ -56,6 +56,8 @@ See [Animation toolkit](docs/animation-toolkit.md) and [agent instructions](AGEN
 
 If you find my open-source tools and projects useful, you can support ongoing development on [Ko-fi](https://ko-fi.com/jukenews). Donations are completely optional and never required.
 
+- **[GoFundMe](https://gofund.me/267a0abd9)** — help me pay for my medical bills (optional and never required).
+
 ## License
 
 [MIT + NO CLAUDE License (`MITNC-1.0`)](LICENSE). See [LICENSE](LICENSE) for full terms and exclusions. The locally bundled [Kubai Icons](https://github.com/kubai087/kubai-icons) subset retains its separate MIT copyright and permission notice in [`js/ui/kubai-icons.js`](js/ui/kubai-icons.js). Previously distributed versions remain subject to their original license.
